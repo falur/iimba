@@ -1,3 +1,10 @@
+# CLAUDE.md
+
+Прочитай [AGENTS.md](AGENTS.md) и следуй всем инструкциям в нём.
+
+Блок ниже сгенерирован Laravel Boost и перезаписывается командой `composer boost:update`;
+правки в нём не сохраняются.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
