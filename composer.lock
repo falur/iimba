@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b3748b4ef086269c1fb644a7018c354c",
+    "content-hash": "c858a12a1cac1fe8c6f5659191c44805",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -1671,6 +1671,53 @@
                 }
             ],
             "time": "2025-12-03T09:33:47+00:00"
+        },
+        {
+            "name": "gian_tiaga/laravel-updates",
+            "version": "1.0.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/falur/laravel-updates.git",
+                "reference": "934aef7bc0a345fab7828626c1e83e76e629c34b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/falur/laravel-updates/zipball/934aef7bc0a345fab7828626c1e83e76e629c34b",
+                "reference": "934aef7bc0a345fab7828626c1e83e76e629c34b",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.2"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "GianTiaga\\LaravelUpdates\\ServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "GianTiaga\\LaravelUpdates\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Enakaev Ildar",
+                    "email": "ienakaev@ya.ru",
+                    "homepage": "https://ildar.yoga"
+                }
+            ],
+            "support": {
+                "issues": "https://github.com/falur/laravel-updates/issues",
+                "source": "https://github.com/falur/laravel-updates"
+            },
+            "time": "2024-07-29T12:54:07+00:00"
         },
         {
             "name": "graham-campbell/result-type",
