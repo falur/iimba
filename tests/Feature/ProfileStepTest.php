@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Middleware\RequireCompleteProfile;
+use App\Livewire\Auth\Profile;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Livewire;
+
+test('вошедший без профиля с любого защищённого адреса попадает на профиль', function (): void {
+    $this->actingAs(User::factory()->withoutProfile()->create());
+
+    $this->get(route('app'))->assertRedirect(route('profile'));
+    $this->get(route('profile'))->assertOk();
+});
+
+test('вошедший без согласия тоже попадает на профиль', function (): void {
+    $this->actingAs(User::factory()->create(['consent_at' => null]));
+
+    $this->get(route('app'))->assertRedirect(route('profile'));
+});
+
+test('юридические документы и выход доступны до заполнения профиля', function (): void {
+    $this->actingAs(User::factory()->withoutProfile()->create());
+
+    $this->get(route('legal.personal-data'))->assertOk();
+    $this->get(route('legal.terms'))->assertOk();
+    $this->post(route('logout'))->assertRedirect(route('home'));
+});
+
+test('форма профиля не принимает пустое имя', function (): void {
+    $this->actingAs(User::factory()->withoutProfile()->create());
+
+    Livewire::test(Profile::class)
+        ->set('name', '')
+        ->set('personalDataAccepted', true)
+        ->set('termsAccepted', true)
+        ->call('save')
+        ->assertHasErrors(['name']);
+});
+
+test('форма профиля не принимает форму без обоих подтверждений', function (): void {
+    $user = User::factory()->withoutProfile()->create();
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
+        ->set('name', 'Пётр')
+        ->set('personalDataAccepted', true)
+        ->set('termsAccepted', false)
+        ->call('save')
+        ->assertHasErrors(['termsAccepted']);
+
+    Livewire::test(Profile::class)
+        ->set('name', 'Пётр')
+        ->set('personalDataAccepted', false)
+        ->set('termsAccepted', true)
+        ->call('save')
+        ->assertHasErrors(['personalDataAccepted']);
+
+    expect($user->refresh()->hasCompletedProfile())->toBeFalse();
+});
+
+test('после сохранения профиля открыт кабинет', function (): void {
+    $user = User::factory()->withoutProfile()->create();
+    $this->actingAs($user);
+
+    Livewire::test(Profile::class)
+        ->set('name', 'Пётр')
+        ->set('personalDataAccepted', true)
+        ->set('termsAccepted', true)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('app'));
+
+    $user->refresh();
+
+    expect($user->name)->toBe('Пётр')
+        ->and($user->consent_at)->not->toBeNull()
+        ->and($user->hasCompletedProfile())->toBeTrue();
+
+    $this->get(route('app'))->assertOk()->assertSeeText('Пётр');
+});
+
+test('заполнивший профиль на шаг профиля не возвращается', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $this->get(route('profile'))->assertRedirect(route('app'));
+});
+
+test('кабинет показывает приветствие и готовящиеся разделы', function (): void {
+    $this->actingAs(User::factory()->create(['name' => 'Анна']));
+
+    $this->get(route('app'))
+        ->assertOk()
+        ->assertSeeText('Здравствуйте, Анна')
+        ->assertSeeText('Чаты')
+        ->assertSeeText('Изображения')
+        ->assertSeeText('Видео');
+});
+
+test('служебный запрос Livewire не перехватывается до заполнения профиля', function (): void {
+    $user = User::factory()->withoutProfile()->create();
+
+    Auth::login($user);
+
+    $request = Request::create('/livewire/update', 'POST');
+    $request->setRouteResolver(
+        fn (): Route => (new Route('POST', 'livewire/update', []))->name('default-livewire.update'),
+    );
+
+    $response = (new RequireCompleteProfile)->handle($request, fn (): Response => new Response('дальше'));
+
+    expect($response->getContent())->toBe('дальше');
+});
+
+test('защищённый адрес перехватывается до заполнения профиля', function (): void {
+    $user = User::factory()->withoutProfile()->create();
+
+    Auth::login($user);
+
+    $request = Request::create('/app', 'GET');
+    $request->setRouteResolver(fn (): Route => (new Route('GET', 'app', []))->name('app'));
+
+    $response = (new RequireCompleteProfile)->handle($request, fn (): Response => new Response('дальше'));
+
+    expect($response->getStatusCode())->toBe(302)
+        ->and($response->headers->get('Location'))->toBe(route('profile'));
+});

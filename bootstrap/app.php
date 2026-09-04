@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\RequireCompleteProfile;
+use App\Http\Middleware\TerminateBlockedSession;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,7 +16,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Пользовательская часть: заблокированный теряет доступ сразу, а до заполнения
+        // профиля разделы закрыты. Панель Filament эти middleware не использует —
+        // блокировка там проверяется при входе в панель.
+        $middleware->web(append: [
+            TerminateBlockedSession::class,
+            RequireCompleteProfile::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
