@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\Support\Str;
+declare(strict_types=1);
 
 return [
 
@@ -67,10 +67,7 @@ return [
     |
     */
 
-    'prefix' => env(
-        'HORIZON_PREFIX',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_horizon:'
-    ),
+    'prefix' => env('HORIZON_PREFIX', 'iimba_horizon:'),
 
     /*
     |--------------------------------------------------------------------------
