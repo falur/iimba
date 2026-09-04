@@ -10,6 +10,7 @@ COPY --from=composer:2.10 /usr/bin/composer /usr/local/bin/composer
 # PHP и все расширения ставятся готовыми бинарными пакетами Alpine:
 # ни одно расширение не собирается из исходников, toolchain в образ не попадает.
 RUN apk add --no-cache \
+        tzdata \
         php85 \
         php85-fpm \
         php85-pdo \
