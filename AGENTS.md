@@ -16,6 +16,23 @@ PostgreSQL, Redis с Horizon, медиа в S3-совместимом храни
 - [docs/artifacts/project-starts/2026-09-03_13-13_iimba-ai-aggregator.md](docs/artifacts/project-starts/2026-09-03_13-13_iimba-ai-aggregator.md)
   — стартовый бриф: требования, границы, подтверждённый стек и открытые вопросы.
 
+## Запуск и команды
+
+Локальная разработка идёт только в Docker: ни PHP, ни Composer, ни Node, ни PostgreSQL
+на хосте не нужны. Единственный вход — `Makefile`, `make help` показывает все цели.
+
+- `make init` — поднять проект с нуля: образ, сервисы, зависимости, база, ассеты.
+- `make up` / `make down` — запустить и остановить стек; данные PostgreSQL и Redis живут в томах.
+- `make dev` — Vite dev-сервер в контейнере Node.
+- `make test` — Pint, PHPStan и Pest внутри контейнера.
+- `make check` — то же плюс `composer validate --strict` и `composer audit --locked`.
+- `make artisan ARGS="…"`, `make composer ARGS="…"`, `make npm ARGS="…"` — произвольная команда.
+- `make fresh` — пересоздать базу вместе со справочными данными.
+- `make logs`, `make shell`, `make psql`, `make redis` — логи и консоли.
+
+Команды из `docs/rules.md` запускай через эти цели, а не напрямую на хосте: `vendor/bin/pint`
+и `php artisan test` вне контейнера работают на другом PHP и другой базе.
+
 `docs/rules.md` — единственный владелец правил проекта. Каталог `.ai/rules` в этом проекте
 не используется. Если рекомендация ниже расходится с `docs/rules.md`, действует `docs/rules.md`.
 
@@ -31,7 +48,7 @@ The Laravel Boost guidelines are specifically curated by Laravel maintainers for
 
 ## Foundational Context
 
-This application is a Laravel application running on PHP 8.4. You are an expert with the Laravel ecosystem. Always use the APIs that match the installed major version of each package — do not assume a version.
+This application is a Laravel application running on PHP 8.5. You are an expert with the Laravel ecosystem. Always use the APIs that match the installed major version of each package — do not assume a version.
 
 Before relying on a package's API, confirm its installed version:
 - PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.

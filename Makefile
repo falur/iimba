@@ -1,0 +1,66 @@
+DC := docker compose
+RUN := $(DC) run --rm
+EXEC := $(DC) exec
+
+.DEFAULT_GOAL := help
+
+.PHONY: help init up down build dev test check artisan composer npm fresh logs shell psql redis
+
+help: ## Показать список целей
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+
+init: ## Поднять проект с нуля: образы, зависимости, база, ассеты
+	@[ -f .env ] || cp .env.example .env
+	$(DC) build
+	$(DC) up -d pgsql redis
+	$(RUN) app composer install
+	$(RUN) app php artisan key:generate --force
+	$(RUN) node npm ci
+	$(RUN) node npm run build
+	$(DC) up -d
+	$(RUN) app php artisan migrate --force
+	$(RUN) app php artisan update:migrate --no-interaction
+
+up: ## Запустить сервисы
+	$(DC) up -d
+
+down: ## Остановить сервисы
+	$(DC) down
+
+build: ## Пересобрать образ приложения
+	$(DC) build
+
+dev: ## Запустить Vite dev-сервер в контейнере Node
+	$(EXEC) node npm run dev
+
+test: ## Прогнать Pint, PHPStan и Pest
+	$(RUN) app composer test
+
+check: test ## Прогнать полный набор обязательных проверок
+	$(RUN) app composer validate --strict
+	$(RUN) app composer audit --locked
+
+artisan: ## Выполнить artisan-команду: make artisan ARGS="migrate:status"
+	$(RUN) app php artisan $(ARGS)
+
+composer: ## Выполнить composer-команду: make composer ARGS="install"
+	$(RUN) app composer $(ARGS)
+
+npm: ## Выполнить npm-команду: make npm ARGS="ci"
+	$(RUN) node npm $(ARGS)
+
+fresh: ## Пересоздать базу вместе со справочными данными
+	$(RUN) app php artisan migrate:fresh --force
+	$(RUN) app php artisan update:migrate --no-interaction
+
+logs: ## Показать логи всех сервисов
+	$(DC) logs -f
+
+shell: ## Открыть оболочку в контейнере приложения
+	$(EXEC) app sh
+
+psql: ## Открыть консоль PostgreSQL
+	$(EXEC) pgsql sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+redis: ## Открыть консоль Redis
+	$(EXEC) redis redis-cli
