@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "packageVersion": "3.7.0",
+  "packageVersion": "3.8.0",
   "skills": [
     "eda-aim",
     "eda-business",
@@ -9,6 +9,7 @@
     "eda-explore",
     "eda-fix",
     "eda-fix-by-review",
+    "eda-just-do-it",
     "eda-manual-test",
     "eda-merge-worktree",
     "eda-new-project",
