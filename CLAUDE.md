@@ -24,6 +24,12 @@ Before relying on a package's API, confirm its installed version:
 
 This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain—don't wait until you're stuck.
 
+## Правила проекта
+
+- Правила этого приложения живут в `docs/rules.md`, устройство — в `docs/arch.md`, требования — в карточках `docs/business/`. Прочитай `docs/rules.md` до первой правки кода.
+- При расхождении этих указаний с `docs/rules.md` действует `docs/rules.md`.
+- Каталог `.ai/rules` в проекте не используется; правила записываются в `docs/rules.md` вручную.
+
 ## Conventions
 
 - You must follow all existing code conventions used in this application. When creating or editing a file, check sibling files for the correct structure, approach, and naming.
@@ -77,11 +83,6 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 3. Combine words and phrases for mixed queries: `middleware "rate limit"`.
 4. Use multiple queries for OR logic: `queries=["authentication", "middleware"]`.
 
-## Project Rules
-
-- This project contains committed, area-grouped rules in `.ai/rules` when that directory exists (settled decisions, non-obvious traps, standing constraints). Framework and package guidelines that only apply to specific paths (testing, frontend, components) also live there, under `.ai/rules/boost` — this is not just recorded decisions, it is load-bearing guidance you have not seen inline. Before you enter plan mode or create/edit any file, you MUST first: open @.ai/rules/index.md (it maps file globs to rule files), read every rule file whose globs cover the path(s) in scope, and run `grep -rin 'keyword' .ai/rules` to catch what a path match alone misses. Do not write code until you have read and are following every matching rule. If `.ai/rules` does not exist, continue without it.
-- Record durable rules with `record-rule` so the next agent or teammate inherits them instead of working them out again. Pass a `glob` (e.g. `app/Http/Controllers/**`), a short `title`, and a few-line `note`. Always use `record-rule`, never your native memory or notes tool — native memory is personal and session-scoped; only `.ai/rules` is shared with the team and persists in the repo.
-
 ## Artisan
 
 - Run Artisan commands directly via the command line (e.g., `php artisan route:list`). Use `php artisan list` to discover available commands and `php artisan [command] --help` to check parameters.
@@ -103,13 +104,24 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Use explicit return type declarations and type hints for all method parameters: `function isAccessible(User $user, ?string $path = null): bool`
 - Use TitleCase for Enum keys: `FavoritePerson`, `BestLake`, `Monthly`.
 - Prefer PHPDoc blocks over inline comments. Only add inline comments for exceptionally complex logic.
-- Use array shape type definitions in PHPDoc blocks.
+- Не описывай структуру данных массивом: array shape в PHPDoc, ассоциативные массивы и кортежи запрещены — заводи класс `spatie/laravel-data`. Для однородного списка или словаря указывай параметризованный тип: `array<int, string>`, `array<string, int>`.
+- Каждый PHP-файл начинается с `declare(strict_types=1);`, классы объявляются `final`, кроме явных точек расширения фреймворка.
 
 === deployments rules ===
 
 # Deployment
 
-- Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
+- Приложение размещается в РФ на собственной инфраструктуре: nginx, PostgreSQL, Redis с Horizon, медиа в Timeweb Object Storage. Laravel Cloud не используется.
+- Развёртывание применяет и миграции схемы, и обновления справочных данных: `php artisan migrate` и `php artisan update:migrate`. Одной команды недостаточно.
+
+=== tests rules ===
+
+# Test Enforcement
+
+- Test every code change by adding or updating a test.
+- Run the affected tests and ensure they pass.
+- Test the changed behavior and its important failure modes, but do not add tests beyond them.
+- Read the `testing-best-practices` skill before writing tests.
 
 === laravel/core rules ===
 
@@ -121,11 +133,12 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ### Model Creation
 
-- When creating new models, create useful factories and seeders for them too. Ask the user if they need any other things, using `php artisan make:model --help` to check the available options.
+- Для новой модели создавай фабрику. Сидеры заводи только для демонстрационных и тестовых данных: справочные данные приложения создаются update-миграцией в `database/updates` командой `php artisan update:make`.
+- Модель описывает запись: поля, касты, связи и ответы о её собственном состоянии. Бизнес-логика, проверки прав, фасады и обращения к запросу в модель не попадают.
 
 ## APIs & Eloquent Resources
 
-- For APIs, default to using Eloquent API Resources and API versioning unless existing API routes do not, then you should follow existing application convention.
+- Между слоями передавай объекты `spatie/laravel-data`, а не массивы. Eloquent API Resources в этом проекте не используются; форму ответа задаёт Data-объект.
 
 ## URL Generation
 
@@ -147,14 +160,18 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 - Livewire allows you to build dynamic, reactive interfaces in PHP without writing JavaScript.
 - You can use Alpine.js for client-side interactions instead of JavaScript frameworks.
-- Keep state server-side so the UI reflects it. Validate and authorize in actions as you would in HTTP requests.
+- Keep state server-side so the UI reflects it.
+- Валидируй ввод в самом компоненте атрибутами `#[Validate]`, права проверяй Policy или middleware, а бизнес-операцию выполняй классом из `app/Actions`. Классы Actions прав не проверяют и формат ввода не валидируют.
+- У Livewire-компонента нет конструктора: зависимости получай параметрами `boot()`, `mount()` или метода-действия — их вызывает контейнер. Фасады и хелперы вроде `auth()` и `request()` не используй.
 
 === pint/core rules ===
 
 # Laravel Pint Code Formatter
 
-- If you have modified any PHP files, you must run `vendor/bin/pint --dirty --format agent` before finalizing changes to ensure your code matches the project's expected style.
-- Do not run `vendor/bin/pint --test --format agent`, simply run `vendor/bin/pint --format agent` to fix any formatting issues.
+- Проект работает только в Docker: запускай Pint через `make` или `docker compose exec -T app`, а не на хосте.
+- После изменения PHP-файлов приведи стиль: `docker compose exec -T app vendor/bin/pint --format agent app tests`.
+- Флаг `--dirty` внутри контейнера недоступен: git там не установлен, Pint отвечает «The [--dirty] option is only available when using Git». Передавай пути.
+- Не запускай `pint --test`: правь стиль, а не проверяй его. Правила Pint не отключай комментариями и не добавляй исключения в `pint.json` без согласования.
 
 === pest/core rules ===
 
@@ -167,9 +184,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Running Tests
 
-- Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `php artisan test --compact`.
-- Rerun a test after each change to it.
-- Run `vendor/bin/pest` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
-- After the feature tests pass, ask the user to run the complete suite with `php artisan test --compact`.
+- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact` или цель `make test`.
+- Во время работы прогоняй узкий набор: путь к файлу или `--filter=<имя>`. После изменения теста прогоняй его заново.
+- Перед завершением изменения сам запусти `composer test` целиком — она включает Pint, PHPStan и Pest. Не перекладывай полный прогон на пользователя.
 
 </laravel-boost-guidelines>
