@@ -40,7 +40,8 @@ test('форма профиля не принимает пустое имя', fu
         ->set('personalDataAccepted', true)
         ->set('termsAccepted', true)
         ->call('save')
-        ->assertHasErrors(['name']);
+        ->assertHasErrors(['name'])
+        ->assertSeeText('Поле имя обязательно для заполнения.');
 });
 
 test('форма профиля не принимает форму без обоих подтверждений', function (): void {
@@ -52,14 +53,16 @@ test('форма профиля не принимает форму без обо
         ->set('personalDataAccepted', true)
         ->set('termsAccepted', false)
         ->call('save')
-        ->assertHasErrors(['termsAccepted']);
+        ->assertHasErrors(['termsAccepted'])
+        ->assertSeeText('Нужно принять принятие условий использования.');
 
     Livewire::test(Profile::class)
         ->set('name', 'Пётр')
         ->set('personalDataAccepted', false)
         ->set('termsAccepted', true)
         ->call('save')
-        ->assertHasErrors(['personalDataAccepted']);
+        ->assertHasErrors(['personalDataAccepted'])
+        ->assertSeeText('Нужно принять согласие на обработку персональных данных.');
 
     expect($user->refresh()->hasCompletedProfile())->toBeFalse();
 });

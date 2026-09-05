@@ -1,8 +1,10 @@
 <div>
-    <h1 class="text-xl font-semibold text-zinc-900">Вход</h1>
+    <h1 class="text-3xl font-semibold tracking-tight text-zinc-900">Вход</h1>
 
     @if ($notice !== '')
-        <p class="mt-4 rounded-lg bg-zinc-100 px-4 py-3 text-sm text-zinc-700">{{ $notice }}</p>
+        <div class="mt-5" role="status">
+            <x-alert color="primary" light>{{ $notice }}</x-alert>
+        </div>
     @endif
 
     @if ($step === \App\Livewire\Auth\Login::STEP_EMAIL)
@@ -11,25 +13,9 @@
         </p>
 
         <form wire:submit="requestCode" class="mt-6 space-y-4">
-            <div>
-                <label for="email" class="block text-sm font-medium text-zinc-900">Адрес почты</label>
-                <input id="email"
-                       type="email"
-                       autocomplete="email"
-                       autofocus
-                       wire:model="email"
-                       class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900">
-                @error('email')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
-            </div>
+            <x-input id="email" type="email" label="Адрес почты" placeholder="you@example.com" icon="envelope" autocomplete="email" autofocus wire:model="email" />
 
-            <button type="submit"
-                    wire:loading.attr="disabled"
-                    class="w-full cursor-pointer rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60">
-                <span wire:loading.remove wire:target="requestCode">Получить код</span>
-                <span wire:loading wire:target="requestCode">Отправляем…</span>
-            </button>
+            <x-button type="submit" loading="requestCode" text="Получить код" icon="arrow-right" position="right" round="xl" class="w-full" />
         </form>
     @else
         <p class="mt-4 text-sm text-zinc-600">
@@ -37,40 +23,15 @@
         </p>
 
         <form wire:submit="verifyCode" class="mt-6 space-y-4">
-            <div>
-                <label for="code" class="block text-sm font-medium text-zinc-900">Код из письма</label>
-                <input id="code"
-                       type="text"
-                       inputmode="numeric"
-                       autocomplete="one-time-code"
-                       maxlength="6"
-                       autofocus
-                       wire:model="code"
-                       class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-center text-lg tracking-[0.5em] outline-none focus:border-zinc-900">
-                @error('code')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
-            </div>
+            <x-input id="code" label="Код из письма" hint="6 цифр из письма. Код действует 10 минут." type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus wire:model="code" class="text-center text-xl tracking-[0.4em]" />
 
-            <button type="submit"
-                    wire:loading.attr="disabled"
-                    class="w-full cursor-pointer rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60">
-                <span wire:loading.remove wire:target="verifyCode">Войти</span>
-                <span wire:loading wire:target="verifyCode">Проверяем…</span>
-            </button>
+            <x-button type="submit" loading="verifyCode" text="Войти" round="xl" class="w-full" />
         </form>
 
-        <div class="mt-6 flex items-center justify-between text-sm">
-            <button type="button"
-                    wire:click="resendCode"
-                    wire:loading.attr="disabled"
-                    class="cursor-pointer text-zinc-600 underline underline-offset-2 hover:text-zinc-900 hover:no-underline disabled:cursor-not-allowed disabled:opacity-60">
-                Отправить код ещё раз
-            </button>
+        <div class="mt-6 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <x-button wire:click="resendCode" loading="resendCode" text="Отправить код ещё раз" flat sm round="lg" />
 
-            <a href="{{ route('login') }}" wire:navigate class="text-zinc-600 underline underline-offset-2 hover:text-zinc-900 hover:no-underline">
-                Другой адрес
-            </a>
+            <x-button :href="route('login')" wire:navigate text="Другой адрес" flat color="zinc" sm />
         </div>
     @endif
 

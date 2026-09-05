@@ -14,14 +14,14 @@
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
         @fonts
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
         <tallstackui:setup />
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body class="flex min-h-full flex-col bg-zinc-50 font-sans text-zinc-900 antialiased">
-        <header class="border-b border-zinc-200 bg-white">
-            <div class="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4">
-                <a href="{{ route('home') }}" class="text-lg font-semibold text-zinc-900">
+    <body class="flex min-h-full flex-col bg-linear-to-br from-slate-50 via-indigo-50/50 to-white font-sans text-zinc-900 antialiased">
+        <header class="border-b border-indigo-100 bg-white/80 backdrop-blur-xl">
+            <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4">
+                <a href="{{ route('home') }}" class="text-xl font-extrabold tracking-tight text-indigo-600">
                     {{ config('app.name') }}
                 </a>
 
@@ -32,15 +32,13 @@
 
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
-                        <button type="submit" class="cursor-pointer text-sm text-zinc-600 underline underline-offset-2 hover:text-zinc-900 hover:no-underline">
-                            Выйти
-                        </button>
+                        <x-button type="submit" text="Выйти" icon="arrow-right-start-on-rectangle" flat color="zinc" sm />
                     </form>
                 </div>
             </div>
         </header>
 
-        <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+        <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:py-16">
             {{ $slot }}
         </main>
 

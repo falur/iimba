@@ -1,5 +1,7 @@
 @props(['title' => null, 'wide' => false])
 
+@php($landing = request()->routeIs('home'))
+
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
     <head>
@@ -14,22 +16,29 @@
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
         @fonts
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
         <tallstackui:setup />
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body class="flex min-h-full flex-col bg-zinc-50 font-sans text-zinc-900 antialiased">
+    <body class="flex min-h-full flex-col bg-linear-to-br from-slate-50 via-indigo-50/50 to-white font-sans text-zinc-900 antialiased">
         <main class="flex flex-1 items-center justify-center px-4 py-10">
             <div @class([
-                'w-full rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8',
-                'max-w-md' => ! $wide,
+                'w-full',
+                'max-w-md' => ! $wide && ! $landing,
                 'max-w-3xl' => $wide,
+                'max-w-6xl' => $landing,
             ])>
-                <a href="{{ route('home') }}" class="mb-6 block text-lg font-semibold text-zinc-900">
+                <a href="{{ route('home') }}" class="mb-6 block text-xl font-extrabold tracking-tight text-indigo-600">
                     {{ config('app.name') }}
                 </a>
 
-                {{ $slot }}
+                @if ($landing)
+                    {{ $slot }}
+                @else
+                    <x-card round="2xl" bordered shadowless paddingless>
+                        <div class="p-6 sm:p-9">{{ $slot }}</div>
+                    </x-card>
+                @endif
             </div>
         </main>
 
