@@ -7,9 +7,9 @@ namespace App\Livewire\Auth;
 use App\Actions\Auth\CompleteProfile;
 use App\Data\Auth\ProfileData;
 use App\Models\User;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
@@ -32,12 +32,22 @@ final class Profile extends Component
     #[Validate('accepted', as: 'принятие условий использования')]
     public bool $termsAccepted = false;
 
+    private Guard $guard;
+
+    /**
+     * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет.
+     */
+    public function boot(Guard $guard): void
+    {
+        $this->guard = $guard;
+    }
+
     /**
      * Заполнившему профиль этот шаг не нужен.
      */
     public function mount(): ?RedirectResponse
     {
-        $user = Auth::user();
+        $user = $this->guard->user();
 
         if ($user instanceof User && $user->hasCompletedProfile()) {
             return redirect()->route('app');
@@ -48,17 +58,17 @@ final class Profile extends Component
         return null;
     }
 
-    public function save(): RedirectResponse
+    public function save(CompleteProfile $completeProfile): RedirectResponse
     {
         $this->validate();
 
-        $user = Auth::user();
+        $user = $this->guard->user();
 
         if (! $user instanceof User) {
             return redirect()->route('login');
         }
 
-        CompleteProfile::run($user, new ProfileData(name: $this->name));
+        $completeProfile->handle($user, new ProfileData(name: $this->name));
 
         return redirect()->route('app');
     }

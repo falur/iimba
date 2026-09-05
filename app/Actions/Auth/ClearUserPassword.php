@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions\Auth;
 
 use App\Models\User;
-use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -20,11 +19,6 @@ final class ClearUserPassword
     {
         $account->password = null;
         $account->save();
-
-        Log::info('Пароль аккаунта снят.', [
-            'user_id' => $account->getKey(),
-            'administrator_id' => $administrator->getKey(),
-        ]);
 
         return $account;
     }

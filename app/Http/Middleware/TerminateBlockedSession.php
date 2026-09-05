@@ -6,8 +6,8 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use Closure;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -16,18 +16,22 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class TerminateBlockedSession
 {
+    public function __construct(
+        private readonly StatefulGuard $guard,
+    ) {}
+
     /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $user = Auth::user();
+        $user = $this->guard->user();
 
         if (! $user instanceof User || ! $user->isBlocked()) {
             return $next($request);
         }
 
-        Auth::guard('web')->logout();
+        $this->guard->logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

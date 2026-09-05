@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions\Auth;
 
 use App\Models\User;
-use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -24,11 +23,6 @@ final class BlockUser
 
         $account->blocked_at = now();
         $account->save();
-
-        Log::info('Аккаунт заблокирован.', [
-            'user_id' => $account->getKey(),
-            'administrator_id' => $administrator->getKey(),
-        ]);
 
         return $account;
     }

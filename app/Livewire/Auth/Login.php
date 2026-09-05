@@ -6,18 +6,22 @@ namespace App\Livewire\Auth;
 
 use App\Actions\Auth\RequestLoginCode;
 use App\Actions\Auth\VerifyLoginCode;
-use App\Data\Auth\LoginCodeIssueResultData;
 use App\Data\Auth\LoginCodeRequestData;
 use App\Data\Auth\LoginCodeVerificationRequestData;
-use App\Enums\LoginCodeIssueStatus;
 use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Config\Repository as Config;
+use Illuminate\Contracts\Auth\Guard;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\Request;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
+use Psr\Log\LoggerInterface;
 
 /**
  * Вход по одноразовому коду. Два шага одной страницы: ввод адреса и ввод кода.
@@ -49,16 +53,47 @@ final class Login extends Component
 
     public string $notice = '';
 
+    private Guard $guard;
+
+    private Session $session;
+
+    private Request $httpRequest;
+
+    private RateLimiter $rateLimiter;
+
+    private LoggerInterface $logger;
+
+    private Config $config;
+
+    /**
+     * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет.
+     */
+    public function boot(
+        Guard $guard,
+        Session $session,
+        Request $httpRequest,
+        RateLimiter $rateLimiter,
+        LoggerInterface $logger,
+        Config $config,
+    ): void {
+        $this->guard = $guard;
+        $this->session = $session;
+        $this->httpRequest = $httpRequest;
+        $this->rateLimiter = $rateLimiter;
+        $this->logger = $logger;
+        $this->config = $config;
+    }
+
     /**
      * Вход не нужен тому, кто уже вошёл.
      */
     public function mount(): ?RedirectResponse
     {
-        if (Auth::check()) {
+        if ($this->guard->check()) {
             return redirect()->route('home');
         }
 
-        $notice = session('notice');
+        $notice = $this->session->get('notice');
         $this->notice = is_string($notice) ? $notice : '';
 
         return null;
@@ -67,13 +102,11 @@ final class Login extends Component
     /**
      * Первый шаг: запросить код на введённый адрес.
      */
-    public function requestCode(): void
+    public function requestCode(RequestLoginCode $requestLoginCode): void
     {
         $this->validateOnly('email');
 
-        $result = $this->issueCode();
-
-        if (! $result->isIssued()) {
+        if (! $this->issueCode($requestLoginCode)) {
             return;
         }
 
@@ -86,11 +119,9 @@ final class Login extends Component
     /**
      * Повторная отправка кода на тот же адрес.
      */
-    public function resendCode(): void
+    public function resendCode(RequestLoginCode $requestLoginCode): void
     {
-        $result = $this->issueCode();
-
-        if (! $result->isIssued()) {
+        if (! $this->issueCode($requestLoginCode)) {
             return;
         }
 
@@ -103,16 +134,16 @@ final class Login extends Component
     /**
      * Второй шаг: сверить код и войти.
      */
-    public function verifyCode(): ?RedirectResponse
+    public function verifyCode(VerifyLoginCode $verifyLoginCode): ?RedirectResponse
     {
         $this->validateOnly('code');
 
-        $result = VerifyLoginCode::run(
+        $result = $verifyLoginCode->handle(
             new LoginCodeVerificationRequestData(email: $this->email, code: $this->code),
         );
 
         if ($result->isAuthenticated()) {
-            $account = Auth::user();
+            $account = $this->guard->user();
 
             return redirect()->route(
                 $account instanceof User && $account->hasCompletedProfile() ? 'app' : 'profile',
@@ -140,34 +171,96 @@ final class Login extends Component
     }
 
     /**
-     * Общая часть первого шага и повторной отправки.
+     * Общая часть первого шага и повторной отправки. Частоту запросов ограничивает
+     * точка входа: адрес не чаще раза в минуту, источник — не больше нормы за час.
      */
-    private function issueCode(): LoginCodeIssueResultData
+    private function issueCode(RequestLoginCode $requestLoginCode): bool
     {
         $this->notice = '';
         $this->resendAvailableIn = null;
 
-        $result = RequestLoginCode::run(
-            new LoginCodeRequestData(email: $this->email, requestSource: request()->ip() ?? 'unknown'),
+        $email = mb_strtolower(trim($this->email));
+        $requestSource = $this->httpRequest->ip() ?? 'unknown';
+
+        if (! $this->passesEmailInterval($email)) {
+            return false;
+        }
+
+        if (! $this->passesSourceHourlyLimit($requestSource)) {
+            return false;
+        }
+
+        $this->rateLimiter->hit($this->emailKey($email), $this->resendIntervalSeconds());
+        $this->rateLimiter->hit(
+            $this->sourceKey($requestSource),
+            CarbonImmutable::SECONDS_PER_MINUTE * CarbonImmutable::MINUTES_PER_HOUR,
         );
 
-        if ($result->status === LoginCodeIssueStatus::TooSoon) {
-            $this->resendAvailableIn = $result->retryAfterSeconds;
-            $this->addError('email', sprintf(
-                'Код на этот адрес уже отправляли. Повторить можно через %d с.',
-                $result->retryAfterSeconds ?? 0,
-            ));
+        $requestLoginCode->handle(
+            new LoginCodeRequestData(email: $this->email, requestSource: $requestSource),
+        );
+
+        return true;
+    }
+
+    /**
+     * Слишком ранний повтор — обычное поведение человека, в журнал не идёт.
+     */
+    private function passesEmailInterval(string $email): bool
+    {
+        if (! $this->rateLimiter->tooManyAttempts($this->emailKey($email), 1)) {
+            return true;
         }
 
-        if ($result->status === LoginCodeIssueStatus::SourceLimited) {
-            $this->resendAvailableIn = $result->retryAfterSeconds;
-            $this->addError('email', sprintf(
-                'Слишком много запросов кода. Повторить можно через %d мин.',
-                (int) ceil(($result->retryAfterSeconds ?? 0) / 60),
-            ));
+        $this->resendAvailableIn = $this->rateLimiter->availableIn($this->emailKey($email));
+        $this->addError('email', sprintf(
+            'Код на этот адрес уже отправляли. Повторить можно через %d с.',
+            $this->resendAvailableIn,
+        ));
+
+        return false;
+    }
+
+    /**
+     * Исчерпанный лимит источника задевает уже не одного человека, поэтому попадает в журнал.
+     */
+    private function passesSourceHourlyLimit(string $requestSource): bool
+    {
+        if (! $this->rateLimiter->tooManyAttempts($this->sourceKey($requestSource), $this->sourceHourlyLimit())) {
+            return true;
         }
 
-        return $result;
+        $this->logger->warning('Исчерпан часовой лимит выдачи кодов для источника запросов.', [
+            'request_source' => $requestSource,
+        ]);
+
+        $this->resendAvailableIn = $this->rateLimiter->availableIn($this->sourceKey($requestSource));
+        $this->addError('email', sprintf(
+            'Слишком много запросов кода. Повторить можно через %d мин.',
+            (int) ceil($this->resendAvailableIn / 60),
+        ));
+
+        return false;
+    }
+
+    private function resendIntervalSeconds(): int
+    {
+        return $this->config->integer('auth.login_code.resend_interval_seconds');
+    }
+
+    private function sourceHourlyLimit(): int
+    {
+        return $this->config->integer('auth.login_code.source_hourly_limit');
+    }
+
+    private function emailKey(string $email): string
+    {
+        return 'login-code:email:'.sha1($email);
+    }
+
+    private function sourceKey(string $requestSource): string
+    {
+        return 'login-code:source:'.sha1($requestSource);
     }
 
     /**

@@ -9,9 +9,9 @@ use App\Data\Auth\LoginCodeVerificationResultData;
 use App\Enums\LoginCodeVerificationStatus;
 use App\Models\LoginCode;
 use App\Models\User;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Contracts\Hashing\Hasher;
+use Illuminate\Contracts\Session\Session;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -24,6 +24,12 @@ final class VerifyLoginCode
 
     /** Сколько раз можно ошибиться, прежде чем код станет недействительным. */
     private const int MAX_ATTEMPTS = 5;
+
+    public function __construct(
+        private readonly StatefulGuard $guard,
+        private readonly Session $session,
+        private readonly Hasher $hasher,
+    ) {}
 
     public function handle(LoginCodeVerificationRequestData $data): LoginCodeVerificationResultData
     {
@@ -46,7 +52,7 @@ final class VerifyLoginCode
             return LoginCodeVerificationResultData::of(LoginCodeVerificationStatus::AttemptsExhausted);
         }
 
-        if (! Hash::check($data->code, $loginCode->code_hash)) {
+        if (! $this->hasher->check($data->code, $loginCode->code_hash)) {
             return $this->registerFailedAttempt($loginCode);
         }
 
@@ -66,10 +72,6 @@ final class VerifyLoginCode
         if ($loginCode->attempts >= self::MAX_ATTEMPTS) {
             $loginCode->delete();
 
-            Log::warning('Исчерпаны попытки ввода кода.', [
-                'limit' => 'code_attempts',
-            ]);
-
             return LoginCodeVerificationResultData::of(LoginCodeVerificationStatus::AttemptsExhausted);
         }
 
@@ -88,21 +90,14 @@ final class VerifyLoginCode
             $account->email = $email;
             $account->save();
 
-            Log::info('Аккаунт создан первым входом.', [
-                'user_id' => $account->getKey(),
-            ]);
         }
 
         $account->email_verified_at = now();
         $account->last_login_at = now();
         $account->save();
 
-        Auth::login($account, remember: true);
-        session()->regenerate();
-
-        Log::info('Выполнен вход по коду.', [
-            'user_id' => $account->getKey(),
-        ]);
+        $this->guard->login($account, remember: true);
+        $this->session->regenerate();
 
         return LoginCodeVerificationResultData::authenticated();
     }

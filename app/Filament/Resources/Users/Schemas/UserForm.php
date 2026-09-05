@@ -10,8 +10,8 @@ use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Auth;
 
 class UserForm
 {
@@ -37,15 +37,15 @@ class UserForm
                     ->multiple()
                     ->preload()
                     ->disableOptionWhen(
-                        fn (string $value, ?User $record): bool => self::isProtectedAdministratorRole($value, $record),
+                        fn (string $value, ?User $record, Guard $guard): bool => self::isProtectedAdministratorRole($value, $record, $guard),
                     )
                     ->helperText(
-                        fn (?User $record): ?string => self::isLastAdministratorEditingSelf($record)
+                        fn (?User $record, Guard $guard): ?string => self::isLastAdministratorEditingSelf($record, $guard)
                             ? 'Вы последний обладатель системной роли: снять её с себя нельзя.'
                             : null,
                     )
                     ->rules([
-                        fn (?User $record): Closure => self::keepAdministratorRoleRule($record),
+                        fn (?User $record, Guard $guard): Closure => self::keepAdministratorRoleRule($record, $guard),
                     ]),
 
                 TextInput::make('password')
@@ -62,10 +62,10 @@ class UserForm
      * Запрет отражён и в интерфейсе, и в проверке сохранения: отключённый вариант
      * в списке не мешает отправить форму в обход интерфейса.
      */
-    private static function keepAdministratorRoleRule(?User $record): Closure
+    private static function keepAdministratorRoleRule(?User $record, Guard $guard): Closure
     {
-        return static function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-            if (! self::isLastAdministratorEditingSelf($record)) {
+        return static function (string $attribute, mixed $value, Closure $fail) use ($record, $guard): void {
+            if (! self::isLastAdministratorEditingSelf($record, $guard)) {
                 return;
             }
 
@@ -86,21 +86,21 @@ class UserForm
     /**
      * Системная роль, которую нельзя снять: последний её обладатель редактирует себя.
      */
-    private static function isProtectedAdministratorRole(string $value, ?User $record): bool
+    private static function isProtectedAdministratorRole(string $value, ?User $record, Guard $guard): bool
     {
         if ((int) $value !== Role::ADMINISTRATOR_ID) {
             return false;
         }
 
-        return self::isLastAdministratorEditingSelf($record);
+        return self::isLastAdministratorEditingSelf($record, $guard);
     }
 
     /**
      * Редактирует ли последний администратор собственную карточку.
      */
-    private static function isLastAdministratorEditingSelf(?User $record): bool
+    private static function isLastAdministratorEditingSelf(?User $record, Guard $guard): bool
     {
-        $administrator = Auth::user();
+        $administrator = $guard->user();
 
         if (! $record instanceof User || ! $administrator instanceof User) {
             return false;

@@ -5,29 +5,27 @@ declare(strict_types=1);
 use App\Enums\Permission;
 use App\Models\Role;
 use App\Models\User;
-use Filament\Facades\Filament;
 
 beforeEach(function (): void {
     applyDeploymentData();
 });
 
 test('обладатель системной роли попадает в панель', function (): void {
-    $administrator = administrator();
-
-    expect($administrator->canAccessPanel(Filament::getPanel('admin')))->toBeTrue();
+    $this->actingAs(administrator())->get('/admin/users')->assertOk();
 });
 
 test('право входа открывает панель без системной роли', function (): void {
     $user = givePermissions(User::factory()->withPassword()->create(), Permission::AdminAccess);
 
-    expect($user->isAdministrator())->toBeFalse()
-        ->and($user->canAccessPanel(Filament::getPanel('admin')))->toBeTrue();
+    expect($user->isAdministrator())->toBeFalse();
+
+    $this->actingAs($user)->get('/admin')->assertOk();
 });
 
 test('аккаунт с паролем без роли и права в панель не попадает', function (): void {
     $user = User::factory()->withPassword()->create();
 
-    expect($user->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    $this->actingAs($user)->get('/admin/users')->assertForbidden();
 });
 
 test('аккаунт с правами раздела, но без права входа в панель не попадает', function (): void {
@@ -37,7 +35,7 @@ test('аккаунт с правами раздела, но без права в
         Permission::UsersView,
     );
 
-    expect($user->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    $this->actingAs($user)->get('/admin')->assertForbidden();
 });
 
 test('заблокированный администратор в панель не попадает', function (): void {
@@ -45,19 +43,19 @@ test('заблокированный администратор в панель 
     $administrator->blocked_at = now();
     $administrator->save();
 
-    expect($administrator->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    $this->actingAs($administrator->refresh())->get('/admin')->assertForbidden();
 });
 
 test('заблокированный обладатель права входа в панель не попадает', function (): void {
     $user = givePermissions(User::factory()->blocked()->withPassword()->create(), Permission::AdminAccess);
 
-    expect($user->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    $this->actingAs($user)->get('/admin')->assertForbidden();
 });
 
 test('обычный пользователь без пароля в панель не попадает', function (): void {
     $user = User::factory()->create();
 
-    expect($user->canAccessPanel(Filament::getPanel('admin')))->toBeFalse();
+    $this->actingAs($user)->get('/admin')->assertForbidden();
 });
 
 test('гость получает форму входа панели', function (): void {

@@ -6,8 +6,8 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use Closure;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -31,12 +31,16 @@ final class RequireCompleteProfile
         '*livewire.update',
     ];
 
+    public function __construct(
+        private readonly Guard $guard,
+    ) {}
+
     /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $user = Auth::user();
+        $user = $this->guard->user();
 
         if (! $user instanceof User || $user->hasCompletedProfile()) {
             return $next($request);

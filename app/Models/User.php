@@ -4,18 +4,14 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\Permission;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
-use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasName;
-use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -34,7 +30,7 @@ use Spatie\Permission\Traits\HasRoles;
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable implements FilamentUser, HasName
+class User extends Authenticatable implements HasName
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable;
@@ -82,40 +78,6 @@ class User extends Authenticatable implements FilamentUser, HasName
     public function isAdministrator(): bool
     {
         return $this->hasRole(Role::ADMINISTRATOR_ID);
-    }
-
-    /**
-     * Вход в панель Filament: незаблокированный аккаунт с системной ролью
-     * либо с правом входа. Одного пароля недостаточно.
-     */
-    public function canAccessPanel(Panel $panel): bool
-    {
-        if ($this->isBlocked()) {
-            $this->logPanelDenial('blocked');
-
-            return false;
-        }
-
-        $isAllowed = $this->isAdministrator()
-            || $this->checkPermissionTo(Permission::AdminAccess->value, Permission::GUARD);
-
-        if (! $isAllowed) {
-            $this->logPanelDenial('missing_admin_access');
-        }
-
-        return $isAllowed;
-    }
-
-    /**
-     * Отказ во входе в панель. Адрес почты в лог не попадает.
-     */
-    private function logPanelDenial(string $reason): void
-    {
-        Log::warning('Отказ во входе в административную часть.', [
-            'user_id' => $this->getKey(),
-            'request_source' => request()->ip(),
-            'limit' => $reason,
-        ]);
     }
 
     /**

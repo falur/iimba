@@ -115,7 +115,7 @@ test('служебный запрос Livewire не перехватываетс
         fn (): Route => (new Route('POST', 'livewire/update', []))->name('default-livewire.update'),
     );
 
-    $response = (new RequireCompleteProfile)->handle($request, fn (): Response => new Response('дальше'));
+    $response = app(RequireCompleteProfile::class)->handle($request, fn (): Response => new Response('дальше'));
 
     expect($response->getContent())->toBe('дальше');
 });
@@ -128,7 +128,7 @@ test('защищённый адрес перехватывается до зап
     $request = Request::create('/app', 'GET');
     $request->setRouteResolver(fn (): Route => (new Route('GET', 'app', []))->name('app'));
 
-    $response = (new RequireCompleteProfile)->handle($request, fn (): Response => new Response('дальше'));
+    $response = app(RequireCompleteProfile::class)->handle($request, fn (): Response => new Response('дальше'));
 
     expect($response->getStatusCode())->toBe(302)
         ->and($response->headers->get('Location'))->toBe(route('profile'));

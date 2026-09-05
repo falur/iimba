@@ -11,7 +11,7 @@ test('заблокированный во время активной сесси
 
     $this->actingAs($user)->get(route('app'))->assertOk();
 
-    BlockUser::run($user, administrator());
+    app(BlockUser::class)->handle($user, administrator());
 
     $this->get(route('app'))
         ->assertRedirect(route('login'))
@@ -24,7 +24,7 @@ test('страница входа показывает сообщение о б�
     $user = User::factory()->create();
     $this->actingAs($user);
 
-    BlockUser::run($user, administrator());
+    app(BlockUser::class)->handle($user, administrator());
 
     $this->followingRedirects()
         ->get(route('app'))
@@ -35,10 +35,10 @@ test('страница входа показывает сообщение о б�
 test('снятие блокировки возвращает доступ', function (): void {
     $user = User::factory()->create();
 
-    BlockUser::run($user, administrator());
+    app(BlockUser::class)->handle($user, administrator());
     $this->actingAs($user)->get(route('app'))->assertRedirect(route('login'));
 
-    UnblockUser::run($user, administrator());
+    app(UnblockUser::class)->handle($user, administrator());
 
     $this->actingAs($user->refresh())->get(route('app'))->assertOk();
 });

@@ -15,7 +15,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Contracts\Auth\Guard;
 
 class UsersTable
 {
@@ -71,7 +71,7 @@ class UsersTable
                     ->modalDescription('Аккаунту перестанут приходить коды входа, а его текущая сессия прекратится.')
                     ->authorize('block')
                     ->visible(fn (User $record): bool => ! $record->isBlocked())
-                    ->action(fn (User $record) => BlockUser::run($record, self::administrator())),
+                    ->action(fn (User $record, BlockUser $blockUser, Guard $guard) => $blockUser->handle($record, self::administrator($guard))),
 
                 Action::make('unblock')
                     ->label('Разблокировать')
@@ -81,7 +81,7 @@ class UsersTable
                     ->modalDescription('Вход в сервис заработает как обычно.')
                     ->authorize('unblock')
                     ->visible(fn (User $record): bool => $record->isBlocked())
-                    ->action(fn (User $record) => UnblockUser::run($record, self::administrator())),
+                    ->action(fn (User $record, UnblockUser $unblockUser, Guard $guard) => $unblockUser->handle($record, self::administrator($guard))),
 
                 Action::make('clearPassword')
                     ->label('Снять пароль')
@@ -92,7 +92,7 @@ class UsersTable
                     ->modalDescription('Аккаунт останется обычным пользователем и будет заходить по коду, но вход в административную часть ему закроется.')
                     ->authorize('update')
                     ->visible(fn (User $record): bool => $record->password !== null)
-                    ->action(fn (User $record) => ClearUserPassword::run($record, self::administrator())),
+                    ->action(fn (User $record, ClearUserPassword $clearUserPassword, Guard $guard) => $clearUserPassword->handle($record, self::administrator($guard))),
 
                 DeleteAction::make()
                     ->modalDescription('Аккаунт и его данные удаляются безвозвратно.'),
@@ -102,9 +102,9 @@ class UsersTable
     /**
      * Администратор, от имени которого выполняется действие.
      */
-    private static function administrator(): User
+    private static function administrator(Guard $guard): User
     {
-        $administrator = Auth::user();
+        $administrator = $guard->user();
 
         if (! $administrator instanceof User) {
             abort(403);

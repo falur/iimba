@@ -9,7 +9,6 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\Role;
 use App\Models\User;
-use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
@@ -136,7 +135,7 @@ test('снятие пароля закрывает вход в панель по
         Permission::AdminAccess,
     );
 
-    expect($account->canAccessPanel(Filament::getPanel('admin')))->toBeTrue()
+    expect($account->hasPermissionTo(Permission::AdminAccess->value, Permission::GUARD))->toBeTrue()
         ->and(Auth::validate(['email' => $account->email, 'password' => 'пароль-администратора']))->toBeTrue();
 
     Livewire::test(ListUsers::class)
