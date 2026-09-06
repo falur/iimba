@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Process;
 use Spatie\Permission\Models\Permission as PermissionRecord;
 use Tests\TestCase;
 
@@ -95,4 +96,55 @@ function administrator(): User
     $administrator->assignRole(Role::ADMINISTRATOR_ID);
 
     return $administrator->fresh() ?? $administrator;
+}
+
+/**
+ * Строки файла-фикстуры, на которых правило статического анализа сообщило
+ * об ошибке с этим идентификатором. Правила проверяются так же, как их
+ * применяет проект: анализом файла-фикстуры. Сами фикстуры в анализируемые
+ * пути не входят, поэтому их нарушения не мешают обычному прогону.
+ *
+ * @return array<int, int>
+ */
+function analysePHPStanFixture(string $fixture, string $identifier): array
+{
+    static $reports = [];
+
+    if (! isset($reports[$fixture])) {
+        $result = Process::path(base_path())
+            ->timeout(300)
+            ->run('vendor/bin/phpstan analyse --no-progress --error-format=json'
+                .' --configuration=tests/Fixtures/PHPStan/phpstan-fixture.neon'
+                .' tests/Fixtures/PHPStan/'.$fixture);
+
+        $report = json_decode($result->output(), true, 512, JSON_THROW_ON_ERROR);
+
+        $reports[$fixture] = $report['files'][base_path('tests/Fixtures/PHPStan/'.$fixture)]['messages'] ?? [];
+    }
+
+    $lines = [];
+
+    foreach ($reports[$fixture] as $message) {
+        if (($message['identifier'] ?? null) === $identifier) {
+            $lines[] = $message['line'];
+        }
+    }
+
+    return $lines;
+}
+
+/**
+ * Номер строки фикстуры, содержащей этот фрагмент кода.
+ */
+function phpstanFixtureLineOf(string $fixture, string $code): int
+{
+    $lines = file(base_path('tests/Fixtures/PHPStan/'.$fixture), FILE_IGNORE_NEW_LINES);
+
+    foreach ($lines as $number => $line) {
+        if (str_contains($line, $code)) {
+            return $number + 1;
+        }
+    }
+
+    throw new RuntimeException('Фрагмент не найден в фикстуре '.$fixture.': '.$code);
 }
