@@ -1,16 +1,16 @@
-<article class="text-zinc-700 leading-relaxed">
-    <h1 class="mb-6 text-2xl font-semibold text-zinc-900">
+<article class="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+    <h1 class="mb-6 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
         Политика в отношении обработки персональных данных
     </h1>
 
-    <p class="my-6 border-l-4 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <p class="my-6 border-l-4 border-amber-400 bg-amber-50 dark:bg-amber-500/15 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
         <strong class="font-semibold">Черновик.</strong> Документ подготовлен по требованиям
         Федерального закона от 27.07.2006 № 152-ФЗ, но не проходил юридическую проверку.
         Перед публикацией его должен согласовать юрист. Поля в квадратных скобках заполняются
         после выбора юридической формы.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">1. Общие положения</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">1. Общие положения</h2>
 
     <p class="my-3">
         1.1. Настоящая Политика определяет порядок обработки персональных данных и меры
@@ -34,7 +34,7 @@
         от пользователей Сервиса.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">2. Правовые основания обработки</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">2. Правовые основания обработки</h2>
 
     <p class="my-3">Оператор обрабатывает персональные данные на следующих основаниях:</p>
 
@@ -53,7 +53,7 @@
         </li>
     </ul>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         3. Категории субъектов и состав обрабатываемых данных
     </h2>
 
@@ -68,13 +68,13 @@
         <table class="w-full border-collapse text-sm">
             <thead>
                 <tr>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Категория
                     </th>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Состав
                     </th>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Источник
                     </th>
                 </tr>
@@ -138,7 +138,7 @@
         обоснованного обращения Оператор удаляет такой материал.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         4. Цели обработки, сроки и порядок уничтожения
     </h2>
 
@@ -146,16 +146,16 @@
         <table class="w-full border-collapse text-sm">
             <thead>
                 <tr>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Цель
                     </th>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Обрабатываемые данные
                     </th>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Способы
                     </th>
-                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900">
+                    <th class="border border-zinc-200 bg-zinc-50 px-3 py-2 text-left align-top font-semibold text-zinc-900 dark:text-zinc-100">
                         Срок обработки и хранения
                     </th>
                 </tr>
@@ -249,7 +249,7 @@
         возможности восстановления. Факт уничтожения фиксируется.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">5. Порядок и условия обработки</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">5. Порядок и условия обработки</h2>
 
     <p class="my-3">
         5.1. Обработка включает сбор, запись, систематизацию, накопление, хранение, уточнение,
@@ -269,7 +269,7 @@
         № 152-ФЗ.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         6. Передача персональных данных третьим лицам
     </h2>
 
@@ -289,7 +289,7 @@
         и в порядке, установленным законодательством Российской Федерации.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         7. Трансграничная передача персональных данных
     </h2>
 
@@ -313,7 +313,7 @@
         в запрос, несёт Пользователь. Ограничения установлены пунктом 3.4 настоящей Политики.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         8. Меры по обеспечению безопасности
     </h2>
 
@@ -345,7 +345,7 @@
         </li>
     </ul>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         9. Права субъекта персональных данных
     </h2>
 
@@ -380,7 +380,7 @@
         не возвращается в соответствии с условиями оферты.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">10. Заключительные положения</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">10. Заключительные положения</h2>
 
     <p class="my-3">
         10.1. Оператор вправе изменять настоящую Политику. Действующая редакция публикуется

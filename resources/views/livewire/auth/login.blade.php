@@ -1,5 +1,5 @@
 <div>
-    <h1 class="text-3xl font-semibold tracking-tight text-zinc-900">Вход</h1>
+    <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Вход</h1>
 
     @if ($notice !== '')
         <div class="mt-5" role="status">
@@ -8,7 +8,7 @@
     @endif
 
     @if ($step === \App\Livewire\Auth\Login::STEP_EMAIL)
-        <p class="mt-4 text-sm text-zinc-600">
+        <p class="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
             Укажите адрес почты — пришлём одноразовый код. Пароль не нужен.
         </p>
 
@@ -18,8 +18,8 @@
             <x-button type="submit" loading="requestCode" text="Получить код" icon="arrow-right" position="right" round="xl" class="w-full" />
         </form>
     @else
-        <p class="mt-4 text-sm text-zinc-600">
-            Код отправлен на <span class="font-medium text-zinc-900">{{ $email }}</span>.
+        <p class="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
+            Код отправлен на <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $email }}</span>.
         </p>
 
         <form wire:submit="verifyCode" class="mt-6 space-y-4">
@@ -31,11 +31,11 @@
         <div class="mt-6 flex flex-wrap items-center justify-between gap-2 text-sm">
             <x-button wire:click="resendCode" loading="resendCode" text="Отправить код ещё раз" flat sm round="lg" />
 
-            <x-button :href="route('login')" wire:navigate text="Другой адрес" flat color="zinc" sm />
+            <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('login')" wire:navigate text="Другой адрес" flat color="zinc" sm />
         </div>
     @endif
 
-    <p class="mt-8 text-xs text-zinc-500">
+    <p class="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
         Продолжая, вы соглашаетесь с
         <a href="{{ route('legal.terms') }}" class="underline underline-offset-2 hover:no-underline">условиями использования</a>
         и
