@@ -53,8 +53,6 @@ final class ReleaseHold
 
             $release->save();
 
-            $hold->setRawAttributes($locked->getAttributes());
-
             return true;
         });
     }

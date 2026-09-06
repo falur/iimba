@@ -30,6 +30,13 @@ services:
         tags:
             - phpstan.rules.rule
 
+    # Атрибуты записи не переписываются пачкой в обход присваивания свойств:
+    # свежее состояние берётся возвратом заблокированной записи из транзакции.
+    -
+        class: App\Support\PHPStan\NoSetRawAttributesRule
+        tags:
+            - phpstan.rules.rule
+
     # Команда расписания задаётся классом Action, а не строковой сигнатурой.
     -
         class: App\Support\PHPStan\ScheduleCommandClassRule
