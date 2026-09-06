@@ -17,7 +17,7 @@ test('update-миграции создают полный перечень пр�
         ->all();
 
     expect($names)->toEqualCanonicalizing(Permission::names())
-        ->and($names)->toHaveCount(11);
+        ->and($names)->toHaveCount(count(Permission::cases()));
 });
 
 test('update-миграции создают системную роль без назначенных прав', function (): void {
@@ -78,6 +78,6 @@ test('повторный запуск update-миграций не задваи�
     applyDeploymentData();
     applyDeploymentData();
 
-    expect(PermissionRecord::query()->count())->toBe(11)
+    expect(PermissionRecord::query()->count())->toBe(count(Permission::cases()))
         ->and(Role::query()->count())->toBe(1);
 });

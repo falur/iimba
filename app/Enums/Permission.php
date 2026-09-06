@@ -20,6 +20,16 @@ enum Permission: string
     case UsersUpdate = 'users.update';
     case UsersDelete = 'users.delete';
 
+    case ChatModelsViewAny = 'chat_models.viewAny';
+    case ChatModelsView = 'chat_models.view';
+    case ChatModelsUpdate = 'chat_models.update';
+
+    case ChatsViewAny = 'chats.viewAny';
+    case ChatsView = 'chats.view';
+
+    case BalanceOperationsViewAny = 'balance_operations.viewAny';
+    case BalanceOperationsView = 'balance_operations.view';
+
     case RolesViewAny = 'roles.viewAny';
     case RolesView = 'roles.view';
     case RolesCreate = 'roles.create';
@@ -56,6 +66,13 @@ enum Permission: string
             self::UsersCreate => 'Пользователи: создание',
             self::UsersUpdate => 'Пользователи: изменение',
             self::UsersDelete => 'Пользователи: удаление',
+            self::ChatModelsViewAny => 'Каталог моделей: список',
+            self::ChatModelsView => 'Каталог моделей: карточка',
+            self::ChatModelsUpdate => 'Каталог моделей: изменение',
+            self::ChatsViewAny => 'Чаты: список',
+            self::ChatsView => 'Чаты: карточка',
+            self::BalanceOperationsViewAny => 'Денежные операции: список',
+            self::BalanceOperationsView => 'Денежные операции: карточка',
             self::RolesViewAny => 'Роли: список',
             self::RolesView => 'Роли: карточка',
             self::RolesCreate => 'Роли: создание',
