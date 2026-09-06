@@ -296,6 +296,33 @@ test('результат после автоматического возвра�
         ->and(balanceMatchesJournal($user))->toBeTrue();
 });
 
+test('списание считается по наценке, сохранённой при запуске, а не по изменившейся после него', function (): void {
+    fakeQueueResponses();
+
+    $imageModel = ImageModel::factory()->create([
+        'model_code' => 'fal-ai/nano-banana-2',
+        'markup_percent' => 100,
+    ]);
+
+    $generation = queuedGeneration(imageModel: $imageModel);
+
+    expect($generation->markup_percent)->toBe(100);
+
+    $imageModel->markup_percent = 300;
+    $imageModel->save();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->markup_percent)->toBe(100)
+        ->and($generation->provider_cost)->toBe(400)
+        ->and($generation->charged_amount)->toBe(800)
+        ->and($generation->user->refresh()->balance)->toBe(100_000 - 800)
+        ->and(balanceMatchesJournal($generation->user))->toBeTrue();
+});
+
 test('меньшее число изображений в ответе списывается по факту', function (): void {
     fakeQueueResponses(images: [
         ['url' => 'https://storage.fal.test/first.png', 'width' => 1024, 'height' => 1024],
@@ -353,6 +380,79 @@ test('модель за мегапиксель списывается по фа�
         ->and($generation->provider_cost)->toBe(600)
         ->and($user->refresh()->balance)->toBe(100_000 - 1200)
         ->and(balanceMatchesJournal($user))->toBeTrue();
+});
+
+test('результат без размеров списывается по размеру из выбранных параметров', function (): void {
+    fakeQueueResponses(images: [
+        ['url' => 'https://storage.fal.test/first.jpg', 'width' => null, 'height' => null],
+    ]);
+
+    $imageModel = ImageModel::factory()->megapixel()->create([
+        'model_code' => 'fal-ai/flux-2-pro',
+        'markup_percent' => 100,
+    ]);
+
+    $user = User::factory()->create(['balance' => 100_000]);
+
+    $result = app(StartImageGeneration::class)->handle(
+        user: $user,
+        request: new ImageGenerationRequestData(
+            imageModelId: $imageModel->id,
+            prompt: 'Кот в скафандре',
+            parameters: [
+                new ImageGenerationParameterData(name: ImageParameter::AspectRatio, value: '16:9'),
+                new ImageGenerationParameterData(name: ImageParameter::Resolution, value: '1K'),
+            ],
+            imagesCount: 1,
+        ),
+    );
+
+    $generation = ImageGeneration::query()->findOrFail($result->generationId);
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+        ->and($generation->getMedia(ImageGeneration::RESULT_COLLECTION))->toHaveCount(1)
+        ->and($generation->charged_amount)->toBe(600)
+        ->and($generation->provider_cost)->toBe(300)
+        ->and($user->refresh()->balance)->toBe(100_000 - 600)
+        ->and(balanceMatchesJournal($user))->toBeTrue();
+});
+
+test('размер файла результата берётся из параметров и у модели с ценой вне площади', function (): void {
+    fakeQueueResponses(images: [
+        ['url' => 'https://storage.fal.test/first.jpg', 'width' => null, 'height' => null],
+    ]);
+
+    $imageModel = ImageModel::factory()->create([
+        'model_code' => 'openai/gpt-image-2',
+        'markup_percent' => 100,
+    ]);
+
+    $user = User::factory()->create(['balance' => 100_000]);
+
+    $result = app(StartImageGeneration::class)->handle(
+        user: $user,
+        request: new ImageGenerationRequestData(
+            imageModelId: $imageModel->id,
+            prompt: 'Кот в скафандре',
+            parameters: [new ImageGenerationParameterData(name: ImageParameter::ImageSize, value: '1024x768')],
+            imagesCount: 1,
+        ),
+    );
+
+    $generation = ImageGeneration::query()->findOrFail($result->generationId);
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $media = $generation->refresh()->getMedia(ImageGeneration::RESULT_COLLECTION)->first();
+
+    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+        ->and($media?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(1024 * 768);
 });
 
 test('удаление генерации убирает файлы, но сохраняет запись и списание', function (): void {

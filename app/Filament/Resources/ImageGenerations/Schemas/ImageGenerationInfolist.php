@@ -8,6 +8,7 @@ use App\Enums\BalanceOperationType;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
+use App\Support\ImagePricing;
 use App\Support\Money;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -80,12 +81,29 @@ class ImageGenerationInfolist
                             ? '—'
                             : Money::format($record->provider_cost)),
 
+                    TextEntry::make('provider_actual_cost')
+                        ->label('Факт провайдера')
+                        ->placeholder('—')
+                        ->formatStateUsing(fn (ImageGeneration $record): string => $record->provider_actual_cost === null
+                            ? '—'
+                            : Money::format($record->provider_actual_cost)),
+
                     TextEntry::make('charged_amount')
                         ->label('Наша цена')
                         ->placeholder('—')
                         ->formatStateUsing(fn (ImageGeneration $record): string => $record->charged_amount === null
                             ? '—'
                             : Money::format($record->charged_amount)),
+
+                    TextEntry::make('difference')
+                        ->label('Расхождение')
+                        ->placeholder('—')
+                        ->getStateUsing(fn (ImageGeneration $record): string => self::difference($record)),
+
+                    TextEntry::make('reconciled_at')
+                        ->label('Сверена')
+                        ->dateTime('d.m.Y H:i')
+                        ->placeholder('не сверена'),
 
                     TextEntry::make('charge_link')
                         ->label('Списание')
@@ -110,6 +128,26 @@ class ImageGenerationInfolist
                         ->getStateUsing(fn (ImageGeneration $record): array => self::resultUrls($record)),
                 ]),
         ]);
+    }
+
+    /**
+     * Расхождение нашего списания с фактическим счётом провайдера со знаком:
+     * плюс — списали меньше факта, минус — больше. Несверенная генерация
+     * и генерация без списания расхождения не имеют.
+     */
+    private static function difference(ImageGeneration $record): string
+    {
+        if ($record->provider_actual_cost === null || $record->charged_amount === null) {
+            return '—';
+        }
+
+        $difference = ImagePricing::reconciliationDifference(
+            providerActualCost: $record->provider_actual_cost,
+            markupPercent: $record->markup_percent,
+            chargedAmount: $record->charged_amount,
+        );
+
+        return ($difference > 0 ? '+' : '').Money::format($difference);
     }
 
     /**

@@ -6,6 +6,8 @@ namespace App\Integrations\Fal;
 
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Provider\ImageModelCatalogData;
+use App\Data\Provider\MediaBillingEventData;
+use App\Data\Provider\MediaBillingEventsData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaImageData;
 use App\Data\Provider\MediaResultData;
@@ -16,11 +18,16 @@ use App\Enums\MediaFailureReason;
 use App\Enums\MediaRequestStatus;
 use App\Enums\MediaSourceImageField;
 use App\Integrations\Contracts\MediaProvider;
+use App\Support\UsdPrice;
+use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Sleep;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Response as HttpStatus;
 
 /**
  * Реализация контракта медиа для fal. Единственное место, знающее о его
@@ -31,11 +38,21 @@ use Psr\Log\LoggerInterface;
  */
 final class FalMediaProvider implements MediaProvider
 {
+    /**
+     * Сколько раз страница счёта запрашивается заново, когда провайдер
+     * ограничил частоту обращений. Исчерпанные попытки — недоступность.
+     */
+    private const int BILLING_EVENTS_ATTEMPTS = 3;
+
+    /** Пауза перед повтором, когда провайдер её не назвал. Секунды. */
+    private const int BILLING_EVENTS_RETRY_AFTER_SECONDS = 5;
+
     public function __construct(
         private readonly HttpFactory $http,
         private readonly Config $config,
         private readonly LoggerInterface $logger,
         private readonly FalImageModelCatalog $catalog,
+        private readonly UsdPrice $usdPrice,
     ) {}
 
     public function imageModelDescriptions(array $modelCodes): ImageModelCatalogData
@@ -142,7 +159,7 @@ final class FalMediaProvider implements MediaProvider
 
         try {
             $response = $this->request(proxy: $proxy, timeout: 'status')
-                ->get($this->queueEndpoint($modelCode).'/requests/'.rawurlencode($requestId).'/status');
+                ->get($this->queueRequestEndpoint(modelCode: $modelCode, requestId: $requestId).'/status');
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
@@ -189,7 +206,7 @@ final class FalMediaProvider implements MediaProvider
 
         try {
             $response = $this->request(proxy: $proxy, timeout: 'status')
-                ->get($this->queueEndpoint($modelCode).'/requests/'.rawurlencode($requestId));
+                ->get($this->queueRequestEndpoint(modelCode: $modelCode, requestId: $requestId));
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
@@ -267,6 +284,176 @@ final class FalMediaProvider implements MediaProvider
         }
 
         return $contents;
+    }
+
+    public function billingEvents(CarbonImmutable $start, CarbonImmutable $end): MediaBillingEventsData
+    {
+        $proxy = $this->proxy();
+
+        if ($proxy === null) {
+            $this->logger->error(message: 'Счёт провайдера не запрошен: прокси к провайдеру не задан.', context: [
+                'reason' => MediaFailureReason::ProxyUnavailable->value,
+            ]);
+
+            return MediaBillingEventsData::unavailable(MediaFailureReason::ProxyUnavailable);
+        }
+
+        $adminKey = $this->adminKey();
+
+        if ($adminKey === null) {
+            $this->logger->error(message: 'Счёт провайдера не запрошен: ключ платформенного API не задан.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+            ]);
+
+            return MediaBillingEventsData::unavailable(MediaFailureReason::ProviderError);
+        }
+
+        $events = [];
+        $cursor = null;
+
+        do {
+            $page = $this->requestBillingEventsPage(
+                proxy: $proxy,
+                adminKey: $adminKey,
+                endpoint: $this->billingEventsEndpoint(start: $start, end: $end, cursor: $cursor),
+            );
+
+            if ($page instanceof MediaFailureReason) {
+                return MediaBillingEventsData::unavailable($page);
+            }
+
+            $payload = $page->json();
+            $payload = is_array($payload) ? $payload : [];
+
+            $events = array_merge($events, $this->billingEventsOf($payload));
+
+            $cursor = is_string($payload['next_cursor'] ?? null) ? $payload['next_cursor'] : null;
+            $hasMore = (bool) ($payload['has_more'] ?? false);
+        } while ($hasMore && $cursor !== null);
+
+        return MediaBillingEventsData::available($events);
+    }
+
+    /**
+     * Одна страница счёта. Ограничение частоты — штатная ситуация, а не сбой:
+     * провайдер называет паузу заголовком, после неё запрашивается та же
+     * страница. Исчерпанные попытки означают недоступность: пропустить
+     * страницу нельзя, иначе часть запросов осталась бы без счёта.
+     */
+    private function requestBillingEventsPage(string $proxy, string $adminKey, string $endpoint): Response|MediaFailureReason
+    {
+        for ($attempt = 1; $attempt <= self::BILLING_EVENTS_ATTEMPTS; $attempt++) {
+            try {
+                $response = $this->request(proxy: $proxy, timeout: 'billing', key: $adminKey)->get($endpoint);
+            } catch (ConnectionException $exception) {
+                $reason = $this->connectionFailureReason($exception);
+
+                $this->logger->error(message: 'Счёт провайдера не получен.', context: [
+                    'reason' => $reason->value,
+                ]);
+
+                return $reason;
+            }
+
+            if ($response->status() !== HttpStatus::HTTP_TOO_MANY_REQUESTS) {
+                if (! $response->failed()) {
+                    return $response;
+                }
+
+                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос счёта.', context: [
+                    'reason' => MediaFailureReason::ProviderError->value,
+                    'status' => $response->status(),
+                ]);
+
+                return MediaFailureReason::ProviderError;
+            }
+
+            if ($attempt < self::BILLING_EVENTS_ATTEMPTS) {
+                Sleep::for($this->retryAfterSeconds($response))->seconds();
+            }
+        }
+
+        $this->logger->error(message: 'Провайдер ограничил частоту запросов счёта: попытки исчерпаны.', context: [
+            'reason' => MediaFailureReason::ProviderError->value,
+            'status' => HttpStatus::HTTP_TOO_MANY_REQUESTS,
+        ]);
+
+        return MediaFailureReason::ProviderError;
+    }
+
+    /**
+     * Пауза перед повтором, названная провайдером. Неназванная и непонятная
+     * подменяется собственной: без паузы повтор упёрся бы в тот же отказ.
+     */
+    private function retryAfterSeconds(Response $response): int
+    {
+        $retryAfter = $response->header('Retry-After');
+
+        return ctype_digit($retryAfter) && (int) $retryAfter > 0
+            ? (int) $retryAfter
+            : self::BILLING_EVENTS_RETRY_AFTER_SECONDS;
+    }
+
+    /**
+     * События счёта страницы: запрос и его стоимость во внутренней единице.
+     * Событие без идентификатора запроса или без итоговой суммы сопоставить
+     * не с чем, поэтому оно отбрасывается.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return array<int, MediaBillingEventData>
+     */
+    private function billingEventsOf(array $payload): array
+    {
+        $items = $payload['billing_events'] ?? null;
+
+        if (! is_array($items)) {
+            return [];
+        }
+
+        $events = [];
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $requestId = $this->stringOf(payload: $item, key: 'request_id');
+            $nanoUsd = $item['cost_estimate_nano_usd'] ?? null;
+
+            if ($requestId === null || ! is_int($nanoUsd)) {
+                continue;
+            }
+
+            $events[] = new MediaBillingEventData(
+                requestId: $requestId,
+                costThousandths: $this->usdPrice->fromNanoUsd($nanoUsd),
+            );
+        }
+
+        return $events;
+    }
+
+    /**
+     * Адрес счёта за период. Наружу уходит только период: ни идентификаторов
+     * запросов, ни пользователя, ни генерации запрос не несёт.
+     */
+    private function billingEventsEndpoint(CarbonImmutable $start, CarbonImmutable $end, ?string $cursor): string
+    {
+        $query = [
+            'start='.rawurlencode($start->toIso8601String()),
+            'end='.rawurlencode($end->toIso8601String()),
+            'limit='.$this->config->integer('fal.billing_events_page_size'),
+        ];
+
+        if ($cursor !== null) {
+            $query[] = 'cursor='.rawurlencode($cursor);
+        }
+
+        return rtrim(string: $this->config->string('fal.platform_url'), characters: '/')
+            .'/'
+            .ltrim(string: $this->config->string('fal.paths.billing_events'), characters: '/')
+            .'?'
+            .implode(separator: '&', array: $query);
     }
 
     /**
@@ -417,17 +604,33 @@ final class FalMediaProvider implements MediaProvider
             }
 
             $url = $item['url'] ?? null;
-            $width = $item['width'] ?? null;
-            $height = $item['height'] ?? null;
 
-            if (! is_string($url) || $url === '' || ! is_int($width) || ! is_int($height) || $width < 1 || $height < 1) {
+            if (! is_string($url) || $url === '') {
                 continue;
             }
 
-            $images[] = new MediaImageData(url: $url, width: $width, height: $height);
+            $images[] = new MediaImageData(
+                url: $url,
+                width: $this->sideOf($item['width'] ?? null),
+                height: $this->sideOf($item['height'] ?? null),
+            );
         }
 
         return $images;
+    }
+
+    /**
+     * Сторона изображения из ответа провайдера. Часть моделей размер
+     * не возвращает и присылает пустые стороны: такое изображение
+     * не отбрасывается — его размер известен из выбранных параметров.
+     */
+    private function sideOf(mixed $value): ?int
+    {
+        if (! is_int($value) || $value < 1) {
+            return null;
+        }
+
+        return $value;
     }
 
     /**
@@ -447,10 +650,14 @@ final class FalMediaProvider implements MediaProvider
         };
     }
 
-    private function request(string $proxy, string $timeout): PendingRequest
+    /**
+     * Запрос к провайдеру. Без явного ключа идёт ключ генерации: платформенное
+     * API счёта требует отдельного ключа с правами Admin.
+     */
+    private function request(string $proxy, string $timeout, ?string $key = null): PendingRequest
     {
         return $this->http
-            ->withHeaders(['Authorization' => 'Key '.$this->config->string('fal.key')])
+            ->withHeaders(['Authorization' => 'Key '.($key ?? $this->config->string('fal.key'))])
             ->acceptJson()
             ->timeout($this->config->integer('fal.timeouts.'.$timeout))
             ->withOptions(['proxy' => $proxy]);
@@ -465,6 +672,17 @@ final class FalMediaProvider implements MediaProvider
         $proxy = trim($this->config->string('fal.proxy'));
 
         return $proxy === '' ? null : $proxy;
+    }
+
+    /**
+     * Ключ платформенного API или `null`, если он не задан: ключом генерации
+     * счёт не читается, поэтому без своего ключа запрос не уходит вовсе.
+     */
+    private function adminKey(): ?string
+    {
+        $adminKey = trim($this->config->string('fal.admin_key'));
+
+        return $adminKey === '' ? null : $adminKey;
     }
 
     /**
@@ -498,6 +716,27 @@ final class FalMediaProvider implements MediaProvider
         return rtrim(string: $this->config->string('fal.queue_url'), characters: '/')
             .'/'
             .ltrim(string: $modelCode, characters: '/');
+    }
+
+    /**
+     * Адрес поставленного запроса: по нему читаются его состояние и результат.
+     * Провайдер адресует запрос владельцем и приложением — первыми двумя
+     * сегментами кода модели, — а подпуть режима здесь не принимает и отвечает
+     * отказом, хотя саму постановку в очередь принимает по полному коду.
+     */
+    private function queueRequestEndpoint(string $modelCode, string $requestId): string
+    {
+        $segments = array_slice(
+            array: explode(separator: '/', string: ltrim(string: $modelCode, characters: '/')),
+            offset: 0,
+            length: 2,
+        );
+
+        return rtrim(string: $this->config->string('fal.queue_url'), characters: '/')
+            .'/'
+            .implode(separator: '/', array: $segments)
+            .'/requests/'
+            .rawurlencode($requestId);
     }
 
     private function stringOf(mixed $payload, string $key): ?string

@@ -26,6 +26,13 @@ enum BalanceOperationType: string
     case Adjustment = 'adjustment';
 
     /**
+     * Уточнение списания по сверке с фактическим счётом провайдера: недостача
+     * дописывается, переплата возвращается. Его делает сверка, а не человек,
+     * поэтому ни автора, ни причины у него нет.
+     */
+    case Reconciliation = 'reconciliation';
+
+    /**
      * Название вида для административной части.
      */
     public function label(): string
@@ -36,6 +43,7 @@ enum BalanceOperationType: string
             self::HoldRelease => 'Возврат удержания',
             self::Charge => 'Списание',
             self::Adjustment => 'Корректировка',
+            self::Reconciliation => 'Уточнение',
         };
     }
 
@@ -46,7 +54,7 @@ enum BalanceOperationType: string
     public function movesBalance(): bool
     {
         return match ($this) {
-            self::TopUp, self::Charge, self::Adjustment => true,
+            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation => true,
             self::Hold, self::HoldRelease => false,
         };
     }
@@ -58,8 +66,20 @@ enum BalanceOperationType: string
     public function isVisibleToUser(): bool
     {
         return match ($this) {
-            self::TopUp, self::Charge, self::Adjustment => true,
+            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation => true,
             self::Hold, self::HoldRelease => false,
+        };
+    }
+
+    /**
+     * Ссылается ли операция в истории пользователя на генерацию, за которую
+     * сделана: уточнение по сверке показывается так же, как списание.
+     */
+    public function refersToGeneration(): bool
+    {
+        return match ($this) {
+            self::Charge, self::Reconciliation => true,
+            self::TopUp, self::Hold, self::HoldRelease, self::Adjustment => false,
         };
     }
 }

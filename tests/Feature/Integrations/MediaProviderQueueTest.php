@@ -199,9 +199,42 @@ test('результат приходит изображениями с их ф�
     expect($result->isCompleted)->toBeTrue()
         ->and($result->images)->toHaveCount(2)
         ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.png')
-        ->and($result->images[0]->pixels())->toBe(1024 * 1024)
+        ->and($result->images[0]->width)->toBe(1024)
+        ->and($result->images[0]->height)->toBe(1024)
         ->and($result->images[1]->width)->toBe(1280)
         ->and($result->images[1]->height)->toBe(720);
+});
+
+test('состояние и результат запроса читаются по владельцу и приложению', function (string $method, string $suffix): void {
+    Http::fake([
+        'queue.fal.test/fal-ai/flux-1/requests/req-42*' => Http::response([
+            'status' => 'COMPLETED',
+            'images' => [['url' => 'https://storage.fal.test/first.png', 'width' => 512, 'height' => 512]],
+        ]),
+    ]);
+
+    app(MediaProvider::class)->{$method}(modelCode: 'fal-ai/flux-1/schnell', requestId: 'req-42');
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://queue.fal.test/fal-ai/flux-1/requests/req-42'.$suffix);
+})->with([
+    ['imageRequestStatus', '/status'],
+    ['imageRequestResult', ''],
+]);
+
+test('изображение без размеров остаётся в результате', function (): void {
+    Http::fake([
+        'queue.fal.test/*' => Http::response(['images' => [
+            ['url' => 'https://storage.fal.test/first.jpg', 'width' => null, 'height' => null],
+        ]]),
+    ]);
+
+    $result = app(MediaProvider::class)->imageRequestResult(modelCode: 'openai/gpt-image-2', requestId: 'req-42');
+
+    expect($result->isCompleted)->toBeTrue()
+        ->and($result->images)->toHaveCount(1)
+        ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.jpg')
+        ->and($result->images[0]->width)->toBeNull()
+        ->and($result->images[0]->height)->toBeNull();
 });
 
 test('результат без изображений считается отказом провайдера', function (): void {

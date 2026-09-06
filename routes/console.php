@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Billing\CloseExpiredHolds;
+use App\Actions\Billing\ReconcileImageCharges;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\SyncImageModels;
 use Illuminate\Foundation\Inspiring;
@@ -19,3 +20,4 @@ Actions::registerCommands();
 Schedule::command(SyncChatModels::class)->dailyAt('04:00');
 Schedule::command(SyncImageModels::class)->dailyAt('04:15');
 Schedule::command(CloseExpiredHolds::class)->everyFiveMinutes();
+Schedule::command(ReconcileImageCharges::class)->dailyAt('04:30');

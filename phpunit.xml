@@ -31,6 +31,10 @@
         <env name="DB_DATABASE" value="iimba_testing"/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
+        <!-- Медиатека тестов подменяется хранилищем в памяти по имени рабочего диска:
+             иначе результат зависел бы от локального .env разработчика. -->
+        <env name="MEDIA_DISK" value="s3"/>
+        <env name="MEDIA_CONVERSIONS_DISK" value=""/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

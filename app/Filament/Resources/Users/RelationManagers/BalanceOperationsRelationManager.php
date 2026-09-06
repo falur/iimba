@@ -46,6 +46,7 @@ class BalanceOperationsRelationManager extends RelationManager
                         BalanceOperationType::TopUp => 'success',
                         BalanceOperationType::Charge => 'danger',
                         BalanceOperationType::Adjustment => 'warning',
+                        BalanceOperationType::Reconciliation => 'info',
                         BalanceOperationType::Hold, BalanceOperationType::HoldRelease => 'gray',
                     }),
 

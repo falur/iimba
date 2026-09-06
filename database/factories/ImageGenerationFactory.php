@@ -12,6 +12,7 @@ use App\Enums\ImageParameter;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
+use App\Support\ApplicationSettings;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -43,12 +44,15 @@ class ImageGenerationFactory extends Factory
             ],
             'images_count' => 1,
             'held_amount' => 800,
+            'markup_percent' => ApplicationSettings::DEFAULT_MARKUP_PERCENT,
             'provider_cost' => null,
+            'provider_actual_cost' => null,
             'charged_amount' => null,
             'provider_request_id' => null,
             'failure_reason' => null,
             'started_at' => null,
             'finished_at' => null,
+            'reconciled_at' => null,
         ];
     }
 
@@ -76,6 +80,17 @@ class ImageGenerationFactory extends Factory
             'charged_amount' => 800,
             'started_at' => now()->subMinute(),
             'finished_at' => now(),
+        ]);
+    }
+
+    /**
+     * Сверенная генерация: провайдер выставил счёт, и он сохранён в записи.
+     */
+    public function reconciled(int $providerActualCost): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'provider_actual_cost' => $providerActualCost,
+            'reconciled_at' => now(),
         ]);
     }
 

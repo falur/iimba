@@ -41,12 +41,15 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property DataCollection<int, ImageGenerationParameterData> $parameters
  * @property int $images_count
  * @property int $held_amount
+ * @property int $markup_percent
  * @property int|null $provider_cost
+ * @property int|null $provider_actual_cost
  * @property int|null $charged_amount
  * @property string|null $provider_request_id
  * @property ImageGenerationFailureReason|null $failure_reason
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
+ * @property CarbonImmutable|null $reconciled_at
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -63,12 +66,15 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'parameters',
     'images_count',
     'held_amount',
+    'markup_percent',
     'provider_cost',
+    'provider_actual_cost',
     'charged_amount',
     'provider_request_id',
     'failure_reason',
     'started_at',
     'finished_at',
+    'reconciled_at',
 ])]
 final class ImageGeneration extends Model implements HasMedia
 {
@@ -103,11 +109,14 @@ final class ImageGeneration extends Model implements HasMedia
             'parameters' => DataCollection::class.':'.ImageGenerationParameterData::class.',default',
             'images_count' => 'integer',
             'held_amount' => 'integer',
+            'markup_percent' => 'integer',
             'provider_cost' => 'integer',
+            'provider_actual_cost' => 'integer',
             'charged_amount' => 'integer',
             'failure_reason' => ImageGenerationFailureReason::class,
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'reconciled_at' => 'datetime',
         ];
     }
 

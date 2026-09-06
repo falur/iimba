@@ -85,6 +85,25 @@ final class ImagePricing
     }
 
     /**
+     * Расхождение нашего списания с фактическим счётом провайдера в копейках.
+     * Положительное — списали меньше факта и недостачу нужно дописать,
+     * отрицательное — списали больше и переплату нужно вернуть.
+     *
+     * Цена от факта считается тем же расчётом, что и первичное списание,
+     * и по наценке, сохранённой в самой генерации: иначе смена наценки
+     * после генерации выглядела бы расхождением с провайдером.
+     */
+    public static function reconciliationDifference(int $providerActualCost, int $markupPercent, int $chargedAmount): int
+    {
+        $amountFromActualCost = self::amount(
+            costThousandths: $providerActualCost * self::THOUSANDTHS_IN_KOPECK,
+            markupPercent: $markupPercent,
+        );
+
+        return $amountFromActualCost - $chargedAmount;
+    }
+
+    /**
      * Цена одного изображения в тысячных долях копейки до множителей. Цена
      * по ценовой таблице старше остальных способов: там, где провайдер задал
      * её сочетанием параметров, вывести её из площади нельзя.

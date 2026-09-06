@@ -111,6 +111,61 @@ test('список фильтруется по пользователю, мод�
         ->assertCanNotSeeTableRecords([$wanted]);
 });
 
+test('в карточке генерации виден фактический счёт провайдера, расхождение и дата сверки', function (): void {
+    $this->actingAs(administrator());
+
+    $reconciled = ImageGeneration::factory()->succeeded()->reconciled(800)->create([
+        'markup_percent' => 100,
+        'provider_cost' => 400,
+        'charged_amount' => 800,
+    ]);
+
+    Livewire::test(ViewImageGeneration::class, ['record' => $reconciled->getKey()])
+        ->assertOk()
+        ->assertSee('Факт провайдера')
+        ->assertSee('8,00 ₽')
+        ->assertSee('+8,00 ₽');
+
+    $unreconciled = ImageGeneration::factory()->succeeded()->create();
+
+    Livewire::test(ViewImageGeneration::class, ['record' => $unreconciled->getKey()])
+        ->assertOk()
+        ->assertSee('не сверена');
+});
+
+test('фильтр расхождения оставляет только сверенные генерации с ненулевой разницей', function (): void {
+    $this->actingAs(administrator());
+
+    $withDifference = ImageGeneration::factory()->succeeded()->reconciled(800)->create([
+        'markup_percent' => 100,
+        'provider_cost' => 400,
+        'charged_amount' => 800,
+        'prompt' => 'Разошлась с провайдером',
+    ]);
+
+    $belowThreshold = ImageGeneration::factory()->succeeded()->reconciled(420)->create([
+        'markup_percent' => 100,
+        'provider_cost' => 400,
+        'charged_amount' => 800,
+        'prompt' => 'Разошлась на копейки',
+    ]);
+
+    $withoutDifference = ImageGeneration::factory()->succeeded()->reconciled(400)->create([
+        'markup_percent' => 100,
+        'provider_cost' => 400,
+        'charged_amount' => 800,
+        'prompt' => 'Сошлась с провайдером',
+    ]);
+
+    $unreconciled = ImageGeneration::factory()->succeeded()->create(['prompt' => 'Ещё не сверена']);
+
+    Livewire::test(ListImageGenerations::class)
+        ->assertCanSeeTableRecords([$withDifference, $belowThreshold, $withoutDifference, $unreconciled])
+        ->filterTable('difference')
+        ->assertCanSeeTableRecords([$withDifference, $belowThreshold])
+        ->assertCanNotSeeTableRecords([$withoutDifference, $unreconciled]);
+});
+
 test('удалённая пользователем генерация остаётся видимой администратору', function (): void {
     $this->actingAs(administrator());
 

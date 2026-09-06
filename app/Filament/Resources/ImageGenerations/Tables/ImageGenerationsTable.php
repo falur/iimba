@@ -65,6 +65,14 @@ class ImageGenerationsTable
                         : Money::format($record->provider_cost))
                     ->sortable(),
 
+                TextColumn::make('provider_actual_cost')
+                    ->label('Факт провайдера')
+                    ->placeholder('—')
+                    ->formatStateUsing(fn (ImageGeneration $record): string => $record->provider_actual_cost === null
+                        ? '—'
+                        : Money::format($record->provider_actual_cost))
+                    ->sortable(),
+
                 TextColumn::make('charged_amount')
                     ->label('Наша цена')
                     ->placeholder('—')
@@ -102,6 +110,17 @@ class ImageGenerationsTable
                         },
                         initial: [],
                     )),
+
+                Filter::make('difference')
+                    ->label('С расхождением')
+                    ->query(fn (Builder $query): Builder => $query
+                        ->whereNotNull('reconciled_at')
+                        ->whereNotNull('provider_actual_cost')
+                        ->whereNotNull('charged_amount')
+                        // Цена от факта тем же целочисленным округлением вверх,
+                        // что и `ImagePricing::amount()`: расхождение считается
+                        // так же, как его считает сверка.
+                        ->whereRaw('(provider_actual_cost * (100 + markup_percent) + 99) / 100 <> charged_amount')),
 
                 Filter::make('period')
                     ->label('Период')

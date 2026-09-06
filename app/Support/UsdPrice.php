@@ -19,6 +19,9 @@ final class UsdPrice
     /** Тысячных долей копейки в копейке. */
     private const int THOUSANDTHS_IN_KOPECK = 1000;
 
+    /** Нано-долларов в долларе: в них провайдер отдаёт итог счёта. */
+    private const int NANO_IN_USD = 1_000_000_000;
+
     public function __construct(private readonly Config $config) {}
 
     /**
@@ -39,6 +42,25 @@ final class UsdPrice
 
         return (int) $this->ceilToInteger(
             bcmul(num1: $decimal, num2: $this->multiplier(), scale: self::SCALE),
+        );
+    }
+
+    /**
+     * Итог счёта в нано-долларах в тысячные доли копейки. Провайдер отдаёт
+     * его целым числом, поэтому перевод идёт целочисленно с округлением вверх:
+     * `float` к денежным величинам не применяется.
+     */
+    public function fromNanoUsd(int $nanoUsd): int
+    {
+        if ($nanoUsd <= 0) {
+            return 0;
+        }
+
+        $divisor = intdiv(num1: self::NANO_IN_USD, num2: self::THOUSANDTHS_IN_KOPECK);
+
+        return intdiv(
+            num1: $nanoUsd * $this->config->integer('billing.usd_rate_kopecks') + $divisor - 1,
+            num2: $divisor,
         );
     }
 

@@ -13,6 +13,7 @@ use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
+use App\Support\ApplicationSettings;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
@@ -41,6 +42,7 @@ final class StartImageGeneration
         private readonly HoldFunds $holdFunds,
         private readonly EstimateImageGenerationPrice $estimatePrice,
         private readonly RunImageGeneration $runImageGeneration,
+        private readonly ApplicationSettings $settings,
         private readonly ConnectionInterface $connection,
         private readonly Config $config,
         private readonly LoggerInterface $logger,
@@ -98,6 +100,8 @@ final class StartImageGeneration
     /**
      * Запись генерации и удержание под неё создаются одной транзакцией:
      * генерации без удержания и удержания без генерации быть не может.
+     * Наценка запоминается в самой генерации: списание и последующая сверка
+     * считаются по ней, а не по наценке, действующей на момент расчёта.
      */
     private function startWithHold(
         User $user,
@@ -129,6 +133,7 @@ final class StartImageGeneration
             );
             $generation->images_count = $request->imagesCount;
             $generation->held_amount = $amount;
+            $generation->markup_percent = $imageModel->markupPercent($this->settings->defaultMarkupPercent());
             $generation->save();
 
             $hold = BalanceOperation::query()->find($holdResult->operationId);

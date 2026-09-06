@@ -17,6 +17,19 @@ return [
 
     'key' => (string) env(key: 'FAL_KEY', default: ''),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Ключ платформенного API
+    |--------------------------------------------------------------------------
+    |
+    | Фактический счёт по каждому запросу отдаёт платформенное API, и ключом
+    | генерации оно отвечает отказом: нужен отдельный ключ с правами Admin.
+    | Держать его отдельно обязательно — правами он шире ключа генерации.
+    |
+    */
+
+    'admin_key' => (string) env(key: 'FAL_ADMIN_KEY', default: ''),
+
     'platform_url' => (string) env(key: 'FAL_PLATFORM_URL', default: 'https://api.fal.ai'),
 
     'queue_url' => (string) env(key: 'FAL_QUEUE_URL', default: 'https://queue.fal.run'),
@@ -26,6 +39,8 @@ return [
         'models' => (string) env(key: 'FAL_MODELS_PATH', default: 'v1/models'),
 
         'pricing' => (string) env(key: 'FAL_PRICING_PATH', default: 'v1/models/pricing'),
+
+        'billing_events' => (string) env(key: 'FAL_BILLING_EVENTS_PATH', default: 'v1/models/billing-events'),
 
     ],
 
@@ -49,6 +64,8 @@ return [
         'status' => (int) env(key: 'FAL_STATUS_TIMEOUT', default: 15),
 
         'download' => (int) env(key: 'FAL_DOWNLOAD_TIMEOUT', default: 60),
+
+        'billing' => (int) env(key: 'FAL_BILLING_TIMEOUT', default: 60),
 
     ],
 
@@ -88,6 +105,19 @@ return [
     */
 
     'catalog_batch_size' => 50,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Страница счёта провайдера
+    |--------------------------------------------------------------------------
+    |
+    | События счёта читаются страницами по курсору. Провайдер ограничивает
+    | частоту обращений, поэтому страница берётся крупной: суточный объём
+    | укладывается в единицы запросов.
+    |
+    */
+
+    'billing_events_page_size' => 5000,
 
     'image_models' => [
         'fal-ai/nano-banana-2',

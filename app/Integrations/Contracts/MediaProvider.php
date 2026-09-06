@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Integrations\Contracts;
 
 use App\Data\Provider\ImageModelCatalogData;
+use App\Data\Provider\MediaBillingEventsData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaResultData;
 use App\Data\Provider\MediaStatusData;
 use App\Data\Provider\MediaSubmissionData;
+use Carbon\CarbonImmutable;
 
 /**
  * Единственный выход к провайдеру генерации медиа. За контрактом скрыты формат
@@ -46,4 +48,12 @@ interface MediaProvider
      * Содержимое файла результата или `null`, если скачать его не удалось.
      */
     public function downloadImage(string $url): ?string;
+
+    /**
+     * Фактический счёт провайдера за период: стоимость каждого запроса,
+     * уже приведённая к внутренней единице. Начало периода включительно,
+     * конец — исключительно. Пустой список — не отказ: провайдер за этот
+     * период счёта не выставлял.
+     */
+    public function billingEvents(CarbonImmutable $start, CarbonImmutable $end): MediaBillingEventsData;
 }

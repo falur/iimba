@@ -15,6 +15,7 @@ use App\Enums\ImageParameter;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -86,6 +87,23 @@ test('удержание равно примерной цене, показан�
         ->and($hold?->subject_id)->toBe($generation->id)
         ->and($user->refresh()->availableBalance())->toBe(100_000 - $estimatedPrice);
 });
+
+test('запуск сохраняет наценку операции: свою у модели, иначе — наценку по умолчанию', function (?int $modelMarkupPercent, ?int $defaultMarkupPercent, int $expected): void {
+    if ($defaultMarkupPercent !== null) {
+        Setting::factory()->defaultMarkupPercent($defaultMarkupPercent)->create();
+    }
+
+    $user = userWithImageBalance(100_000);
+    $imageModel = ImageModel::factory()->create(['markup_percent' => $modelMarkupPercent]);
+
+    $result = app(StartImageGeneration::class)->handle(user: $user, request: startRequest($imageModel));
+
+    expect(ImageGeneration::query()->findOrFail($result->generationId)->markup_percent)->toBe($expected);
+})->with([
+    'наценка модели' => [150, 70, 150],
+    'наценка по умолчанию из настроек' => [null, 70, 70],
+    'наценка по умолчанию приложения' => [null, null, 100],
+]);
 
 test('недоступная модель отказывает и не оставляет ни записи, ни операции', function (ImageModel $imageModel): void {
     $user = userWithImageBalance(100_000);

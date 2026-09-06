@@ -45,4 +45,23 @@ return [
 
     'image_hold_lifetime_minutes' => (int) env(key: 'BILLING_IMAGE_HOLD_LIFETIME_MINUTES', default: 120),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Сверка с фактическим счётом провайдера
+    |--------------------------------------------------------------------------
+    |
+    | Счёт появляется у провайдера позже завершения запроса, поэтому сверка идёт
+    | с лагом: генерация свежее него в выборку не попадает. Генерация старше
+    | предельного возраста из выборки уходит: счёта по ней уже не будет.
+    | Расхождение меньше порога деньги не двигает — такая мелочь только
+    | засоряет историю операций.
+    |
+    */
+
+    'reconcile_lag_hours' => (int) env(key: 'BILLING_RECONCILE_LAG_HOURS', default: 24),
+
+    'reconcile_max_age_days' => (int) env(key: 'BILLING_RECONCILE_MAX_AGE_DAYS', default: 7),
+
+    'reconcile_threshold_kopecks' => (int) env(key: 'BILLING_RECONCILE_THRESHOLD_KOPECKS', default: 100),
+
 ];
