@@ -7,9 +7,9 @@ namespace App\Enums;
 /**
  * Состояние модели у провайдера по данным последней синхронизации.
  * Недоступная у провайдера модель не годится для новых запросов,
- * но переписка на ней остаётся доступной для чтения.
+ * но чаты и генерации на ней остаются доступными для чтения.
  */
-enum ChatModelProviderStatus: string
+enum ModelProviderStatus: string
 {
     /** Провайдер отдаёт модель и её цены. */
     case Available = 'available';
@@ -20,6 +20,9 @@ enum ChatModelProviderStatus: string
     /** Модели нет в ответе провайдера. */
     case Missing = 'missing';
 
+    /** Приложение перестало поддерживать модель: запись хранится только ради истории. */
+    case Unsupported = 'unsupported';
+
     /**
      * Название состояния для административной части.
      */
@@ -29,6 +32,7 @@ enum ChatModelProviderStatus: string
             self::Available => 'Доступна',
             self::Deprecated => 'Устарела',
             self::Missing => 'Недоступна',
+            self::Unsupported => 'Не поддерживается',
         };
     }
 

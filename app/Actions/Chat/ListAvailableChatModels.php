@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Chat;
 
 use App\Data\Chat\ChatModelOptionData;
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProviderStatus;
 use App\Models\ChatModel;
 use App\Support\ApplicationSettings;
 use App\Support\ChatPricing;
@@ -31,7 +31,7 @@ final class ListAvailableChatModels
         return ChatModel::query()
             ->where(column: 'is_listed', operator: '=', value: true)
             ->where(column: 'is_active', operator: '=', value: true)
-            ->where(column: 'provider_status', operator: '=', value: ChatModelProviderStatus::Available)
+            ->where(column: 'provider_status', operator: '=', value: ModelProviderStatus::Available)
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()

@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\Chat\SyncChatModels;
-use App\Enums\ChatModelProvider;
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProvider;
+use App\Enums\ModelProviderStatus;
 use App\Models\ChatModel;
 use App\Models\Setting;
 use App\Support\ApplicationSettings;
@@ -64,9 +64,9 @@ test('новая модель перечня создаётся выключен
     expect($result->isProviderAvailable)->toBeTrue()
         ->and($result->created)->toBe(1)
         ->and($result->updated)->toBe(0)
-        ->and($chatModel->provider)->toBe(ChatModelProvider::OpenRouter)
+        ->and($chatModel->provider)->toBe(ModelProvider::OpenRouter)
         ->and($chatModel->provider_name)->toBe('DeepSeek Flash')
-        ->and($chatModel->provider_status)->toBe(ChatModelProviderStatus::Available)
+        ->and($chatModel->provider_status)->toBe(ModelProviderStatus::Available)
         ->and($chatModel->is_listed)->toBeTrue()
         ->and($chatModel->is_active)->toBeFalse()
         ->and($chatModel->context_length)->toBe(200000)
@@ -117,7 +117,7 @@ test('модель перечня, пропавшая у провайдера, �
     $chatModel->refresh();
 
     expect($result->missing)->toBe(1)
-        ->and($chatModel->provider_status)->toBe(ChatModelProviderStatus::Missing)
+        ->and($chatModel->provider_status)->toBe(ModelProviderStatus::Missing)
         ->and($chatModel->is_listed)->toBeTrue()
         ->and($chatModel->is_active)->toBeTrue()
         ->and($chatModel->isAvailableForNewRequests())->toBeFalse();
@@ -130,7 +130,7 @@ test('объявленная устаревшей модель получает 
 
     $chatModel = ChatModel::query()->where('model_code', 'anthropic/claude-opus-5')->firstOrFail();
 
-    expect($chatModel->provider_status)->toBe(ChatModelProviderStatus::Deprecated)
+    expect($chatModel->provider_status)->toBe(ModelProviderStatus::Deprecated)
         ->and($chatModel->isAvailableForNewRequests())->toBeFalse();
 });
 
@@ -167,15 +167,15 @@ test('недоступность провайдера оставляет кат�
         ->and($result->created)->toBe(0)
         ->and($chatModel->provider_name)->toBe('Прежнее название')
         ->and($chatModel->input_price_per_million_tokens)->toBe(777)
-        ->and($chatModel->provider_status)->toBe(ChatModelProviderStatus::Available);
+        ->and($chatModel->provider_status)->toBe(ModelProviderStatus::Available);
 });
 
 test('доступность модели для нового запроса складывается из трёх признаков', function (): void {
     expect(ChatModel::factory()->make()->isAvailableForNewRequests())->toBeTrue()
         ->and(ChatModel::factory()->inactive()->make()->isAvailableForNewRequests())->toBeFalse()
         ->and(ChatModel::factory()->unlisted()->make()->isAvailableForNewRequests())->toBeFalse()
-        ->and(ChatModel::factory()->providerStatus(ChatModelProviderStatus::Missing)->make()->isAvailableForNewRequests())->toBeFalse()
-        ->and(ChatModel::factory()->providerStatus(ChatModelProviderStatus::Deprecated)->make()->isAvailableForNewRequests())->toBeFalse();
+        ->and(ChatModel::factory()->providerStatus(ModelProviderStatus::Missing)->make()->isAvailableForNewRequests())->toBeFalse()
+        ->and(ChatModel::factory()->providerStatus(ModelProviderStatus::Deprecated)->make()->isAvailableForNewRequests())->toBeFalse();
 });
 
 test('наценка по умолчанию равна 100 процентам, пока настройка не задана', function (): void {

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\ChatModelProvider;
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProvider;
+use App\Enums\ModelProviderStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\ChatModelFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -18,11 +18,11 @@ use Illuminate\Database\Eloquent\Model;
  * Цены хранятся в тысячных долях копейки за 1 000 000 токенов.
  *
  * @property int $id
- * @property ChatModelProvider $provider
+ * @property ModelProvider $provider
  * @property string $model_code
  * @property string $provider_name
  * @property string|null $provider_description
- * @property ChatModelProviderStatus $provider_status
+ * @property ModelProviderStatus $provider_status
  * @property bool $is_listed
  * @property bool $is_active
  * @property int|null $markup_percent
@@ -66,8 +66,8 @@ final class ChatModel extends Model
     protected function casts(): array
     {
         return [
-            'provider' => ChatModelProvider::class,
-            'provider_status' => ChatModelProviderStatus::class,
+            'provider' => ModelProvider::class,
+            'provider_status' => ModelProviderStatus::class,
             'is_listed' => 'boolean',
             'is_active' => 'boolean',
             'markup_percent' => 'integer',

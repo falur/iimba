@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Enums\ChatModelProvider;
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProvider;
+use App\Enums\ModelProviderStatus;
 use App\Models\ChatModel;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -25,11 +25,11 @@ class ChatModelFactory extends Factory
     public function definition(): array
     {
         return [
-            'provider' => ChatModelProvider::OpenRouter,
+            'provider' => ModelProvider::OpenRouter,
             'model_code' => fake()->unique()->slug(2).'/'.fake()->slug(2),
             'provider_name' => fake()->words(nb: 2, asText: true),
             'provider_description' => fake()->sentence(),
-            'provider_status' => ChatModelProviderStatus::Available,
+            'provider_status' => ModelProviderStatus::Available,
             'is_listed' => true,
             'is_active' => true,
             'markup_percent' => null,
@@ -66,7 +66,7 @@ class ChatModelFactory extends Factory
     /**
      * Модель, недоступная у провайдера.
      */
-    public function providerStatus(ChatModelProviderStatus $status): static
+    public function providerStatus(ModelProviderStatus $status): static
     {
         return $this->state(fn (array $attributes): array => [
             'provider_status' => $status,

@@ -6,8 +6,8 @@ namespace App\Actions\Chat;
 
 use App\Data\Chat\ChatModelSyncResultData;
 use App\Data\Provider\ChatModelDescriptionData;
-use App\Enums\ChatModelProvider;
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProvider;
+use App\Enums\ModelProviderStatus;
 use App\Integrations\Contracts\ChatProvider;
 use App\Models\ChatModel;
 use Illuminate\Config\Repository as Config;
@@ -81,20 +81,20 @@ final class SyncChatModels
     private function store(ChatModelDescriptionData $description): bool
     {
         $stored = ChatModel::query()
-            ->where(column: 'provider', operator: '=', value: ChatModelProvider::OpenRouter)
+            ->where(column: 'provider', operator: '=', value: ModelProvider::OpenRouter)
             ->where(column: 'model_code', operator: '=', value: $description->modelCode)
             ->first();
 
         $isNew = ! $stored instanceof ChatModel;
         $chatModel = $stored ?? new ChatModel;
 
-        $chatModel->provider = ChatModelProvider::OpenRouter;
+        $chatModel->provider = ModelProvider::OpenRouter;
         $chatModel->model_code = $description->modelCode;
         $chatModel->provider_name = $description->name;
         $chatModel->provider_description = $description->description;
         $chatModel->provider_status = $description->isDeprecated
-            ? ChatModelProviderStatus::Deprecated
-            : ChatModelProviderStatus::Available;
+            ? ModelProviderStatus::Deprecated
+            : ModelProviderStatus::Available;
         $chatModel->is_listed = true;
         $chatModel->context_length = $description->contextLength;
         $chatModel->input_price_per_million_tokens = $description->inputPricePerMillionTokens;
@@ -118,10 +118,10 @@ final class SyncChatModels
         }
 
         return ChatModel::query()
-            ->where(column: 'provider', operator: '=', value: ChatModelProvider::OpenRouter)
+            ->where(column: 'provider', operator: '=', value: ModelProvider::OpenRouter)
             ->whereIn(column: 'model_code', values: $modelCodes)
             ->update([
-                'provider_status' => ChatModelProviderStatus::Missing,
+                'provider_status' => ModelProviderStatus::Missing,
                 'is_listed' => true,
                 'synced_at' => now(),
             ]);
@@ -136,7 +136,7 @@ final class SyncChatModels
     private function unlistRemovedModels(array $modelCodes): int
     {
         return ChatModel::query()
-            ->where(column: 'provider', operator: '=', value: ChatModelProvider::OpenRouter)
+            ->where(column: 'provider', operator: '=', value: ModelProvider::OpenRouter)
             ->where(column: 'is_listed', operator: '=', value: true)
             ->whereNotIn(column: 'model_code', values: $modelCodes)
             ->update(['is_listed' => false]);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\ChatModels\Tables;
 
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProviderStatus;
 use App\Models\ChatModel;
 use App\Models\User;
 use App\Support\Money;
@@ -56,9 +56,9 @@ class ChatModelsTable
                     ->badge()
                     ->formatStateUsing(fn (ChatModel $record): string => $record->provider_status->label())
                     ->color(fn (ChatModel $record): string => match ($record->provider_status) {
-                        ChatModelProviderStatus::Available => 'success',
-                        ChatModelProviderStatus::Deprecated => 'warning',
-                        ChatModelProviderStatus::Missing => 'danger',
+                        ModelProviderStatus::Available => 'success',
+                        ModelProviderStatus::Deprecated => 'warning',
+                        ModelProviderStatus::Missing, ModelProviderStatus::Unsupported => 'danger',
                     }),
 
                 ToggleColumn::make('is_active')
@@ -82,8 +82,8 @@ class ChatModelsTable
                 SelectFilter::make('provider_status')
                     ->label('Состояние у провайдера')
                     ->options(fn (): array => array_reduce(
-                        array: ChatModelProviderStatus::cases(),
-                        callback: static function (array $options, ChatModelProviderStatus $status): array {
+                        array: ModelProviderStatus::cases(),
+                        callback: static function (array $options, ModelProviderStatus $status): array {
                             $options[$status->value] = $status->label();
 
                             return $options;

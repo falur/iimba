@@ -7,8 +7,8 @@ use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
 use App\Enums\ChatMessageRole;
 use App\Enums\ChatMessageStatus;
-use App\Enums\ChatModelProviderStatus;
 use App\Enums\ChatSendRefusalReason;
+use App\Enums\ModelProviderStatus;
 use App\Livewire\Chat\Chats;
 use App\Models\BalanceOperation;
 use App\Models\Chat;
@@ -281,7 +281,7 @@ test('превышение окна контекста не создаёт со�
 
 test('недоступная модель блокирует отправку', function (): void {
     $chat = chatWithBalance();
-    $chat->chatModel->provider_status = ChatModelProviderStatus::Missing;
+    $chat->chatModel->provider_status = ModelProviderStatus::Missing;
     $chat->chatModel->save();
     $chat->load('chatModel');
 

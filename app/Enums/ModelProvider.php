@@ -6,11 +6,13 @@ namespace App\Enums;
 
 /**
  * Провайдер, у которого работает модель. Пара «провайдер + код модели»
- * опознаёт запись каталога.
+ * опознаёт запись любого каталога — и чатов, и изображений.
  */
-enum ChatModelProvider: string
+enum ModelProvider: string
 {
     case OpenRouter = 'openrouter';
+
+    case Fal = 'fal';
 
     /**
      * Название провайдера для административной части.
@@ -19,6 +21,7 @@ enum ChatModelProvider: string
     {
         return match ($this) {
             self::OpenRouter => 'OpenRouter',
+            self::Fal => 'fal',
         };
     }
 }

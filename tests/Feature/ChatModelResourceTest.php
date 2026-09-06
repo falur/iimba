@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProviderStatus;
 use App\Enums\Permission;
 use App\Filament\Resources\ChatModels\ChatModelResource;
 use App\Filament\Resources\ChatModels\Pages\EditChatModel;
@@ -158,7 +158,7 @@ test('администратор запускает синхронизацию �
     $chatModel = ChatModel::query()->where('model_code', 'anthropic/claude-opus-5')->firstOrFail();
 
     expect($chatModel->provider_name)->toBe('Claude Opus 5')
-        ->and($chatModel->provider_status)->toBe(ChatModelProviderStatus::Available);
+        ->and($chatModel->provider_status)->toBe(ModelProviderStatus::Available);
 });
 
 test('администратор меняет наценку по умолчанию из раздела', function (): void {

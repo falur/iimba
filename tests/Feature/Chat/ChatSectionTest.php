@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Enums\ChatModelProviderStatus;
+use App\Enums\ModelProviderStatus;
 use App\Livewire\Chat\Chats;
 use App\Models\Chat;
 use App\Models\ChatMessage;
@@ -60,7 +60,7 @@ test('создание чата открывает выбор доступных
         'markup_percent' => 100,
     ]);
     ChatModel::factory()->inactive()->create(['provider_name' => 'Выключенная модель']);
-    ChatModel::factory()->providerStatus(ChatModelProviderStatus::Missing)->create(['provider_name' => 'Пропавшая модель']);
+    ChatModel::factory()->providerStatus(ModelProviderStatus::Missing)->create(['provider_name' => 'Пропавшая модель']);
     ChatModel::factory()->unlisted()->create(['provider_name' => 'Снятая с перечня модель']);
 
     Livewire::actingAs($user)->test(Chats::class)
@@ -191,7 +191,7 @@ test('глубина контекста принимает границы 0 и 2
 test('на недоступную модель чат не переключается', function (): void {
     $user = User::factory()->create();
     $current = ChatModel::factory()->create();
-    $unavailable = ChatModel::factory()->providerStatus(ChatModelProviderStatus::Deprecated)->create();
+    $unavailable = ChatModel::factory()->providerStatus(ModelProviderStatus::Deprecated)->create();
 
     $chat = Chat::factory()->create([
         'user_id' => $user->getKey(),
@@ -230,7 +230,7 @@ test('удаление скрывает чат из списка, но сохр�
 
 test('переписка на недоступной модели читается, но отправка закрыта', function (): void {
     $user = User::factory()->create();
-    $unavailable = ChatModel::factory()->providerStatus(ChatModelProviderStatus::Missing)->create();
+    $unavailable = ChatModel::factory()->providerStatus(ModelProviderStatus::Missing)->create();
 
     $chat = Chat::factory()->create([
         'user_id' => $user->getKey(),
