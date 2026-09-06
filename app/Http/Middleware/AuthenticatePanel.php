@@ -36,12 +36,12 @@ final class AuthenticatePanel extends Authenticate
         $guard = $this->filament->auth();
 
         if (! $guard->check()) {
-            $this->unauthenticated($request, $guards);
+            $this->unauthenticated(request: $request, guards: $guards);
         }
 
         $this->auth->shouldUse($this->filament->getAuthGuard());
 
-        abort_if(! $this->isAllowed($guard->user(), $request), 403);
+        abort_if(boolean: ! $this->isAllowed(account: $guard->user(), request: $request), code: 403);
     }
 
     /**
@@ -54,16 +54,16 @@ final class AuthenticatePanel extends Authenticate
         }
 
         if ($account->isBlocked()) {
-            $this->logDenial($account, $request, 'blocked');
+            $this->logDenial(account: $account, request: $request, reason: 'blocked');
 
             return false;
         }
 
         $isAllowed = $account->isAdministrator()
-            || $account->checkPermissionTo(Permission::AdminAccess->value, Permission::GUARD);
+            || $account->checkPermissionTo(permission: Permission::AdminAccess->value, guardName: Permission::GUARD);
 
         if (! $isAllowed) {
-            $this->logDenial($account, $request, 'missing_admin_access');
+            $this->logDenial(account: $account, request: $request, reason: 'missing_admin_access');
         }
 
         return $isAllowed;
@@ -71,7 +71,7 @@ final class AuthenticatePanel extends Authenticate
 
     private function logDenial(User $account, Request $request, string $reason): void
     {
-        $this->logger->warning('Отказ во входе в административную часть.', [
+        $this->logger->warning(message: 'Отказ во входе в административную часть.', context: [
             'user_id' => $account->getKey(),
             'request_source' => $request->ip(),
             'limit' => $reason,

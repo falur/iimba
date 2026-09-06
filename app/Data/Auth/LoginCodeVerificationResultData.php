@@ -24,7 +24,7 @@ final class LoginCodeVerificationResultData extends Data
 
     public static function invalid(int $remainingAttempts): self
     {
-        return new self(LoginCodeVerificationStatus::Invalid, $remainingAttempts);
+        return new self(status: LoginCodeVerificationStatus::Invalid, remainingAttempts: $remainingAttempts);
     }
 
     public static function of(LoginCodeVerificationStatus $status): self

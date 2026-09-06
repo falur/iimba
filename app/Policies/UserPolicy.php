@@ -14,7 +14,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function viewAny(User $user): bool
     {
-        return $this->isAllowed($user, Permission::UsersViewAny);
+        return $this->isAllowed(user: $user, permission: Permission::UsersViewAny);
     }
 
     /**
@@ -22,7 +22,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function view(User $user, User $account): bool
     {
-        return $this->isAllowed($user, Permission::UsersView);
+        return $this->isAllowed(user: $user, permission: Permission::UsersView);
     }
 
     /**
@@ -30,7 +30,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function create(User $user): bool
     {
-        return $this->isAllowed($user, Permission::UsersCreate);
+        return $this->isAllowed(user: $user, permission: Permission::UsersCreate);
     }
 
     /**
@@ -38,7 +38,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function update(User $user, User $account): bool
     {
-        return $this->isAllowed($user, Permission::UsersUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::UsersUpdate);
     }
 
     /**
@@ -46,7 +46,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function delete(User $user, User $account): bool
     {
-        return $this->isAllowed($user, Permission::UsersDelete);
+        return $this->isAllowed(user: $user, permission: Permission::UsersDelete);
     }
 
     /**
@@ -59,7 +59,7 @@ final class UserPolicy extends ResourcePolicy
             return false;
         }
 
-        return $this->isAllowed($user, Permission::UsersUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::UsersUpdate);
     }
 
     /**
@@ -67,7 +67,7 @@ final class UserPolicy extends ResourcePolicy
      */
     public function unblock(User $user, User $account): bool
     {
-        return $this->isAllowed($user, Permission::UsersUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::UsersUpdate);
     }
 
     /**
@@ -79,6 +79,6 @@ final class UserPolicy extends ResourcePolicy
             return false;
         }
 
-        return $this->isAllowed($user, Permission::UsersUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::UsersUpdate);
     }
 }

@@ -24,8 +24,8 @@ class RoleForm
                     ->required()
                     ->maxLength(255)
                     ->unique(ignoreRecord: true)
-                    ->disabled(fn (?Role $record, Guard $guard): bool => ! self::canRename($record, $guard))
-                    ->dehydrated(fn (?Role $record, Guard $guard): bool => self::canRename($record, $guard))
+                    ->disabled(fn (?Role $record, Guard $guard): bool => ! self::canRename(record: $record, guard: $guard))
+                    ->dehydrated(fn (?Role $record, Guard $guard): bool => self::canRename(record: $record, guard: $guard))
                     ->helperText(
                         fn (?Role $record): ?string => $record?->isAdministrator() === true
                             ? 'Системная роль: название не меняется.'
@@ -34,7 +34,7 @@ class RoleForm
 
                 CheckboxList::make('permissions')
                     ->label('Права')
-                    ->relationship('permissions', 'name')
+                    ->relationship(name: 'permissions', titleAttribute: 'name')
                     ->getOptionLabelFromRecordUsing(
                         fn (PermissionRecord $record): string => Permission::labelFor($record->name),
                     )
@@ -59,6 +59,6 @@ class RoleForm
 
         $administrator = $guard->user();
 
-        return $administrator instanceof User && $administrator->can('rename', $record);
+        return $administrator instanceof User && $administrator->can(abilities: 'rename', arguments: $record);
     }
 }

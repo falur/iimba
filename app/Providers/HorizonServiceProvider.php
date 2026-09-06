@@ -30,8 +30,8 @@ class HorizonServiceProvider extends HorizonApplicationServiceProvider
      */
     protected function gate(): void
     {
-        Gate::define('viewHorizon', function (?User $user = null): bool {
-            return $user instanceof User && in_array($user->email, $this->allowedEmails(), true);
+        Gate::define(ability: 'viewHorizon', callback: function (?User $user = null): bool {
+            return $user instanceof User && in_array(needle: $user->email, haystack: $this->allowedEmails(), strict: true);
         });
     }
 
