@@ -128,7 +128,7 @@ return [
         'enabled' => true,
         'directories' => [app_path('Data')],
         'cache' => [
-            'store' => env('CACHE_STORE', env('CACHE_DRIVER', 'file')),
+            'store' => env(key: 'CACHE_STORE', default: env(key: 'CACHE_DRIVER', default: 'file')),
             'prefix' => 'laravel-data',
             'duration' => null,
         ],

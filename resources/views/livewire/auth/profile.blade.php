@@ -1,7 +1,7 @@
 <div>
-    <h1 class="text-3xl font-semibold tracking-tight text-zinc-900">Ещё пара шагов</h1>
+    <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Ещё пара шагов</h1>
 
-    <p class="mt-4 text-sm text-zinc-600">
+    <p class="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
         Укажите имя и подтвердите документы — после этого откроется кабинет.
     </p>
 
@@ -31,6 +31,6 @@
 
     <form method="POST" action="{{ route('logout') }}" class="mt-6 text-center">
         @csrf
-        <x-button type="submit" text="Выйти" flat color="zinc" />
+        <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" type="submit" text="Выйти" flat color="zinc" />
     </form>
 </div>

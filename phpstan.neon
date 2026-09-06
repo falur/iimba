@@ -12,3 +12,33 @@ parameters:
         - routes/
 
     level: max
+
+services:
+    # Запись создаётся и меняется присваиванием свойств: массив атрибутов
+    # не проверяется ни типами, ни статическим анализом. Каталоги миграций
+    # правила пропускают — применённую миграцию править нельзя.
+    -
+        class: App\Support\PHPStan\NoModelConstructorAttributesRule
+        tags:
+            - phpstan.rules.rule
+    -
+        class: App\Support\PHPStan\NoMassAssignmentMethodCallRule
+        tags:
+            - phpstan.rules.rule
+    -
+        class: App\Support\PHPStan\NoMassAssignmentStaticCallRule
+        tags:
+            - phpstan.rules.rule
+
+    # Команда расписания задаётся классом Action, а не строковой сигнатурой.
+    -
+        class: App\Support\PHPStan\ScheduleCommandClassRule
+        tags:
+            - phpstan.rules.rule
+
+    # Несколько аргументов вызова передаются только именованными: позиционный
+    # список не говорит на месте вызова, что означает каждое значение.
+    -
+        class: App\Support\PHPStan\NamedArgumentsRule
+        tags:
+            - phpstan.rules.rule

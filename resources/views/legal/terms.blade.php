@@ -1,15 +1,15 @@
-<article class="text-zinc-700 leading-relaxed">
-    <h1 class="mb-6 text-2xl font-semibold text-zinc-900">
+<article class="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+    <h1 class="mb-6 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
         Условия использования сервиса «ИИмба»
     </h1>
 
-    <p class="my-6 border-l-4 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <p class="my-6 border-l-4 border-amber-400 bg-amber-50 dark:bg-amber-500/15 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
         <strong class="font-semibold">Черновик.</strong> Документ не проходил юридическую проверку.
         Перед публикацией его должен согласовать юрист. Поля в квадратных скобках заполняются
         после выбора юридической формы.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">1. Общие положения</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">1. Общие положения</h2>
 
     <p class="my-3">
         1.1. Настоящие Условия — публичная оферта [наименование ИП или организации], ИНН [ИНН],
@@ -31,12 +31,12 @@
 
     <p class="my-3">
         1.4. Обработка персональных данных Пользователя регулируется
-        <a href="{{ route('legal.personal-data') }}" class="text-zinc-900 underline underline-offset-2 hover:no-underline">Политикой
+        <a href="{{ route('legal.personal-data') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">Политикой
         в отношении обработки персональных данных</a>, которая является неотъемлемой частью
         настоящих Условий.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">2. Предмет</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">2. Предмет</h2>
 
     <p class="my-3">
         2.1. Исполнитель предоставляет Пользователю доступ к функциональности Сервиса: перепискам
@@ -62,7 +62,7 @@
         нарушением настоящих Условий.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">3. Порядок доступа к Сервису</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">3. Порядок доступа к Сервису</h2>
 
     <p class="my-3">
         3.1. Учётная запись создаётся при первом входе по одноразовому коду, который Сервис
@@ -100,7 +100,7 @@
         Политикой. Неизрасходованный остаток баланса при этом не возвращается.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">4. Оплата и внутренний баланс</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">4. Оплата и внутренний баланс</h2>
 
     <p class="my-3">
         4.1. Расчёты ведутся в рублях Российской Федерации через внутренний баланс учётной записи.
@@ -144,7 +144,7 @@
         Пользователя корректирующей операцией.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">5. Результаты генерации</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">5. Результаты генерации</h2>
 
     <p class="my-3">
         5.1. Ответственность за содержание запроса и за использование полученного результата несёт
@@ -168,7 +168,7 @@
         Политикой, и вправе удалить их после удаления учётной записи.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">6. Ответственность сторон</h2>
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">6. Ответственность сторон</h2>
 
     <p class="my-3">
         6.1. Сервис предоставляется на условиях «как есть». Исполнитель не гарантирует пригодности
@@ -198,7 +198,7 @@
         включая требования третьих лиц.
     </p>
 
-    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900">
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
         7. Изменение условий и срок действия
     </h2>
 

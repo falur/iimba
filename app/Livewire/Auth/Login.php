@@ -157,7 +157,7 @@ final class Login extends Component
         }
 
         $this->remainingAttempts = $result->remainingAttempts;
-        $this->addError('code', sprintf(
+        $this->addError(name: 'code', message: sprintf(
             'Неверный код. Осталось попыток: %d.',
             $result->remainingAttempts ?? 0,
         ));
@@ -190,10 +190,10 @@ final class Login extends Component
             return false;
         }
 
-        $this->rateLimiter->hit($this->emailKey($email), $this->resendIntervalSeconds());
+        $this->rateLimiter->hit(key: $this->emailKey($email), decaySeconds: $this->resendIntervalSeconds());
         $this->rateLimiter->hit(
-            $this->sourceKey($requestSource),
-            CarbonImmutable::SECONDS_PER_MINUTE * CarbonImmutable::MINUTES_PER_HOUR,
+            key: $this->sourceKey($requestSource),
+            decaySeconds: CarbonImmutable::SECONDS_PER_MINUTE * CarbonImmutable::MINUTES_PER_HOUR,
         );
 
         $requestLoginCode->handle(
@@ -208,12 +208,12 @@ final class Login extends Component
      */
     private function passesEmailInterval(string $email): bool
     {
-        if (! $this->rateLimiter->tooManyAttempts($this->emailKey($email), 1)) {
+        if (! $this->rateLimiter->tooManyAttempts(key: $this->emailKey($email), maxAttempts: 1)) {
             return true;
         }
 
         $this->resendAvailableIn = $this->rateLimiter->availableIn($this->emailKey($email));
-        $this->addError('email', sprintf(
+        $this->addError(name: 'email', message: sprintf(
             'Код на этот адрес уже отправляли. Повторить можно через %d с.',
             $this->resendAvailableIn,
         ));
@@ -226,16 +226,16 @@ final class Login extends Component
      */
     private function passesSourceHourlyLimit(string $requestSource): bool
     {
-        if (! $this->rateLimiter->tooManyAttempts($this->sourceKey($requestSource), $this->sourceHourlyLimit())) {
+        if (! $this->rateLimiter->tooManyAttempts(key: $this->sourceKey($requestSource), maxAttempts: $this->sourceHourlyLimit())) {
             return true;
         }
 
-        $this->logger->warning('Исчерпан часовой лимит выдачи кодов для источника запросов.', [
+        $this->logger->warning(message: 'Исчерпан часовой лимит выдачи кодов для источника запросов.', context: [
             'request_source' => $requestSource,
         ]);
 
         $this->resendAvailableIn = $this->rateLimiter->availableIn($this->sourceKey($requestSource));
-        $this->addError('email', sprintf(
+        $this->addError(name: 'email', message: sprintf(
             'Слишком много запросов кода. Повторить можно через %d мин.',
             (int) ceil($this->resendAvailableIn / 60),
         ));

@@ -34,7 +34,7 @@ final class VerifyLoginCode
     public function handle(LoginCodeVerificationRequestData $data): LoginCodeVerificationResultData
     {
         $email = mb_strtolower(trim($data->email));
-        $loginCode = LoginCode::query()->where('email', $email)->first();
+        $loginCode = LoginCode::query()->where(column: 'email', operator: '=', value: $email)->first();
 
         if (! $loginCode instanceof LoginCode) {
             return LoginCodeVerificationResultData::of(LoginCodeVerificationStatus::Missing);
@@ -52,7 +52,7 @@ final class VerifyLoginCode
             return LoginCodeVerificationResultData::of(LoginCodeVerificationStatus::AttemptsExhausted);
         }
 
-        if (! $this->hasher->check($data->code, $loginCode->code_hash)) {
+        if (! $this->hasher->check(value: $data->code, hashedValue: $loginCode->code_hash)) {
             return $this->registerFailedAttempt($loginCode);
         }
 
@@ -83,7 +83,7 @@ final class VerifyLoginCode
      */
     private function authenticate(string $email): LoginCodeVerificationResultData
     {
-        $account = User::query()->where('email', $email)->first();
+        $account = User::query()->where(column: 'email', operator: '=', value: $email)->first();
 
         if (! $account instanceof User) {
             $account = new User;
@@ -96,7 +96,7 @@ final class VerifyLoginCode
         $account->last_login_at = now();
         $account->save();
 
-        $this->guard->login($account, remember: true);
+        $this->guard->login(user: $account, remember: true);
         $this->session->regenerate();
 
         return LoginCodeVerificationResultData::authenticated();

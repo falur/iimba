@@ -47,7 +47,9 @@ test('состояние фабрики withPassword сохраняет паро
 });
 
 test('аккаунт создаётся без имени и пароля', function (): void {
-    $user = User::create(['email' => 'code-login@iimba.local']);
+    $user = new User;
+    $user->email = 'code-login@iimba.local';
+    $user->save();
 
     expect($user->refresh()->name)->toBeNull()
         ->and($user->password)->toBeNull();

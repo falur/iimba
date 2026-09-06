@@ -24,7 +24,7 @@ abstract class ResourcePolicy
     protected function isAllowed(User $user, Permission $permission): bool
     {
         return $user->isAdministrator()
-            || $user->checkPermissionTo($permission->value, Permission::GUARD);
+            || $user->checkPermissionTo(permission: $permission->value, guardName: Permission::GUARD);
     }
 
     /**
@@ -38,8 +38,8 @@ abstract class ResourcePolicy
 
         return User::query()
             ->whereHas(
-                'roles',
-                fn ($query) => $query->whereKey(Role::ADMINISTRATOR_ID),
+                relation: 'roles',
+                callback: fn ($query) => $query->whereKey(Role::ADMINISTRATOR_ID),
             )
             ->count() === 1;
     }

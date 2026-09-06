@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Users\Schemas;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Money;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -33,20 +34,33 @@ class UserForm
 
                 Select::make('roles')
                     ->label('Роли')
-                    ->relationship('roles', 'name')
+                    ->relationship(name: 'roles', titleAttribute: 'name')
                     ->multiple()
                     ->preload()
                     ->disableOptionWhen(
-                        fn (string $value, ?User $record, Guard $guard): bool => self::isProtectedAdministratorRole($value, $record, $guard),
+                        fn (string $value, ?User $record, Guard $guard): bool => self::isProtectedAdministratorRole(value: $value, record: $record, guard: $guard),
                     )
                     ->helperText(
-                        fn (?User $record, Guard $guard): ?string => self::isLastAdministratorEditingSelf($record, $guard)
+                        fn (?User $record, Guard $guard): ?string => self::isLastAdministratorEditingSelf(record: $record, guard: $guard)
                             ? 'Вы последний обладатель системной роли: снять её с себя нельзя.'
                             : null,
                     )
                     ->rules([
-                        fn (?User $record, Guard $guard): Closure => self::keepAdministratorRoleRule($record, $guard),
+                        fn (?User $record, Guard $guard): Closure => self::keepAdministratorRoleRule(record: $record, guard: $guard),
                     ]),
+
+                TextInput::make('balance')
+                    ->label('Баланс')
+                    ->formatStateUsing(fn (?User $record): string => $record instanceof User
+                        ? sprintf(
+                            '%s (доступно %s)',
+                            Money::format($record->balance),
+                            Money::format($record->availableBalance()),
+                        )
+                        : Money::format(0))
+                    ->disabled()
+                    ->dehydrated(false)
+                    ->helperText('Баланс меняется только корректировкой: она попадает в журнал операций.'),
 
                 TextInput::make('password')
                     ->label('Новый пароль')
@@ -65,7 +79,7 @@ class UserForm
     private static function keepAdministratorRoleRule(?User $record, Guard $guard): Closure
     {
         return static function (string $attribute, mixed $value, Closure $fail) use ($record, $guard): void {
-            if (! self::isLastAdministratorEditingSelf($record, $guard)) {
+            if (! self::isLastAdministratorEditingSelf(record: $record, guard: $guard)) {
                 return;
             }
 
@@ -77,7 +91,7 @@ class UserForm
                 }
             }
 
-            if (! in_array(Role::ADMINISTRATOR_ID, $selected, true)) {
+            if (! in_array(needle: Role::ADMINISTRATOR_ID, haystack: $selected, strict: true)) {
                 $fail('Последний обладатель системной роли не может снять её с себя.');
             }
         };
@@ -92,7 +106,7 @@ class UserForm
             return false;
         }
 
-        return self::isLastAdministratorEditingSelf($record, $guard);
+        return self::isLastAdministratorEditingSelf(record: $record, guard: $guard);
     }
 
     /**
@@ -106,6 +120,6 @@ class UserForm
             return false;
         }
 
-        return ! $administrator->can('revokeAdministratorRole', $record);
+        return ! $administrator->can(abilities: 'revokeAdministratorRole', arguments: $record);
     }
 }

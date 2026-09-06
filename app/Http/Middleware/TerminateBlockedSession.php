@@ -38,6 +38,6 @@ final class TerminateBlockedSession
 
         return redirect()
             ->route('login')
-            ->with('notice', 'Аккаунт заблокирован. По вопросам доступа напишите в поддержку.');
+            ->with(key: 'notice', value: 'Аккаунт заблокирован. По вопросам доступа напишите в поддержку.');
     }
 }

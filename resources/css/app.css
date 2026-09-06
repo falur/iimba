@@ -1,8 +1,28 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+[x-cloak] { display: none !important; }
+
 @source '../views';
+@source '../../vendor/tallstackui/tallstackui/src';
+@source '../../app/Providers/*.php';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+@theme inline {
+    --color-dark-50: var(--color-zinc-50);
+    --color-dark-100: var(--color-zinc-100);
+    --color-dark-200: var(--color-zinc-200);
+    --color-dark-300: var(--color-zinc-300);
+    --color-dark-400: var(--color-zinc-400);
+    --color-dark-500: var(--color-zinc-500);
+    --color-dark-600: var(--color-zinc-600);
+    --color-dark-700: var(--color-zinc-700);
+    --color-dark-800: var(--color-zinc-800);
+    --color-dark-900: var(--color-zinc-900);
+    --color-dark-950: var(--color-zinc-950);
 }

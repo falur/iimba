@@ -37,24 +37,24 @@ final class RequestLoginCode
     {
         $email = mb_strtolower(trim($data->email));
 
-        $account = User::query()->where('email', $email)->first();
+        $account = User::query()->where(column: 'email', operator: '=', value: $email)->first();
         $code = $this->generateCode();
         $expiresAt = now()->addMinutes(self::LIFETIME_MINUTES);
 
-        LoginCode::query()->where('email', $email)->delete();
+        LoginCode::query()->where(column: 'email', operator: '=', value: $email)->delete();
 
-        LoginCode::query()->create([
-            'email' => $email,
-            'code_hash' => $this->hasher->make($code),
-            'attempts' => 0,
-            'expires_at' => $expiresAt,
-        ]);
+        $loginCode = new LoginCode;
+        $loginCode->email = $email;
+        $loginCode->code_hash = $this->hasher->make($code);
+        $loginCode->attempts = 0;
+        $loginCode->expires_at = $expiresAt;
+        $loginCode->save();
 
         if ($account?->isBlocked() === true) {
             return;
         }
 
-        $this->queueMail($email, $code, CarbonImmutable::instance($expiresAt));
+        $this->queueMail(email: $email, code: $code, expiresAt: CarbonImmutable::instance($expiresAt));
     }
 
     /**
@@ -64,9 +64,9 @@ final class RequestLoginCode
     private function queueMail(string $email, string $code, CarbonImmutable $expiresAt): void
     {
         try {
-            $this->mailer->to($email)->queue(new LoginCodeMail($code, $expiresAt));
+            $this->mailer->to($email)->queue(new LoginCodeMail(code: $code, expiresAt: $expiresAt));
         } catch (Throwable $exception) {
-            $this->logger->error('Письмо с кодом не поставлено в очередь.', [
+            $this->logger->error(message: 'Письмо с кодом не поставлено в очередь.', context: [
                 'reason' => $exception::class,
             ]);
         }
@@ -77,6 +77,6 @@ final class RequestLoginCode
      */
     private function generateCode(): string
     {
-        return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        return str_pad(string: (string) random_int(min: 0, max: 999999), length: 6, pad_string: '0', pad_type: STR_PAD_LEFT);
     }
 }

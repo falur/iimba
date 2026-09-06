@@ -68,7 +68,7 @@ final class Profile extends Component
             return redirect()->route('login');
         }
 
-        $completeProfile->handle($user, new ProfileData(name: $this->name));
+        $completeProfile->handle(account: $user, data: new ProfileData(name: $this->name));
 
         return redirect()->route('app');
     }

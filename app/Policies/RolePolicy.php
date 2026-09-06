@@ -15,7 +15,7 @@ final class RolePolicy extends ResourcePolicy
      */
     public function viewAny(User $user): bool
     {
-        return $this->isAllowed($user, Permission::RolesViewAny);
+        return $this->isAllowed(user: $user, permission: Permission::RolesViewAny);
     }
 
     /**
@@ -23,7 +23,7 @@ final class RolePolicy extends ResourcePolicy
      */
     public function view(User $user, Role $role): bool
     {
-        return $this->isAllowed($user, Permission::RolesView);
+        return $this->isAllowed(user: $user, permission: Permission::RolesView);
     }
 
     /**
@@ -31,7 +31,7 @@ final class RolePolicy extends ResourcePolicy
      */
     public function create(User $user): bool
     {
-        return $this->isAllowed($user, Permission::RolesCreate);
+        return $this->isAllowed(user: $user, permission: Permission::RolesCreate);
     }
 
     /**
@@ -39,7 +39,7 @@ final class RolePolicy extends ResourcePolicy
      */
     public function update(User $user, Role $role): bool
     {
-        return $this->isAllowed($user, Permission::RolesUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::RolesUpdate);
     }
 
     /**
@@ -51,7 +51,7 @@ final class RolePolicy extends ResourcePolicy
             return false;
         }
 
-        return $this->isAllowed($user, Permission::RolesUpdate);
+        return $this->isAllowed(user: $user, permission: Permission::RolesUpdate);
     }
 
     /**
@@ -66,6 +66,6 @@ final class RolePolicy extends ResourcePolicy
             return false;
         }
 
-        return $this->isAllowed($user, Permission::RolesDelete);
+        return $this->isAllowed(user: $user, permission: Permission::RolesDelete);
     }
 }

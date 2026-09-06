@@ -15,8 +15,8 @@ return [
     |
     */
 
-    'email' => (string) env('ADMIN_EMAIL', ''),
+    'email' => (string) env(key: 'ADMIN_EMAIL', default: ''),
 
-    'password' => (string) env('ADMIN_PASSWORD', ''),
+    'password' => (string) env(key: 'ADMIN_PASSWORD', default: ''),
 
 ];

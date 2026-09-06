@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\BalanceOperationType;
+use App\Livewire\App\AccountHeader;
+use App\Livewire\App\EditProfile;
+use App\Livewire\App\Transactions;
+use App\Models\BalanceOperation;
+use App\Models\Chat;
+use App\Models\ChatMessage;
+use App\Models\User;
+use Livewire\Livewire;
+
+test('страницы аккаунта требуют входа и заполненного профиля', function (string $route): void {
+    $this->get(route($route))->assertRedirect(route('login'));
+    $this->actingAs(User::factory()->withoutProfile()->create())
+        ->get(route($route))->assertRedirect(route('profile'));
+    $this->actingAs(User::factory()->create())
+        ->get(route($route))->assertOk();
+})->with(['profile.edit', 'transactions']);
+
+test('профиль сохраняет имя только текущего пользователя и не меняет почту или согласие', function (): void {
+    $user = User::factory()->create(['name' => 'Анна']);
+    $other = User::factory()->create(['name' => 'Пётр']);
+    $email = $user->email;
+    $consent = $user->consent_at;
+    $this->actingAs($user);
+
+    Livewire::test(EditProfile::class)
+        ->assertSet('name', 'Анна')
+        ->assertSee($email)
+        ->set('name', '  Мария  ')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSeeText('Изменения сохранены')
+        ->assertDispatched('account-updated');
+
+    expect($user->refresh()->name)->toBe('Мария');
+    expect($user->email)->toBe($email);
+    expect($user->consent_at?->equalTo($consent))->toBeTrue();
+    expect($other->refresh()->name)->toBe('Пётр');
+    $this->get(route('app'))->assertSeeText('Мария');
+});
+
+test('редактирование отклоняет недопустимое имя', function (string $name): void {
+    $user = User::factory()->create(['name' => 'Анна']);
+    $this->actingAs($user);
+
+    Livewire::test(EditProfile::class)->set('name', $name)->call('save')->assertHasErrors('name');
+    expect($user->refresh()->name)->toBe('Анна');
+})->with(['', '   ', 'Я', ' Я ', str_repeat('а', 256)]);
+
+test('имя экранируется в шапке', function (): void {
+    $this->actingAs(User::factory()->create(['name' => '<script>alert(1)</script>']));
+    $this->get(route('app'))->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)->assertDontSee('<script>alert(1)</script>', false);
+});
+
+test('шапка показывает доступный баланс и обновляется по событию', function (): void {
+    $user = User::factory()->create(['balance' => 15000]);
+    BalanceOperation::factory()->for($user)->activeHold(2500)->create();
+    $this->actingAs($user);
+
+    $header = Livewire::test(AccountHeader::class)->assertSeeText('125,00 ₽')
+        ->assertSee(route('transactions'))->assertSee(route('profile.edit'));
+    $user->name = 'Новое имя';
+    $user->save();
+    BalanceOperation::factory()->for($user)->activeHold(500)->create();
+    $header->dispatch('account-updated')->assertSeeText('120,00 ₽')->assertSeeText('Новое имя');
+});
+
+test('история скрывает чужие операции удержания возвраты и себестоимость', function (): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->for($user)->create(['title' => 'Мой диалог']);
+    $message = ChatMessage::factory()->for($chat)->create();
+    BalanceOperation::factory()->for($user)->create(['amount' => 12345]);
+    BalanceOperation::factory()->for($user)->charge(123, 98765)->for($message, 'subject')->create();
+    BalanceOperation::factory()->for($user)->create(['type' => BalanceOperationType::Adjustment, 'amount' => 23456]);
+    BalanceOperation::factory()->for($user)->activeHold(56789)->create();
+    BalanceOperation::factory()->for($user)->create(['type' => BalanceOperationType::HoldRelease, 'amount' => 56789]);
+    BalanceOperation::factory()->create(['amount' => 87654]);
+    $this->actingAs($user);
+
+    Livewire::test(Transactions::class)
+        ->assertSeeText('123,45 ₽')->assertSeeText('−1,23 ₽')->assertSeeText('234,56 ₽')
+        ->assertSeeText('Мой диалог')->assertSee(route('chats.show', $chat))
+        ->assertDontSeeText('567,89 ₽')->assertDontSeeText('876,54 ₽')->assertDontSeeText('987,65 ₽')
+        ->assertDontSeeText('Удержание')->assertDontSeeText('Возврат удержания');
+});
+
+test('история листается от новых операций к старым и показывает пустое состояние', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    Livewire::test(Transactions::class)->assertSeeText('Транзакций пока нет.');
+    BalanceOperation::factory()->for($user)->create(['amount' => 1122, 'created_at' => now()->subDay()]);
+    BalanceOperation::factory()->for($user)->count(20)->create(['amount' => 3344]);
+
+    Livewire::test(Transactions::class)->assertSeeText('33,44 ₽')->assertDontSeeText('11,22 ₽')
+        ->call('nextPage')->assertSeeText('11,22 ₽')->assertDontSeeText('33,44 ₽');
+});
+
+test('списание остаётся в истории после удаления чата', function (): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->for($user)->create();
+    $message = ChatMessage::factory()->for($chat)->create();
+    BalanceOperation::factory()->for($user)->charge(123)->for($message, 'subject')->create();
+    $chat->delete();
+    $this->actingAs($user);
+
+    Livewire::test(Transactions::class)->assertSeeText('−1,23 ₽')->assertSeeText('Генерация недоступна');
+});

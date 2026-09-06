@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Integrations\Contracts\ChatProvider;
+use App\Integrations\OpenRouter\OpenRouterChatProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\StatefulGuard;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use RuntimeException;
+use TallStackUi\Facades\TallStackUi;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -22,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->registerStatefulGuard();
+        $this->registerProviders();
     }
 
     /**
@@ -30,6 +34,18 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        foreach (['form.input', 'form.textarea'] as $component) {
+            TallStackUi::customize($component)
+                ->block('input.base')
+                ->replace(from: 'py-1.5', to: 'py-2.5')
+                ->append('px-3');
+        }
+
+        TallStackUi::customize(component: 'form.input', scope: 'form.select-styled.input')
+            ->block('input.base')
+            ->replace(from: 'py-1.5', to: 'py-2.5')
+            ->append('pl-3 pr-10');
     }
 
     /**
@@ -38,7 +54,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function registerStatefulGuard(): void
     {
-        $this->app->bind(StatefulGuard::class, static function (Application $app): StatefulGuard {
+        $this->app->bind(abstract: StatefulGuard::class, concrete: static function (Application $app): StatefulGuard {
             $guard = $app->make(AuthFactory::class)->guard();
 
             if (! $guard instanceof StatefulGuard) {
@@ -47,6 +63,15 @@ class AppServiceProvider extends ServiceProvider
 
             return $guard;
         });
+    }
+
+    /**
+     * Единственная реализация контракта чат-моделей: смена провайдера
+     * не должна затрагивать биллинг и интерфейс.
+     */
+    protected function registerProviders(): void
+    {
+        $this->app->bind(abstract: ChatProvider::class, concrete: OpenRouterChatProvider::class);
     }
 
     /**

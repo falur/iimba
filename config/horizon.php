@@ -41,7 +41,7 @@ return [
     |
     */
 
-    'path' => env('HORIZON_PATH', 'horizon'),
+    'path' => env(key: 'HORIZON_PATH', default: 'horizon'),
 
     /*
     |--------------------------------------------------------------------------
@@ -67,7 +67,7 @@ return [
     |
     */
 
-    'prefix' => env('HORIZON_PREFIX', 'iimba_horizon:'),
+    'prefix' => env(key: 'HORIZON_PREFIX', default: 'iimba_horizon:'),
 
     /*
     |--------------------------------------------------------------------------

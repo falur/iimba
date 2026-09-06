@@ -43,7 +43,7 @@ return [
     |
     */
 
-    'default_filesystem_disk' => env('FILESYSTEM_DISK', 'local'),
+    'default_filesystem_disk' => env(key: 'FILESYSTEM_DISK', default: 'local'),
 
     /*
     |--------------------------------------------------------------------------
