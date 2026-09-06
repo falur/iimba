@@ -81,3 +81,24 @@ test('повторный запуск update-миграций не задваи�
     expect(PermissionRecord::query()->count())->toBe(count(Permission::cases()))
         ->and(Role::query()->count())->toBe(1);
 });
+
+test('update-миграция переименовывает права, заведённые в старой форме имени', function (): void {
+    applyDeploymentData();
+
+    PermissionRecord::query()
+        ->where('name', Permission::UsersViewAny->value)
+        ->where('guard_name', Permission::GUARD)
+        ->update(['name' => 'users.viewAny']);
+
+    $migration = require database_path('updates/2026_09_06_152921_rename_permissions_to_snake_case.php');
+
+    $migration->up();
+
+    $names = PermissionRecord::query()
+        ->where('guard_name', Permission::GUARD)
+        ->pluck('name')
+        ->all();
+
+    expect($names)->toContain(Permission::UsersViewAny->value)
+        ->and($names)->not->toContain('users.viewAny');
+});

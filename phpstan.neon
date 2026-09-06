@@ -42,3 +42,14 @@ services:
         class: App\Support\PHPStan\NamedArgumentsRule
         tags:
             - phpstan.rules.rule
+
+    # Имена в контрактах пишутся одной формой: свойства Data-объектов
+    # в camelCase, ключи перечислений в PascalCase, их значения в snake_case.
+    -
+        class: App\Support\PHPStan\DataPropertyNamingRule
+        tags:
+            - phpstan.rules.rule
+    -
+        class: App\Support\PHPStan\EnumCaseNamingRule
+        tags:
+            - phpstan.rules.rule

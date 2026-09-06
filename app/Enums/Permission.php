@@ -14,23 +14,23 @@ enum Permission: string
 {
     case AdminAccess = 'admin.access';
 
-    case UsersViewAny = 'users.viewAny';
+    case UsersViewAny = 'users.view_any';
     case UsersView = 'users.view';
     case UsersCreate = 'users.create';
     case UsersUpdate = 'users.update';
     case UsersDelete = 'users.delete';
 
-    case ChatModelsViewAny = 'chat_models.viewAny';
+    case ChatModelsViewAny = 'chat_models.view_any';
     case ChatModelsView = 'chat_models.view';
     case ChatModelsUpdate = 'chat_models.update';
 
-    case ChatsViewAny = 'chats.viewAny';
+    case ChatsViewAny = 'chats.view_any';
     case ChatsView = 'chats.view';
 
-    case BalanceOperationsViewAny = 'balance_operations.viewAny';
+    case BalanceOperationsViewAny = 'balance_operations.view_any';
     case BalanceOperationsView = 'balance_operations.view';
 
-    case RolesViewAny = 'roles.viewAny';
+    case RolesViewAny = 'roles.view_any';
     case RolesView = 'roles.view';
     case RolesCreate = 'roles.create';
     case RolesUpdate = 'roles.update';
