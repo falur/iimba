@@ -27,6 +27,13 @@ enum Permission: string
     case ChatsViewAny = 'chats.view_any';
     case ChatsView = 'chats.view';
 
+    case ImageModelsViewAny = 'image_models.view_any';
+    case ImageModelsView = 'image_models.view';
+    case ImageModelsUpdate = 'image_models.update';
+
+    case ImageGenerationsViewAny = 'image_generations.view_any';
+    case ImageGenerationsView = 'image_generations.view';
+
     case BalanceOperationsViewAny = 'balance_operations.view_any';
     case BalanceOperationsView = 'balance_operations.view';
 
@@ -71,6 +78,11 @@ enum Permission: string
             self::ChatModelsUpdate => 'Каталог моделей: изменение',
             self::ChatsViewAny => 'Чаты: список',
             self::ChatsView => 'Чаты: карточка',
+            self::ImageModelsViewAny => 'Модели изображений: список',
+            self::ImageModelsView => 'Модели изображений: карточка',
+            self::ImageModelsUpdate => 'Модели изображений: изменение',
+            self::ImageGenerationsViewAny => 'Генерации изображений: список',
+            self::ImageGenerationsView => 'Генерации изображений: карточка',
             self::BalanceOperationsViewAny => 'Денежные операции: список',
             self::BalanceOperationsView => 'Денежные операции: карточка',
             self::RolesViewAny => 'Роли: список',

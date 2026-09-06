@@ -6,6 +6,7 @@ namespace App\Livewire\App;
 
 use App\Enums\BalanceOperationType;
 use App\Models\ChatMessage;
+use App\Models\ImageGeneration;
 use App\Models\User;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
@@ -31,7 +32,7 @@ final class Transactions extends Component
             ->whereIn(column: 'type', values: array_filter(array: BalanceOperationType::cases(), callback: fn (BalanceOperationType $type): bool => $type->isVisibleToUser()))
             ->with(['subject' => function (Relation $subject): void {
                 if ($subject instanceof MorphTo) {
-                    $subject->morphWith([ChatMessage::class => ['chat']]);
+                    $subject->morphWith([ChatMessage::class => ['chat'], ImageGeneration::class => []]);
                 }
             }])
             ->orderByDesc('created_at')

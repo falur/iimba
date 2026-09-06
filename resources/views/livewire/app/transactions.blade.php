@@ -15,6 +15,8 @@
                         @if ($operation->type === \App\Enums\BalanceOperationType::Charge)
                             @if ($message instanceof \App\Models\ChatMessage && $message->chat?->user_id === $accountId)
                                 <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" class="block truncate text-sm text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
+                            @elseif ($message instanceof \App\Models\ImageGeneration && $message->user_id === $accountId)
+                                <a href="{{ route('images.show', ['generation' => $message->id]) }}" class="block truncate text-sm text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
                             @else
                                 <p class="text-sm text-zinc-500 dark:text-zinc-400">Генерация недоступна</p>
                             @endif

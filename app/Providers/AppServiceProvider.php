@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Integrations\Contracts\ChatProvider;
+use App\Integrations\Contracts\MediaProvider;
+use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
@@ -66,12 +68,13 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Единственная реализация контракта чат-моделей: смена провайдера
+     * Единственные реализации контрактов провайдеров: смена провайдера
      * не должна затрагивать биллинг и интерфейс.
      */
     protected function registerProviders(): void
     {
         $this->app->bind(abstract: ChatProvider::class, concrete: OpenRouterChatProvider::class);
+        $this->app->bind(abstract: MediaProvider::class, concrete: FalMediaProvider::class);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
 use App\Livewire\Home;
+use App\Livewire\Image\Images;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
 use Illuminate\Support\Facades\Route;
@@ -30,5 +31,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/transactions', action: Transactions::class)->name('transactions');
     Route::get(uri: '/chats', action: Chats::class)->name('chats.index');
     Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show');
+    Route::get(uri: '/images', action: Images::class)->name('images.index');
+    Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show');
     Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
 });

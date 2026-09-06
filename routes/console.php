@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Chat\SyncChatModels;
+use App\Actions\Image\SyncImageModels;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -16,4 +17,5 @@ Artisan::command(signature: 'inspire', callback: function () {
 Actions::registerCommands();
 
 Schedule::command(SyncChatModels::class)->dailyAt('04:00');
+Schedule::command(SyncImageModels::class)->dailyAt('04:15');
 Schedule::command(CloseExpiredHolds::class)->everyFiveMinutes();

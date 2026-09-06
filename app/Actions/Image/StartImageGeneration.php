@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\Image;
+
+use App\Actions\Billing\HoldFunds;
+use App\Data\Image\ImageGenerationParameterData;
+use App\Data\Image\ImageGenerationRequestData;
+use App\Data\Image\ImageGenerationStartResultData;
+use App\Enums\ImageGenerationStatus;
+use App\Models\BalanceOperation;
+use App\Models\ImageGeneration;
+use App\Models\ImageModel;
+use App\Models\User;
+use Illuminate\Config\Repository as Config;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Support\Str;
+use Lorisleiva\Actions\Concerns\AsAction;
+use Psr\Log\LoggerInterface;
+use Spatie\LaravelData\DataCollection;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+/**
+ * Запуск генерации изображения. Последовательно проверяются три предусловия:
+ * модель доступна для новых запросов, число незавершённых генераций меньше
+ * предела, доступного баланса хватает на объявленную цену. Отказ возвращается
+ * с причиной и её мерой и не оставляет ни записи генерации, ни операции
+ * в журнале.
+ *
+ * При успехе в одной транзакции создаётся запись в статусе очереди, удерживается
+ * объявленная цена и удержание связывается с генерацией. Исходное изображение
+ * сохраняется следом — файл в объектном хранилище не должен зависеть
+ * от исхода транзакции, — и генерация уходит в очередь на выполнение.
+ */
+final class StartImageGeneration
+{
+    use AsAction;
+
+    public function __construct(
+        private readonly HoldFunds $holdFunds,
+        private readonly EstimateImageGenerationPrice $estimatePrice,
+        private readonly RunImageGeneration $runImageGeneration,
+        private readonly ConnectionInterface $connection,
+        private readonly Config $config,
+        private readonly LoggerInterface $logger,
+    ) {}
+
+    public function handle(User $user, ImageGenerationRequestData $request): ImageGenerationStartResultData
+    {
+        $imageModel = ImageModel::query()->find($request->imageModelId);
+
+        if (! $imageModel instanceof ImageModel || ! $imageModel->isAvailableForNewRequests()) {
+            return ImageGenerationStartResultData::modelUnavailable();
+        }
+
+        $sourceImage = $this->sourceImage(user: $user, request: $request);
+
+        if ($imageModel->mode->requiresSourceImage() && $request->sourceFile === null && ! $sourceImage instanceof Media) {
+            return ImageGenerationStartResultData::sourceImageMissing();
+        }
+
+        $pendingCount = $this->pendingGenerationsCount($user);
+
+        if ($pendingCount >= ImageGeneration::MAX_PENDING_PER_USER) {
+            $this->logger->warning(message: 'Генерация не запущена: исчерпан предел одновременных генераций.', context: [
+                'user_id' => $user->id,
+                'pending_count' => $pendingCount,
+            ]);
+
+            return ImageGenerationStartResultData::concurrencyLimit($pendingCount);
+        }
+
+        $amount = $this->estimatePrice->handle(
+            imageModel: $imageModel,
+            parameters: $request->parameters,
+            imagesCount: $request->imagesCount,
+            inputPixels: $this->sourcePixels(request: $request, sourceImage: $sourceImage),
+        );
+
+        if ($amount === null) {
+            return ImageGenerationStartResultData::modelUnavailable();
+        }
+
+        $result = $this->startWithHold(user: $user, imageModel: $imageModel, request: $request, amount: $amount);
+
+        if ($result->isStarted && $result->generationId !== null) {
+            $generation = ImageGeneration::query()->findOrFail($result->generationId);
+
+            $this->storeSourceImage(generation: $generation, request: $request, sourceImage: $sourceImage);
+
+            $this->runImageGeneration->dispatchJob($generation);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Запись генерации и удержание под неё создаются одной транзакцией:
+     * генерации без удержания и удержания без генерации быть не может.
+     */
+    private function startWithHold(
+        User $user,
+        ImageModel $imageModel,
+        ImageGenerationRequestData $request,
+        int $amount,
+    ): ImageGenerationStartResultData {
+        return $this->connection->transaction(function () use ($user, $imageModel, $request, $amount): ImageGenerationStartResultData {
+            $holdResult = $this->holdFunds->handle(
+                user: $user,
+                amount: $amount,
+                idempotencyKey: 'image-generation:hold:'.Str::uuid()->toString(),
+                expiresAt: now()->addMinutes($this->config->integer('billing.image_hold_lifetime_minutes')),
+            );
+
+            if (! $holdResult->isHeld) {
+                return ImageGenerationStartResultData::insufficientFunds($holdResult->shortfallAmount);
+            }
+
+            $generation = new ImageGeneration;
+            $generation->user_id = $user->id;
+            $generation->image_model_id = $imageModel->id;
+            $generation->mode = $imageModel->mode;
+            $generation->status = ImageGenerationStatus::Queued;
+            $generation->prompt = $request->prompt;
+            $generation->parameters = new DataCollection(
+                dataClass: ImageGenerationParameterData::class,
+                items: $request->parameters,
+            );
+            $generation->images_count = $request->imagesCount;
+            $generation->held_amount = $amount;
+            $generation->save();
+
+            $hold = BalanceOperation::query()->find($holdResult->operationId);
+
+            if ($hold instanceof BalanceOperation) {
+                $hold->subject()->associate($generation);
+                $hold->save();
+            }
+
+            return ImageGenerationStartResultData::started(generationId: $generation->id, heldAmount: $amount);
+        });
+    }
+
+    /**
+     * Число незавершённых генераций аккаунта: они занимают места в пределе
+     * одновременных генераций.
+     */
+    private function pendingGenerationsCount(User $user): int
+    {
+        return $user->imageGenerations()
+            ->whereIn(column: 'status', values: [ImageGenerationStatus::Queued, ImageGenerationStatus::Running])
+            ->count();
+    }
+
+    /**
+     * Результат готовой генерации пользователя, отправленной на изменение.
+     */
+    private function sourceImage(User $user, ImageGenerationRequestData $request): ?Media
+    {
+        if ($request->sourceGenerationId === null) {
+            return null;
+        }
+
+        $source = ImageGeneration::query()->find($request->sourceGenerationId);
+
+        if (! $source instanceof ImageGeneration || ! $source->belongsToUser($user) || ! $source->isReusableAsSource()) {
+            return null;
+        }
+
+        return $source->resultImages()->first();
+    }
+
+    /**
+     * Площадь исходного изображения: её тарифицируют модели, считающие
+     * мегапиксели входа.
+     */
+    private function sourcePixels(ImageGenerationRequestData $request, ?Media $sourceImage): int
+    {
+        if ($request->sourceFile !== null) {
+            $size = getimagesize($request->sourceFile->getRealPath());
+
+            return is_array($size) ? (int) $size[0] * (int) $size[1] : 0;
+        }
+
+        $pixels = $sourceImage?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY);
+
+        return is_int($pixels) && $pixels > 0 ? $pixels : 0;
+    }
+
+    /**
+     * Исходное изображение сохраняется в собственную коллекцию генерации.
+     * Результат чужой готовой генерации копируется, поэтому её удаление
+     * новую генерацию не ломает.
+     */
+    private function storeSourceImage(ImageGeneration $generation, ImageGenerationRequestData $request, ?Media $sourceImage): void
+    {
+        if ($request->sourceFile !== null) {
+            $size = getimagesize($request->sourceFile->getRealPath());
+
+            $generation->addMedia($request->sourceFile)
+                ->usingFileName('source.'.($request->sourceFile->guessExtension() ?? 'jpg'))
+                ->withCustomProperties([
+                    ImageGeneration::PIXELS_PROPERTY => is_array($size) ? (int) $size[0] * (int) $size[1] : 0,
+                ])
+                ->toMediaCollection(ImageGeneration::SOURCE_COLLECTION);
+
+            return;
+        }
+
+        if ($sourceImage instanceof Media) {
+            $sourceImage->copy(model: $generation, collectionName: ImageGeneration::SOURCE_COLLECTION);
+        }
+    }
+}

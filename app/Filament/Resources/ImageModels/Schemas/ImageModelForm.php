@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Resources\ImageModels\Schemas;
+
+use App\Data\Image\ImageModelParameterData;
+use App\Enums\MediaSourceImageField;
+use App\Models\ImageModel;
+use App\Support\ImagePriceRuleSummary;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+
+class ImageModelForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make('Данные провайдера')
+                    ->description('Перезаписываются синхронизацией и здесь не редактируются.')
+                    ->columns(2)
+                    ->schema([
+                        TextInput::make('model_code')
+                            ->label('Код модели')
+                            ->disabled(),
+
+                        TextInput::make('provider_name')
+                            ->label('Название у провайдера')
+                            ->disabled(),
+
+                        TextInput::make('mode')
+                            ->label('Режим работы')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->mode->label())
+                            ->disabled(),
+
+                        TextInput::make('billing_unit')
+                            ->label('Единица тарификации')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->billingUnit()?->label() ?? 'не задана')
+                            ->disabled(),
+
+                        TextInput::make('source_image_field')
+                            ->label('Поле исходного изображения')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->source_image_field instanceof MediaSourceImageField ? $record->source_image_field->value : '—')
+                            ->disabled(),
+
+                        Textarea::make('price_rule')
+                            ->label('Правило расчёта цены')
+                            ->formatStateUsing(fn (ImageModel $record): string => ImagePriceRuleSummary::of($record))
+                            ->rows(3)
+                            ->columnSpanFull()
+                            ->disabled(),
+
+                        TextInput::make('max_images')
+                            ->label('Изображений за генерацию')
+                            ->disabled(),
+
+                        TextInput::make('synced_at')
+                            ->label('Последняя синхронизация')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->synced_at?->format('d.m.Y H:i') ?? 'не выполнялась')
+                            ->disabled(),
+
+                        Textarea::make('parameters')
+                            ->label('Параметры генерации')
+                            ->formatStateUsing(fn (ImageModel $record): string => self::parametersSummary($record))
+                            ->rows(3)
+                            ->columnSpanFull()
+                            ->disabled(),
+                    ]),
+
+                Section::make('Наши настройки')
+                    ->description('Синхронизация эти поля не затрагивает.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make('is_active')
+                            ->label('Включена')
+                            ->helperText('Выключенная модель в выборе пользователя не показывается.'),
+
+                        TextInput::make('markup_percent')
+                            ->label('Наценка, %')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(10000)
+                            ->helperText('Пустое поле — действует наценка по умолчанию.'),
+
+                        TextInput::make('name')
+                            ->label('Название для пользователя')
+                            ->maxLength(255)
+                            ->helperText('Пустое поле — показывается название провайдера.'),
+
+                        TextInput::make('sort_order')
+                            ->label('Порядок показа')
+                            ->numeric()
+                            ->minValue(0)
+                            ->required(),
+
+                        Textarea::make('description')
+                            ->label('Описание для пользователя')
+                            ->rows(3)
+                            ->columnSpanFull()
+                            ->helperText('Пустое поле — показывается описание провайдера.'),
+                    ]),
+            ]);
+    }
+
+    /**
+     * Параметры генерации с их допустимыми значениями одной сводкой:
+     * администратор видит, что импортировала синхронизация.
+     */
+    private static function parametersSummary(ImageModel $record): string
+    {
+        $lines = [];
+
+        foreach ($record->parameters as $parameter) {
+            $lines[] = self::parameterLine($parameter);
+        }
+
+        return $lines === [] ? 'параметров нет' : implode(separator: PHP_EOL, array: $lines);
+    }
+
+    private static function parameterLine(ImageModelParameterData $parameter): string
+    {
+        return sprintf('%s: %s', $parameter->name->label(), implode(separator: ', ', array: $parameter->values));
+    }
+}

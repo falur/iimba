@@ -51,6 +51,9 @@ return [
 
         's3' => [
             'driver' => 's3',
+            // Медиа раздаются прямой постоянной ссылкой мимо приложения,
+            // поэтому файлы кладутся публично.
+            'visibility' => 'public',
             'key' => env('AWS_ACCESS_KEY_ID'),
             'secret' => env('AWS_SECRET_ACCESS_KEY'),
             'region' => env('AWS_DEFAULT_REGION'),

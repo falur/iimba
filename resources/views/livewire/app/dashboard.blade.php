@@ -12,7 +12,7 @@
     <section aria-label="Разделы генерации" class="grid gap-5 md:grid-cols-3">
         @foreach ([
             ['chat-bubble-left-right', 'Чаты', 'Место, где рождаются идеи.', 'Переписка с языковыми моделями и настройка глубины контекста.', 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400', route('chats.index')],
-            ['photo', 'Изображения', 'От слов — к визуальному образу.', 'Создание нового изображения и изменение существующего по промпту.', 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-400', null],
+            ['photo', 'Изображения', 'От слов — к визуальному образу.', 'Создание нового изображения и изменение существующего по промпту.', 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-400', route('images.index')],
             ['film', 'Видео', 'Ваши идеи в движении.', 'Генерация видео по той же механике, что и изображения.', 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400', null],
         ] as [$icon, $section, $tagline, $description, $accent, $link])
             <div wire:key="section-{{ $icon }}" class="flex">
@@ -33,7 +33,7 @@
                         </div>
                         @if ($link !== null)
                             <div class="mt-auto">
-                                <x-button :href="$link" wire:navigate text="Перейти к чатам" icon="arrow-right" position="right" round="xl" sm />
+                                <x-button :href="$link" wire:navigate :text="'Перейти к разделу «'.$section.'»'" icon="arrow-right" position="right" round="xl" sm />
                             </div>
                         @endif
                     </div>

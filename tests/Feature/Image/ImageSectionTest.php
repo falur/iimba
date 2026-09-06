@@ -1,0 +1,243 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\Image\CompleteImageGeneration;
+use App\Actions\Image\RunImageGeneration;
+use App\Enums\ImageGenerationMode;
+use App\Enums\ImageGenerationStatus;
+use App\Enums\ImageParameter;
+use App\Livewire\Image\Images;
+use App\Models\ImageGeneration;
+use App\Models\ImageModel;
+use App\Models\User;
+use App\Support\Money;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    Storage::fake('s3');
+    Queue::fake();
+
+    Config::set('fal.key', 'test-key');
+    Config::set('fal.queue_url', 'https://queue.fal.test');
+    Config::set('fal.proxy', 'http://proxy.test:4888');
+
+    Http::preventStrayRequests();
+});
+
+/**
+ * Пользователь, прошедший шаг профиля, с балансом в копейках.
+ */
+function imageSectionUser(int $balance = 100_000): User
+{
+    return User::factory()->create(['balance' => $balance, 'consent_at' => now()]);
+}
+
+/**
+ * Ответы провайдера для полного пути генерации.
+ */
+function fakeSectionProvider(): void
+{
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['images' => [
+            ['url' => 'https://storage.fal.test/result.png', 'width' => 1024, 'height' => 1024],
+        ]]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42']),
+        'storage.fal.test/*' => Http::response('содержимое-изображения'),
+    ]);
+}
+
+/**
+ * Довести генерацию до готового результата так, как это делают задачи очереди.
+ */
+function completeGeneration(ImageGeneration $generation): ImageGeneration
+{
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(CompleteImageGeneration::class)->handle($generation->id);
+
+    return $generation->refresh();
+}
+
+test('раздел открывается из кабинета и требует входа', function (): void {
+    $user = imageSectionUser();
+
+    $this->get(route('images.index'))->assertRedirect(route('login'));
+
+    $this->actingAs($user)->get(route('app'))->assertOk()->assertSee(route('images.index'), escape: false);
+    $this->actingAs($user)->get(route('images.index'))->assertOk()->assertSeeText('Изображения');
+});
+
+test('режим создания проходится от выбора модели до скачивания результата', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $imageModel = ImageModel::factory()->create([
+        'model_code' => 'fal-ai/nano-banana-2',
+        'markup_percent' => 100,
+        'name' => 'Быстрая модель',
+    ]);
+
+    $component = Livewire::actingAs($user)->test(Images::class)
+        ->assertSee('Быстрая модель')
+        ->call('selectModel', $imageModel->id)
+        ->assertSet('parameterValues.'.ImageParameter::ImageSize->value, 'square_hd')
+        ->set('prompt', 'Кот в скафандре')
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    $generation = ImageGeneration::query()->firstOrFail();
+
+    expect($generation->status)->toBe(ImageGenerationStatus::Queued)
+        ->and($generation->mode)->toBe(ImageGenerationMode::TextToImage);
+
+    $component->assertSee('В очереди');
+
+    completeGeneration($generation);
+
+    $component->call('openGeneration', $generation->id)
+        ->assertSee('Готово')
+        ->assertSee(Money::format(800))
+        ->assertSee($generation->refresh()->resultImages()->first()?->getUrl() ?? '', escape: false)
+        ->assertSeeText('Скачать');
+});
+
+test('режим изменения принимает загруженный файл и повторно использует готовый результат', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $textToImage = ImageModel::factory()->create(['model_code' => 'fal-ai/nano-banana-2']);
+    $imageEdit = ImageModel::factory()->imageEdit()->create(['model_code' => 'fal-ai/nano-banana-2/edit']);
+
+    $component = Livewire::actingAs($user)->test(Images::class)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->call('selectModel', $imageEdit->id)
+        ->set('prompt', 'Добавить шлем')
+        ->set('sourceFile', UploadedFile::fake()->image('источник.png'))
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    $edited = ImageGeneration::query()->firstOrFail();
+
+    expect($edited->mode)->toBe(ImageGenerationMode::ImageEdit)
+        ->and($edited->sourceImage())->not->toBeNull();
+
+    $ready = completeGeneration(ImageGeneration::factory()->create([
+        'user_id' => $user->id,
+        'image_model_id' => $textToImage->id,
+        'status' => ImageGenerationStatus::Queued,
+    ]));
+
+    $component->call('reuseGeneration', $ready->id)
+        ->assertSet('mode', ImageGenerationMode::ImageEdit->value)
+        ->assertSet('sourceGenerationId', $ready->id)
+        ->call('selectModel', $imageEdit->id)
+        ->set('prompt', 'Сделать ярче')
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    $reused = ImageGeneration::query()->orderByDesc('id')->firstOrFail();
+
+    expect($reused->sourceImage())->not->toBeNull()
+        ->and($reused->id)->not->toBe($ready->id);
+});
+
+test('примерная цена пересчитывается при смене количества изображений', function (): void {
+    $user = imageSectionUser();
+    $imageModel = ImageModel::factory()->create(['markup_percent' => 100]);
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('selectModel', $imageModel->id)
+        ->assertSee(Money::format(800))
+        ->set('imagesCount', 3)
+        ->assertSee(Money::format(2400));
+});
+
+test('отказ показывается формулировкой причины', function (): void {
+    $user = imageSectionUser(balance: 200);
+    $imageModel = ImageModel::factory()->create(['markup_percent' => 100]);
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('selectModel', $imageModel->id)
+        ->set('prompt', 'Кот в скафандре')
+        ->call('startGeneration')
+        ->assertHasErrors('prompt');
+
+    expect(ImageGeneration::query()->count())->toBe(0);
+});
+
+test('генерация в очереди отменяется из раздела, а начатая — нет', function (): void {
+    $user = imageSectionUser();
+    $queued = ImageGeneration::factory()->create(['user_id' => $user->id]);
+    $running = ImageGeneration::factory()->running()->create(['user_id' => $user->id]);
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('cancelGeneration', $queued->id)
+        ->call('cancelGeneration', $running->id);
+
+    expect($queued->refresh()->status)->toBe(ImageGenerationStatus::Cancelled)
+        ->and($running->refresh()->status)->toBe(ImageGenerationStatus::Running);
+});
+
+test('удаление убирает генерацию из истории вместе с файлами', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->assertSee('Готово')
+        ->call('deleteGeneration', $generation->id)
+        ->assertDontSee('Готово');
+
+    expect(ImageGeneration::query()->whereKey($generation->id)->exists())->toBeFalse()
+        ->and($generation->refresh()->resultImages())->toBeEmpty();
+});
+
+test('чужая генерация отвечает 404', function (): void {
+    $user = imageSectionUser();
+    $stranger = User::factory()->create(['consent_at' => now()]);
+    $foreign = ImageGeneration::factory()->create(['user_id' => $stranger->id]);
+
+    $this->actingAs($user)->get(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('openGeneration', $foreign->id)
+        ->assertNotFound();
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('deleteGeneration', $foreign->id)
+        ->assertNotFound();
+
+    expect($foreign->refresh()->trashed())->toBeFalse();
+});
+
+test('своя генерация открывается по прямому адресу', function (): void {
+    $user = imageSectionUser();
+    $generation = ImageGeneration::factory()->create(['user_id' => $user->id, 'prompt' => 'Кот в скафандре']);
+
+    $this->actingAs($user)
+        ->get(route('images.show', ['generation' => $generation->id]))
+        ->assertOk()
+        ->assertSeeText('Кот в скафандре');
+});
+
+test('списание за генерацию в истории операций ведёт на неё ссылкой', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $user->name = 'Пётр';
+    $user->save();
+
+    $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
+
+    $this->actingAs($user)
+        ->get(route('transactions'))
+        ->assertOk()
+        ->assertSee(route('images.show', ['generation' => $generation->id]), escape: false);
+});

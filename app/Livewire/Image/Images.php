@@ -1,0 +1,412 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Livewire\Image;
+
+use App\Actions\Image\CancelImageGeneration;
+use App\Actions\Image\DeleteImageGeneration;
+use App\Actions\Image\EstimateImageGenerationPrice;
+use App\Actions\Image\ListAvailableImageModels;
+use App\Actions\Image\StartImageGeneration;
+use App\Data\Image\ImageGenerationParameterData;
+use App\Data\Image\ImageGenerationRequestData;
+use App\Data\Image\ImageGenerationStartResultData;
+use App\Data\Image\ImageModelOptionData;
+use App\Enums\ImageGenerationMode;
+use App\Enums\ImageGenerationRefusalReason;
+use App\Models\ImageGeneration;
+use App\Models\ImageModel;
+use App\Models\User;
+use App\Support\Money;
+use Illuminate\Contracts\Auth\Guard;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Validate;
+use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
+
+/**
+ * Раздел изображений: форма генерации и история с деталями. Пользователь видит
+ * только свои генерации, а результат доходит независимо от открытой вкладки —
+ * страница опрашивает состояние, пока среди генераций есть незавершённые.
+ */
+#[Layout('components.layouts.app')]
+#[Title('Изображения')]
+final class Images extends Component
+{
+    use WithFileUploads;
+
+    /** Открытая генерация; `null` — раздел без деталей. */
+    public ?int $generationId = null;
+
+    /** Выбранный режим: создание или изменение. */
+    public string $mode = ImageGenerationMode::TextToImage->value;
+
+    public ?int $imageModelId = null;
+
+    #[Validate('required|string|min:1|max:4000', as: 'промпт')]
+    public string $prompt = '';
+
+    /**
+     * Выбранные значения параметров генерации: имя параметра и его значение.
+     *
+     * @var array<string, string>
+     */
+    public array $parameterValues = [];
+
+    #[Validate('required|integer|min:1|max:4', as: 'количество изображений')]
+    public int $imagesCount = 1;
+
+    #[Validate('nullable|image|mimes:jpeg,png,webp|max:20480', as: 'исходное изображение')]
+    public ?TemporaryUploadedFile $sourceFile = null;
+
+    /** Готовая генерация, результат которой отправлен на изменение. */
+    public ?int $sourceGenerationId = null;
+
+    private Guard $guard;
+
+    private ListAvailableImageModels $listAvailableImageModels;
+
+    private EstimateImageGenerationPrice $estimateImageGenerationPrice;
+
+    /**
+     * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет,
+     * а вычисляемым свойствам контейнер аргументы не передаёт.
+     */
+    public function boot(
+        Guard $guard,
+        ListAvailableImageModels $listAvailableImageModels,
+        EstimateImageGenerationPrice $estimateImageGenerationPrice,
+    ): void {
+        $this->guard = $guard;
+        $this->listAvailableImageModels = $listAvailableImageModels;
+        $this->estimateImageGenerationPrice = $estimateImageGenerationPrice;
+    }
+
+    /**
+     * Чужая генерация не открывается: для пользователя её не существует.
+     */
+    public function mount(?ImageGeneration $generation = null): void
+    {
+        if (! $generation instanceof ImageGeneration) {
+            return;
+        }
+
+        if (! $generation->belongsToUser($this->account())) {
+            abort(404);
+        }
+
+        $this->generationId = $generation->id;
+    }
+
+    /**
+     * Модели выбранного режима с параметрами и примерной ценой.
+     *
+     * @return array<int, ImageModelOptionData>
+     */
+    #[Computed]
+    public function models(): array
+    {
+        return $this->listAvailableImageModels->handle($this->selectedMode());
+    }
+
+    #[Computed]
+    public function selectedModel(): ?ImageModel
+    {
+        if ($this->imageModelId === null) {
+            return null;
+        }
+
+        $imageModel = ImageModel::query()->find($this->imageModelId);
+
+        return $imageModel instanceof ImageModel && $imageModel->isAvailableForNewRequests() ? $imageModel : null;
+    }
+
+    /**
+     * Примерная цена генерации при текущих значениях параметров.
+     */
+    #[Computed]
+    public function estimatedPrice(): ?int
+    {
+        $imageModel = $this->selectedModel();
+
+        if (! $imageModel instanceof ImageModel) {
+            return null;
+        }
+
+        return $this->estimateImageGenerationPrice->handle(
+            imageModel: $imageModel,
+            parameters: $this->selectedParameters($imageModel),
+            imagesCount: $this->imagesCount,
+        );
+    }
+
+    /**
+     * История генераций пользователя: свежие сверху.
+     *
+     * @return Collection<int, ImageGeneration>
+     */
+    #[Computed]
+    public function generations(): Collection
+    {
+        return ImageGeneration::query()
+            ->with(['imageModel', 'media'])
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get();
+    }
+
+    #[Computed]
+    public function selectedGeneration(): ?ImageGeneration
+    {
+        if ($this->generationId === null) {
+            return null;
+        }
+
+        return ImageGeneration::query()
+            ->with(['imageModel', 'media'])
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->find($this->generationId);
+    }
+
+    /**
+     * Есть ли незавершённые генерации: пока они есть, страница опрашивает
+     * их состояние.
+     */
+    #[Computed]
+    public function hasPendingGenerations(): bool
+    {
+        return $this->generations()->contains(
+            static fn (ImageGeneration $generation): bool => $generation->isPending(),
+        );
+    }
+
+    /**
+     * Смена режима начинает форму заново: у режимов разные модели.
+     */
+    public function setMode(string $mode): void
+    {
+        $this->mode = (ImageGenerationMode::tryFrom($mode) ?? ImageGenerationMode::TextToImage)->value;
+        $this->imageModelId = null;
+        $this->parameterValues = [];
+        $this->imagesCount = 1;
+        $this->sourceFile = null;
+        $this->sourceGenerationId = null;
+        $this->resetErrorBag();
+
+        unset($this->models, $this->selectedModel, $this->estimatedPrice);
+    }
+
+    /**
+     * Выбор модели подставляет её параметры со значениями по умолчанию.
+     */
+    public function selectModel(int $imageModelId): void
+    {
+        $this->imageModelId = $imageModelId;
+        $this->imagesCount = 1;
+        $this->parameterValues = [];
+
+        $imageModel = $this->selectedModel();
+
+        if ($imageModel instanceof ImageModel) {
+            foreach ($this->listAvailableImageModels->defaultParameters($imageModel) as $parameter) {
+                $this->parameterValues[$parameter->name->value] = $parameter->value;
+            }
+        }
+
+        unset($this->estimatedPrice);
+    }
+
+    /**
+     * Запуск генерации. Отказ показывается формулировкой причины с её мерой.
+     */
+    public function startGeneration(StartImageGeneration $startImageGeneration): void
+    {
+        $imageModel = $this->selectedModel();
+
+        if (! $imageModel instanceof ImageModel) {
+            $this->addError(name: 'imageModelId', message: 'Выберите доступную модель.');
+
+            return;
+        }
+
+        $this->validate();
+
+        $result = $startImageGeneration->handle(
+            user: $this->account(),
+            request: new ImageGenerationRequestData(
+                imageModelId: $imageModel->id,
+                prompt: $this->prompt,
+                parameters: $this->selectedParameters($imageModel),
+                imagesCount: $this->imagesCount,
+                sourceFile: $this->sourceFile,
+                sourceGenerationId: $this->sourceGenerationId,
+            ),
+        );
+
+        if (! $result->isStarted) {
+            $this->addError(name: 'prompt', message: $this->refusalMessage($result));
+
+            return;
+        }
+
+        $this->prompt = '';
+        $this->sourceFile = null;
+        $this->sourceGenerationId = null;
+        $this->dispatch('account-updated');
+
+        unset($this->generations, $this->hasPendingGenerations);
+    }
+
+    /**
+     * Отмена генерации, ещё не ушедшей к провайдеру.
+     */
+    public function cancelGeneration(int $generationId, CancelImageGeneration $cancelImageGeneration): void
+    {
+        $generation = $this->requireGeneration($generationId);
+
+        $cancelImageGeneration->handle($generation->id);
+
+        $this->dispatch('account-updated');
+
+        unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations);
+    }
+
+    /**
+     * Удаление генерации: из истории она исчезает вместе с файлами,
+     * а списание в журнале остаётся.
+     */
+    public function deleteGeneration(int $generationId, DeleteImageGeneration $deleteImageGeneration): void
+    {
+        $deleteImageGeneration->handle($this->requireGeneration($generationId));
+
+        if ($this->generationId === $generationId) {
+            $this->generationId = null;
+        }
+
+        unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations);
+    }
+
+    /**
+     * Отправка готовой генерации на изменение: её результат становится
+     * исходным изображением новой генерации.
+     */
+    public function reuseGeneration(int $generationId): void
+    {
+        $generation = $this->requireGeneration($generationId);
+
+        if (! $generation->isReusableAsSource()) {
+            $this->addError(name: 'sourceGenerationId', message: 'Эту генерацию нельзя отправить на изменение.');
+
+            return;
+        }
+
+        $this->setMode(ImageGenerationMode::ImageEdit->value);
+        $this->sourceGenerationId = $generation->id;
+        $this->generationId = null;
+    }
+
+    /**
+     * Открыть детали генерации.
+     */
+    public function openGeneration(int $generationId): void
+    {
+        $this->generationId = $this->requireGeneration($generationId)->id;
+
+        unset($this->selectedGeneration);
+    }
+
+    /**
+     * Закрыть детали генерации.
+     */
+    public function closeGeneration(): void
+    {
+        $this->generationId = null;
+
+        unset($this->selectedGeneration);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.image.images');
+    }
+
+    /**
+     * Выбранные значения параметров, которые модель принимает.
+     *
+     * @return array<int, ImageGenerationParameterData>
+     */
+    private function selectedParameters(ImageModel $imageModel): array
+    {
+        $parameters = [];
+
+        foreach ($imageModel->parameters as $parameter) {
+            $value = $this->parameterValues[$parameter->name->value] ?? null;
+
+            if (is_string($value) && $parameter->allows($value)) {
+                $parameters[] = new ImageGenerationParameterData(name: $parameter->name, value: $value);
+            }
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * Причина отказа словами пользователя: что произошло и что с этим делать.
+     */
+    private function refusalMessage(ImageGenerationStartResultData $result): string
+    {
+        return match ($result->refusalReason) {
+            ImageGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            ImageGenerationRefusalReason::ConcurrencyLimit => sprintf(
+                'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
+                $result->pendingCount,
+            ),
+            ImageGenerationRefusalReason::InsufficientFunds => sprintf(
+                'Не хватает %s на балансе. Пополните баланс и повторите запуск.',
+                Money::format($result->shortfallAmount),
+            ),
+            ImageGenerationRefusalReason::SourceImageMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            null => 'Генерация не запущена. Попробуйте ещё раз.',
+        };
+    }
+
+    private function selectedMode(): ImageGenerationMode
+    {
+        return ImageGenerationMode::tryFrom($this->mode) ?? ImageGenerationMode::TextToImage;
+    }
+
+    /**
+     * Генерация пользователя или отказ: действие над чужой и несуществующей
+     * генерацией одинаково недоступно.
+     */
+    private function requireGeneration(int $generationId): ImageGeneration
+    {
+        $generation = ImageGeneration::query()
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->find($generationId);
+
+        if (! $generation instanceof ImageGeneration) {
+            abort(404);
+        }
+
+        return $generation;
+    }
+
+    private function account(): User
+    {
+        $account = $this->guard->user();
+
+        if (! $account instanceof User) {
+            abort(403);
+        }
+
+        return $account;
+    }
+}

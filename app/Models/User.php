@@ -33,6 +33,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, BalanceOperation> $balanceOperations
+ * @property-read Collection<int, ImageGeneration> $imageGenerations
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -66,6 +67,16 @@ class User extends Authenticatable implements HasName
     public function balanceOperations(): HasMany
     {
         return $this->hasMany(BalanceOperation::class);
+    }
+
+    /**
+     * Генерации изображений аккаунта.
+     *
+     * @return HasMany<ImageGeneration, $this>
+     */
+    public function imageGenerations(): HasMany
+    {
+        return $this->hasMany(ImageGeneration::class);
     }
 
     /**

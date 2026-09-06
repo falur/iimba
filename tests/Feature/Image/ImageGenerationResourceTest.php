@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ImageGenerationStatus;
+use App\Enums\Permission;
+use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
+use App\Filament\Resources\ImageGenerations\Pages\ListImageGenerations;
+use App\Filament\Resources\ImageGenerations\Pages\ViewImageGeneration;
+use App\Filament\Resources\Users\Pages\EditUser;
+use App\Filament\Resources\Users\RelationManagers\ImageGenerationsRelationManager;
+use App\Models\ImageGeneration;
+use App\Models\ImageModel;
+use App\Models\User;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    applyDeploymentData();
+
+    Storage::fake('s3');
+});
+
+/**
+ * Аккаунт, которому разрешён только просмотр генераций.
+ */
+function imageGenerationViewer(): User
+{
+    return givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::ImageGenerationsViewAny,
+        Permission::ImageGenerationsView,
+    );
+}
+
+test('раздел открывается обладателю права его просмотра', function (): void {
+    $this->actingAs(imageGenerationViewer())
+        ->get(ImageGenerationResource::getUrl('index'))
+        ->assertOk();
+
+    expect(ImageGenerationResource::canAccess())->toBeTrue();
+});
+
+test('раздел закрыт от аккаунта без права просмотра', function (): void {
+    $user = givePermissions(User::factory()->withPassword()->create(), Permission::AdminAccess);
+
+    $this->actingAs($user);
+
+    expect(ImageGenerationResource::canAccess())->toBeFalse();
+
+    $this->get(ImageGenerationResource::getUrl('index'))->assertForbidden();
+});
+
+test('создание, изменение и удаление генераций недоступны никому', function (): void {
+    $administrator = administrator();
+    $generation = ImageGeneration::factory()->create();
+
+    $this->actingAs($administrator);
+
+    expect($administrator->can('create', ImageGeneration::class))->toBeFalse()
+        ->and($administrator->can('update', $generation))->toBeFalse()
+        ->and($administrator->can('delete', $generation))->toBeFalse()
+        ->and(array_keys(ImageGenerationResource::getPages()))->toBe(['index', 'view']);
+});
+
+test('в карточке генерации видны параметры, промпт, стоимость и статус', function (): void {
+    $this->actingAs(administrator());
+
+    $imageModel = ImageModel::factory()->create(['model_code' => 'fal-ai/nano-banana-2']);
+    $generation = ImageGeneration::factory()->succeeded()->create([
+        'image_model_id' => $imageModel->id,
+        'prompt' => 'Кот в скафандре',
+        'provider_cost' => 400,
+        'charged_amount' => 800,
+    ]);
+
+    Livewire::test(ViewImageGeneration::class, ['record' => $generation->getKey()])
+        ->assertOk()
+        ->assertSee('Кот в скафандре')
+        ->assertSee('fal-ai/nano-banana-2')
+        ->assertSee('Готово')
+        ->assertSee('Размер изображения: square_hd')
+        ->assertSee('4,00 ₽')
+        ->assertSee('8,00 ₽');
+});
+
+test('список фильтруется по пользователю, модели и статусу', function (): void {
+    $this->actingAs(administrator());
+
+    $owner = User::factory()->create();
+    $stranger = User::factory()->create();
+
+    $wanted = ImageGeneration::factory()->succeeded()->create([
+        'user_id' => $owner->id,
+        'prompt' => 'Нужная генерация',
+    ]);
+    $other = ImageGeneration::factory()->failed()->create([
+        'user_id' => $stranger->id,
+        'prompt' => 'Чужая генерация',
+    ]);
+
+    Livewire::test(ListImageGenerations::class)
+        ->assertCanSeeTableRecords([$wanted, $other])
+        ->filterTable('user_id', $owner->id)
+        ->assertCanSeeTableRecords([$wanted])
+        ->assertCanNotSeeTableRecords([$other])
+        ->resetTableFilters()
+        ->filterTable('status', ImageGenerationStatus::Failed->value)
+        ->assertCanSeeTableRecords([$other])
+        ->assertCanNotSeeTableRecords([$wanted]);
+});
+
+test('удалённая пользователем генерация остаётся видимой администратору', function (): void {
+    $this->actingAs(administrator());
+
+    $generation = ImageGeneration::factory()->succeeded()->create(['prompt' => 'Удалённая генерация']);
+    $generation->delete();
+
+    Livewire::test(ListImageGenerations::class)
+        ->assertCanSeeTableRecords([$generation]);
+
+    Livewire::test(ViewImageGeneration::class, ['record' => $generation->getKey()])
+        ->assertOk()
+        ->assertSee('Удалённая генерация');
+});
+
+test('в карточке пользователя виден список его генераций', function (): void {
+    $this->actingAs(administrator());
+
+    $owner = User::factory()->create();
+    $own = ImageGeneration::factory()->succeeded()->create(['user_id' => $owner->id, 'prompt' => 'Своя генерация']);
+    $foreign = ImageGeneration::factory()->create(['prompt' => 'Чужая генерация']);
+
+    Livewire::test(EditUser::class, ['record' => $owner->getKey()])
+        ->assertOk();
+
+    Livewire::test(ImageGenerationsRelationManager::class, [
+        'ownerRecord' => $owner,
+        'pageClass' => EditUser::class,
+    ])
+        ->assertCanSeeTableRecords([$own])
+        ->assertCanNotSeeTableRecords([$foreign]);
+});
+
+test('пункт меню генераций скрыт от аккаунта без права на раздел', function (): void {
+    $user = givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::RolesViewAny,
+    );
+
+    $this->actingAs($user)
+        ->get('/admin')
+        ->assertOk()
+        ->assertDontSeeText('Генерации изображений');
+});
