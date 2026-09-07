@@ -80,3 +80,30 @@ test('администратор без заполненного имени от
 
     $this->actingAs($administrator->refresh())->get('/admin')->assertOk();
 });
+
+test('меню панели группирует чаты и изображения перед денежными операциями', function (): void {
+    $this->actingAs(administrator())->get('/admin')->assertSeeInOrder([
+        'Инфопанель',
+        'Чаты',
+        'Чат-модели',
+        'Чаты',
+        'Изображения',
+        'Модели изображений',
+        'Генерации изображений',
+        'Денежные операции',
+        'Пользователи',
+        'Роли',
+    ]);
+});
+
+test('меню скрывает недоступные ресурсы и пустые группы', function (): void {
+    $user = givePermissions(User::factory()->withPassword()->create(), Permission::AdminAccess, Permission::UsersViewAny);
+
+    $this->actingAs($user)->get('/admin')
+        ->assertSeeText('Пользователи')
+        ->assertDontSeeText('Чат-модели')
+        ->assertDontSeeText('Чаты')
+        ->assertDontSeeText('Изображения')
+        ->assertDontSeeText('Денежные операции')
+        ->assertDontSeeText('Роли');
+});
