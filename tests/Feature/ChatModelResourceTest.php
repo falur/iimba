@@ -11,6 +11,7 @@ use App\Models\ChatModel;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\ApplicationSettings;
+use Filament\Actions\Action;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -198,4 +199,49 @@ test('пункт меню каталога скрыт от аккаунта бе
         ->get('/admin')
         ->assertOk()
         ->assertDontSeeText('Чат-модели');
+});
+
+test('таблица содержит только выбранные колонки и иконку изменения', function (): void {
+    $this->actingAs(administrator());
+    $chatModel = ChatModel::factory()->create();
+
+    $page = Livewire::test(ListChatModels::class)
+        ->assertCanSeeTableRecords([$chatModel])
+        ->assertTableActionExists('edit', fn (Action $action): bool => $action->isIconButton(), $chatModel);
+
+    expect(array_keys($page->instance()->getTable()->getColumns()))->toBe([
+        'is_active', 'model_code', 'markup_percent', 'provider', 'provider_status', 'synced_at',
+    ]);
+});
+
+test('форма показывает все поля модели и защищает данные каталога от изменения', function (): void {
+    $this->actingAs(administrator());
+    $chatModel = ChatModel::factory()->create([
+        'provider_description' => 'Полное описание модели у провайдера',
+        'description' => 'Наше описание модели',
+    ]);
+
+    $page = Livewire::test(EditChatModel::class, ['record' => $chatModel->getKey()])
+        ->assertFormSet([
+            'provider_description' => 'Полное описание модели у провайдера',
+            'description' => 'Наше описание модели',
+        ]);
+
+    foreach (array_keys($chatModel->getAttributes()) as $field) {
+        $page->assertFormFieldExists($field);
+    }
+
+    foreach (['id', 'provider', 'provider_status', 'provider_description', 'is_listed', 'created_at', 'updated_at'] as $field) {
+        $page->assertFormFieldDisabled($field);
+    }
+
+    $page->fillForm([
+        'provider_description' => 'Подменённое описание',
+        'is_listed' => false,
+        'description' => 'Обновлённое описание для пользователя',
+    ])->call('save')->assertHasNoFormErrors();
+
+    expect($chatModel->refresh()->provider_description)->toBe('Полное описание модели у провайдера')
+        ->and($chatModel->is_listed)->toBeTrue()
+        ->and($chatModel->description)->toBe('Обновлённое описание для пользователя');
 });

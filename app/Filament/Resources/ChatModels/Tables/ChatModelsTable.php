@@ -7,9 +7,7 @@ namespace App\Filament\Resources\ChatModels\Tables;
 use App\Enums\ModelProviderStatus;
 use App\Models\ChatModel;
 use App\Models\User;
-use App\Support\Money;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -23,33 +21,27 @@ class ChatModelsTable
     {
         return $table
             ->columns([
+                ToggleColumn::make('is_active')
+                    ->label('Включена')
+                    ->disabled(fn (ChatModel $record, Guard $guard): bool => ! self::canUpdate(record: $record, guard: $guard))
+                    ->tooltip(fn (ChatModel $record): ?string => $record->isAvailableForNewRequests() || ! $record->is_active
+                        ? null
+                        : 'Модель включена, но недоступна: она снята с перечня или недоступна у провайдера.'),
+
                 TextColumn::make('model_code')
                     ->label('Код модели')
                     ->searchable()
                     ->sortable(),
 
+                TextColumn::make('markup_percent')
+                    ->label('Наценка')
+                    ->suffix('%')
+                    ->placeholder('По умолчанию')
+                    ->sortable(),
+
                 TextColumn::make('provider')
                     ->label('Провайдер')
                     ->formatStateUsing(fn (ChatModel $record): string => $record->provider->label()),
-
-                TextColumn::make('name')
-                    ->label('Название для пользователя')
-                    ->searchable()
-                    ->getStateUsing(fn (ChatModel $record): string => $record->displayName()),
-
-                TextColumn::make('input_price_per_million_tokens')
-                    ->label('Входящие за 1M')
-                    ->sortable()
-                    ->formatStateUsing(fn (ChatModel $record): string => Money::format(
-                        Money::fromThousandths($record->input_price_per_million_tokens),
-                    )),
-
-                TextColumn::make('output_price_per_million_tokens')
-                    ->label('Исходящие за 1M')
-                    ->sortable()
-                    ->formatStateUsing(fn (ChatModel $record): string => Money::format(
-                        Money::fromThousandths($record->output_price_per_million_tokens),
-                    )),
 
                 TextColumn::make('provider_status')
                     ->label('У провайдера')
@@ -61,19 +53,8 @@ class ChatModelsTable
                         ModelProviderStatus::Missing, ModelProviderStatus::Unsupported => 'danger',
                     }),
 
-                ToggleColumn::make('is_active')
-                    ->label('Включена')
-                    ->disabled(fn (ChatModel $record, Guard $guard): bool => ! self::canUpdate(record: $record, guard: $guard))
-                    ->tooltip(fn (ChatModel $record): ?string => $record->isAvailableForNewRequests() || ! $record->is_active
-                        ? null
-                        : 'Модель включена, но недоступна: она снята с перечня или недоступна у провайдера.'),
-
-                IconColumn::make('is_listed')
-                    ->label('В перечне')
-                    ->boolean(),
-
                 TextColumn::make('synced_at')
-                    ->label('Синхронизация')
+                    ->label('Синхронизировано')
                     ->dateTime('d.m.Y H:i')
                     ->placeholder('не выполнялась')
                     ->sortable(),
@@ -99,7 +80,7 @@ class ChatModelsTable
             ])
             ->defaultSort('sort_order')
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->icon('heroicon-o-pencil-square')->label('Изменить')->iconButton()->tooltip('Изменить'),
             ]);
     }
 

@@ -22,12 +22,28 @@ class ChatModelForm
                     ->description('Перезаписываются синхронизацией и здесь не редактируются.')
                     ->columns(2)
                     ->schema([
+                        TextInput::make('provider')
+                            ->label('Провайдер')
+                            ->formatStateUsing(fn (ChatModel $record): string => $record->provider->label())
+                            ->disabled(),
+
+                        TextInput::make('provider_status')
+                            ->label('У провайдера')
+                            ->formatStateUsing(fn (ChatModel $record): string => $record->provider_status->label())
+                            ->disabled(),
+
                         TextInput::make('model_code')
                             ->label('Код модели')
                             ->disabled(),
 
                         TextInput::make('provider_name')
                             ->label('Название у провайдера')
+                            ->disabled(),
+
+                        Textarea::make('provider_description')
+                            ->label('Описание провайдера')
+                            ->rows(6)
+                            ->columnSpanFull()
                             ->disabled(),
 
                         TextInput::make('context_length')
@@ -51,6 +67,28 @@ class ChatModelForm
                             ->formatStateUsing(fn (ChatModel $record): string => Money::format(
                                 Money::fromThousandths($record->output_price_per_million_tokens),
                             ))
+                            ->disabled(),
+                    ]),
+
+                Section::make('Запись каталога')
+                    ->columns(2)
+                    ->schema([
+                        TextInput::make('id')
+                            ->label('ID')
+                            ->disabled(),
+
+                        Toggle::make('is_listed')
+                            ->label('В перечне')
+                            ->disabled(),
+
+                        TextInput::make('created_at')
+                            ->label('Создана')
+                            ->formatStateUsing(fn (ChatModel $record): ?string => $record->created_at?->format('d.m.Y H:i'))
+                            ->disabled(),
+
+                        TextInput::make('updated_at')
+                            ->label('Обновлена')
+                            ->formatStateUsing(fn (ChatModel $record): ?string => $record->updated_at?->format('d.m.Y H:i'))
                             ->disabled(),
                     ]),
 
