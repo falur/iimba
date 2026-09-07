@@ -82,7 +82,9 @@ test('удержание равно примерной цене, показан�
         ->and($generation->status)->toBe(ImageGenerationStatus::Queued)
         ->and($generation->images_count)->toBe(2)
         ->and($generation->prompt)->toBe('Кот в скафандре')
-        ->and($generation->parameterValue(ImageParameter::ImageSize))->toBe('square_hd')
+        // Пресет заменён явной парой сторон: от неё идут и запрос провайдеру,
+        // и история, и списание.
+        ->and($generation->parameterValue(ImageParameter::ImageSize))->toBe('1024x1024')
         ->and($hold?->amount)->toBe($estimatedPrice)
         ->and($hold?->subject_id)->toBe($generation->id)
         ->and($user->refresh()->availableBalance())->toBe(100_000 - $estimatedPrice);

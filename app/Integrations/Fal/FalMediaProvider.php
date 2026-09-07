@@ -10,6 +10,7 @@ use App\Data\Provider\MediaBillingEventData;
 use App\Data\Provider\MediaBillingEventsData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaImageData;
+use App\Data\Provider\MediaModelPriceData;
 use App\Data\Provider\MediaResultData;
 use App\Data\Provider\MediaStatusData;
 use App\Data\Provider\MediaSubmissionData;
@@ -78,7 +79,13 @@ final class FalMediaProvider implements MediaProvider
                 return ImageModelCatalogData::unavailable();
             }
 
-            $batchCatalog = $this->catalog->fromItems(items: $items, modelCodes: $batch);
+            $prices = $this->fetchPrices(proxy: $proxy, modelCodes: $batch);
+
+            if ($prices === null) {
+                return ImageModelCatalogData::unavailable();
+            }
+
+            $batchCatalog = $this->catalog->fromItems(items: $items, prices: $prices, modelCodes: $batch);
 
             $descriptions = array_merge($descriptions, $batchCatalog->descriptions);
             $missingModelCodes = array_merge($missingModelCodes, $batchCatalog->missingModelCodes);
@@ -510,6 +517,86 @@ final class FalMediaProvider implements MediaProvider
     }
 
     /**
+     * Цены эндпоинтов по коду модели. Ответ постраничный, как и у каталога.
+     * `null` означает, что цены не получены: каталог остаётся на прежних
+     * данных — без цены за единицу генерацию посчитать нечем.
+     *
+     * @param  array<int, string>  $modelCodes
+     * @return array<string, MediaModelPriceData>|null
+     */
+    private function fetchPrices(string $proxy, array $modelCodes): ?array
+    {
+        $prices = [];
+        $cursor = null;
+
+        do {
+            try {
+                $response = $this->request(proxy: $proxy, timeout: 'catalog')
+                    ->get($this->pricingEndpoint(modelCodes: $modelCodes, cursor: $cursor));
+            } catch (ConnectionException $exception) {
+                $this->logger->error(message: 'Цены моделей изображений не получены.', context: [
+                    'reason' => $this->connectionFailureReason($exception)->value,
+                ]);
+
+                return null;
+            }
+
+            if ($response->failed()) {
+                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос цен моделей изображений.', context: [
+                    'reason' => MediaFailureReason::ProviderError->value,
+                    'status' => $response->status(),
+                ]);
+
+                return null;
+            }
+
+            $payload = $response->json();
+            $payload = is_array($payload) ? $payload : [];
+
+            foreach ($this->modelsOf($payload) as $item) {
+                $modelCode = $item['endpoint_id'] ?? $item['id'] ?? null;
+                $price = $this->priceOf($item);
+
+                if (is_string($modelCode) && $modelCode !== '' && $price instanceof MediaModelPriceData) {
+                    $prices[$modelCode] = $price;
+                }
+            }
+
+            $cursor = is_string($payload['next_cursor'] ?? null) ? $payload['next_cursor'] : null;
+            $hasMore = (bool) ($payload['has_more'] ?? false);
+        } while ($hasMore && $cursor !== null);
+
+        return $prices;
+    }
+
+    /**
+     * Цена эндпоинта за единицу тарификации. Название единицы провайдер меняет
+     * сам, поэтому оно переносится строкой как есть; цена приводится
+     * к тысячным долям копейки тем же переводом курса, что и цены чат-моделей.
+     *
+     * @param  array<array-key, mixed>  $item
+     */
+    private function priceOf(array $item): ?MediaModelPriceData
+    {
+        $unit = $item['unit'] ?? null;
+        $unitPrice = $item['unit_price'] ?? null;
+
+        if (is_int($unitPrice) || is_float($unitPrice)) {
+            $unitPrice = (string) $unitPrice;
+        }
+
+        if (! is_string($unit) || trim($unit) === '' || ! is_string($unitPrice)) {
+            return null;
+        }
+
+        $thousandths = $this->usdPrice->toThousandthsOfKopeck($unitPrice);
+
+        return $thousandths === null
+            ? null
+            : new MediaModelPriceData(billingUnit: trim($unit), unitPrice: $thousandths);
+    }
+
+    /**
      * Элементы страницы ответа.
      *
      * @param  array<array-key, mixed>  $payload
@@ -517,7 +604,7 @@ final class FalMediaProvider implements MediaProvider
      */
     private function modelsOf(array $payload): array
     {
-        foreach (['models', 'data', 'items'] as $key) {
+        foreach (['models', 'prices', 'pricing', 'data', 'items'] as $key) {
             $models = $payload[$key] ?? null;
 
             if (is_array($models)) {
@@ -580,7 +667,9 @@ final class FalMediaProvider implements MediaProvider
     }
 
     /**
-     * Изображения результата с их фактическими размерами.
+     * Изображения результата. Размер провайдера не переносится: он приходит
+     * не от каждой модели и не обязан совпадать с заказанным, поэтому
+     * фактический размер читается из скачанного файла.
      *
      * @return array<int, MediaImageData>
      */
@@ -609,28 +698,10 @@ final class FalMediaProvider implements MediaProvider
                 continue;
             }
 
-            $images[] = new MediaImageData(
-                url: $url,
-                width: $this->sideOf($item['width'] ?? null),
-                height: $this->sideOf($item['height'] ?? null),
-            );
+            $images[] = new MediaImageData($url);
         }
 
         return $images;
-    }
-
-    /**
-     * Сторона изображения из ответа провайдера. Часть моделей размер
-     * не возвращает и присылает пустые стороны: такое изображение
-     * не отбрасывается — его размер известен из выбранных параметров.
-     */
-    private function sideOf(mixed $value): ?int
-    {
-        if (! is_int($value) || $value < 1) {
-            return null;
-        }
-
-        return $value;
     }
 
     /**
@@ -707,6 +778,30 @@ final class FalMediaProvider implements MediaProvider
         return rtrim(string: $this->config->string('fal.platform_url'), characters: '/')
             .'/'
             .ltrim(string: $this->config->string('fal.paths.models'), characters: '/')
+            .'?'
+            .implode(separator: '&', array: $query);
+    }
+
+    /**
+     * Адрес цен эндпоинтов. Ключ, прокси, таймаут и разбор ошибок — те же,
+     * что у запроса метаданных: это то же платформенное API.
+     *
+     * @param  array<int, string>  $modelCodes
+     */
+    private function pricingEndpoint(array $modelCodes, ?string $cursor): string
+    {
+        $query = array_map(
+            static fn (string $modelCode): string => 'endpoint_id='.rawurlencode($modelCode),
+            $modelCodes,
+        );
+
+        if ($cursor !== null) {
+            $query[] = 'cursor='.rawurlencode($cursor);
+        }
+
+        return rtrim(string: $this->config->string('fal.platform_url'), characters: '/')
+            .'/'
+            .ltrim(string: $this->config->string('fal.paths.pricing'), characters: '/')
             .'?'
             .implode(separator: '&', array: $query);
     }

@@ -13,11 +13,13 @@ use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
 use App\Data\Image\ImageGenerationStartResultData;
 use App\Data\Image\ImageModelOptionData;
+use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageGenerationRefusalReason;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
+use App\Support\ImageSizeCalculator;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
@@ -128,7 +130,8 @@ final class Images extends Component
     }
 
     /**
-     * Примерная цена генерации при текущих значениях параметров.
+     * Примерная цена генерации при текущих значениях параметров. Промпт
+     * в расчёт входит: у части моделей провайдер тарифицирует его токены.
      */
     #[Computed]
     public function estimatedPrice(): ?int
@@ -143,6 +146,27 @@ final class Images extends Component
             imageModel: $imageModel,
             parameters: $this->selectedParameters($imageModel),
             imagesCount: $this->imagesCount,
+            prompt: $this->prompt,
+        );
+    }
+
+    /**
+     * Фактические стороны результата: выбранный размер, вписанный
+     * в ограничения модели. Пресет модель трактует по-своему, и цена
+     * объявляется именно за вписанный размер.
+     */
+    #[Computed]
+    public function resultSize(): ?ImageSizeData
+    {
+        $imageModel = $this->selectedModel();
+
+        if (! $imageModel instanceof ImageModel) {
+            return null;
+        }
+
+        return ImageSizeCalculator::resolve(
+            parameters: $this->selectedParameters($imageModel),
+            limits: $imageModel->size_limits,
         );
     }
 
@@ -200,7 +224,7 @@ final class Images extends Component
         $this->sourceGenerationId = null;
         $this->resetErrorBag();
 
-        unset($this->models, $this->selectedModel, $this->estimatedPrice);
+        unset($this->models, $this->selectedModel, $this->estimatedPrice, $this->resultSize);
     }
 
     /**
@@ -220,7 +244,7 @@ final class Images extends Component
             }
         }
 
-        unset($this->estimatedPrice);
+        unset($this->estimatedPrice, $this->resultSize);
     }
 
     /**

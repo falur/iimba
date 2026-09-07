@@ -6,7 +6,7 @@ namespace App\Models;
 
 use App\Data\Image\ImageModelParameterData;
 use App\Data\Image\ImagePriceRuleData;
-use App\Enums\ImageBillingUnit;
+use App\Data\Image\ImageSizeLimitsData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\MediaSourceImageField;
@@ -23,7 +23,8 @@ use Spatie\LaravelData\DataCollection;
  * Запись каталога моделей изображений. Одна запись — один эндпоинт провайдера,
  * поэтому режим является её свойством. Провайдерские поля перезаписывает
  * синхронизация, наши — активность, наценку, название, описание и порядок —
- * она не трогает. Цена хранится в тысячных долях копейки за единицу тарификации.
+ * она не трогает. Цена за единицу хранится в тысячных долях копейки, а формула
+ * количества единиц — правилом расчёта.
  *
  * @property int $id
  * @property ModelProvider $provider
@@ -39,6 +40,9 @@ use Spatie\LaravelData\DataCollection;
  * @property string|null $description
  * @property int $sort_order
  * @property ImagePriceRuleData|null $price_rule
+ * @property string|null $provider_billing_unit
+ * @property int|null $provider_unit_price
+ * @property ImageSizeLimitsData|null $size_limits
  * @property MediaSourceImageField|null $source_image_field
  * @property int $max_images
  * @property DataCollection<int, ImageModelParameterData> $parameters
@@ -60,6 +64,9 @@ use Spatie\LaravelData\DataCollection;
     'description',
     'sort_order',
     'price_rule',
+    'provider_billing_unit',
+    'provider_unit_price',
+    'size_limits',
     'source_image_field',
     'max_images',
     'parameters',
@@ -89,6 +96,8 @@ final class ImageModel extends Model
             'markup_percent' => 'integer',
             'sort_order' => 'integer',
             'price_rule' => ImagePriceRuleData::class,
+            'provider_unit_price' => 'integer',
+            'size_limits' => ImageSizeLimitsData::class,
             'source_image_field' => MediaSourceImageField::class,
             'max_images' => 'integer',
             'parameters' => DataCollection::class.':'.ImageModelParameterData::class.',default',
@@ -106,30 +115,34 @@ final class ImageModel extends Model
             && $this->is_active
             && $this->provider_status->isUsable()
             && $this->price_rule instanceof ImagePriceRuleData
+            && $this->provider_unit_price !== null
             && ($this->mode !== ImageGenerationMode::ImageEdit || $this->source_image_field instanceof MediaSourceImageField);
     }
 
     /**
-     * Единица тарификации модели по её правилу расчёта.
+     * Название единицы тарификации у провайдера.
      */
-    public function billingUnit(): ?ImageBillingUnit
+    public function billingUnit(): ?string
     {
-        return $this->price_rule?->unit;
+        return $this->provider_billing_unit;
     }
 
     /**
-     * Нужен ли для расчёта размер изображения: он нужен тарификации
-     * за мегапиксель и ступеням цены по площади результата.
+     * Цена провайдера за единицу тарификации в тысячных долях копейки.
+     * Без неё генерацию посчитать нечем, и модель новых запросов не принимает.
+     */
+    public function unitPrice(): ?int
+    {
+        return $this->provider_unit_price;
+    }
+
+    /**
+     * Нужен ли для расчёта размер изображения: он нужен формулам, считающим
+     * площадь результата.
      */
     public function requiresImageSize(): bool
     {
-        $rule = $this->price_rule;
-
-        if (! $rule instanceof ImagePriceRuleData) {
-            return false;
-        }
-
-        return $rule->unit->requiresImageSize() || $rule->tiers !== [] || $rule->countsInput;
+        return $this->price_rule?->formula->requiresImageSize() ?? false;
     }
 
     /**

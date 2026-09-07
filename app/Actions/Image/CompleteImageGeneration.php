@@ -18,12 +18,18 @@ use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Psr\Log\LoggerInterface;
 
 /**
  * Завершение генерации: результат скачивается, сохраняется в собственную
  * коллекцию, и в одной транзакции удержание закрывается, а списывается
  * фактическая стоимость — по фактическому числу изображений и их размерам.
- * Размер, которого нет в ответе провайдера, берётся из выбранных параметров.
+ *
+ * Размер читается из самих скачанных байтов, а не из ответа провайдера
+ * и не из выбранных параметров: провайдер вправе молча вернуть другой размер,
+ * и платить нужно за то, что действительно пришло. Нечитаемый файл генерацию
+ * не отменяет — размер берётся объявленный, а деградация уходит в журнал.
+ *
  * Если удержание к этому моменту уже закрыто по истечении срока, повторное
  * не создаётся: списывается только фактическая стоимость.
  *
@@ -41,6 +47,7 @@ final class CompleteImageGeneration
         private readonly SettleHold $settleHold,
         private readonly FailImageGeneration $failImageGeneration,
         private readonly ConnectionInterface $connection,
+        private readonly LoggerInterface $logger,
     ) {}
 
     public function handle(int $generationId): void
@@ -69,17 +76,6 @@ final class CompleteImageGeneration
             return;
         }
 
-        $sizes = $this->sizesOf(generation: $generation, images: $result->images);
-
-        if ($sizes === null) {
-            $this->failImageGeneration->handle(
-                generationId: $generation->id,
-                reason: ImageGenerationFailureReason::ProviderError,
-            );
-
-            return;
-        }
-
         $contents = $this->download($result->images);
 
         if ($contents === null) {
@@ -91,35 +87,51 @@ final class CompleteImageGeneration
             return;
         }
 
+        $sizes = $this->sizesOf(generation: $generation, contents: $contents);
+
+        if ($sizes === null) {
+            $this->failImageGeneration->handle(
+                generationId: $generation->id,
+                reason: ImageGenerationFailureReason::ProviderError,
+            );
+
+            return;
+        }
+
         $this->storeImages(generation: $generation, images: $result->images, sizes: $sizes, contents: $contents);
         $this->settle(generation: $generation, sizes: $sizes);
     }
 
     /**
-     * Размеры изображений результата. Провайдер возвращает их не от каждой
-     * модели, поэтому недостающий размер выводится из выбранных параметров —
-     * тех же, по которым объявлялась цена. Размер сохраняется вместе с файлом
-     * и становится входной площадью, когда результат отправляют на изменение,
-     * поэтому нейтральным он подменяется только там, где из параметров
-     * не следует и самой модели не нужен. `null` — размер нужен, но неизвестен:
-     * фактическую стоимость посчитать нечем.
+     * Размеры изображений результата, прочитанные из скачанных байтов. Размер
+     * сохраняется вместе с файлом и становится входной площадью, когда
+     * результат отправляют на изменение, поэтому нейтральным он подменяется
+     * только там, где из параметров не следует и самой модели не нужен.
+     * `null` — размер нужен, но неизвестен: фактическую стоимость посчитать
+     * нечем.
      *
-     * @param  array<int, MediaImageData>  $images
+     * @param  array<int, string>  $contents
      * @return array<int, ImageSizeData>|null
      */
-    private function sizesOf(ImageGeneration $generation, array $images): ?array
+    private function sizesOf(ImageGeneration $generation, array $contents): ?array
     {
-        $declared = ImageSizeCalculator::resolve($this->parametersOf($generation));
+        $declared = ImageSizeCalculator::resolve(
+            parameters: $this->parametersOf($generation),
+            limits: $generation->imageModel->size_limits,
+        );
 
         if (! $declared instanceof ImageSizeData && ! $generation->imageModel->requiresImageSize()) {
             $declared = new ImageSizeData(width: self::NEUTRAL_SIDE, height: self::NEUTRAL_SIDE);
         }
 
         $sizes = [];
+        $unreadable = false;
 
-        foreach ($images as $image) {
-            if ($image->width !== null && $image->height !== null) {
-                $sizes[] = new ImageSizeData(width: $image->width, height: $image->height);
+        foreach ($contents as $content) {
+            $size = $this->sizeOfFile($content);
+
+            if ($size instanceof ImageSizeData) {
+                $sizes[] = $size;
 
                 continue;
             }
@@ -128,10 +140,33 @@ final class CompleteImageGeneration
                 return null;
             }
 
+            $unreadable = true;
             $sizes[] = $declared;
         }
 
+        if ($unreadable) {
+            $this->logger->warning(message: 'Размер результата из файла не прочитан, списание идёт по объявленному.', context: [
+                'generation_id' => $generation->id,
+                'model_code' => $generation->imageModel->model_code,
+            ]);
+        }
+
         return $sizes;
+    }
+
+    /**
+     * Размер изображения из его байтов или `null`, если формат файла средствами
+     * PHP не читается.
+     */
+    private function sizeOfFile(string $contents): ?ImageSizeData
+    {
+        $size = @getimagesizefromstring($contents);
+
+        if (! is_array($size) || $size[0] < 1 || $size[1] < 1) {
+            return null;
+        }
+
+        return new ImageSizeData(width: $size[0], height: $size[1]);
     }
 
     /**
@@ -187,17 +222,31 @@ final class CompleteImageGeneration
 
     /**
      * Расчёт с пользователем: удержание закрывается, списывается фактическая
-     * стоимость по фактическому результату — числу изображений, их размерам
-     * и правилу расчёта модели. Наценка берётся сохранённая при запуске:
-     * изменённая после запуска, она уже начатую операцию не пересчитывает.
+     * стоимость по фактическому результату — числу изображений, их размерам,
+     * формуле модели и цене провайдера за единицу. Наценка берётся сохранённая
+     * при запуске: изменённая после запуска, она уже начатую операцию
+     * не пересчитывает. Генерация на модели, стоимость которой посчитать
+     * нечем, завершается отказом с полным возвратом удержания.
      *
      * @param  array<int, ImageSizeData>  $sizes
      */
     private function settle(ImageGeneration $generation, array $sizes): void
     {
         $rule = $generation->imageModel->price_rule;
+        $unitPrice = $generation->imageModel->unitPrice();
 
-        if (! $rule instanceof ImagePriceRuleData) {
+        $costThousandths = $rule instanceof ImagePriceRuleData && $unitPrice !== null
+            ? ImagePricing::costThousandths(
+                rule: $rule,
+                unitPrice: $unitPrice,
+                images: $sizes,
+                parameters: $this->parametersOf($generation),
+                inputPixels: $generation->sourceImagePixels(),
+                prompt: $generation->prompt,
+            )
+            : null;
+
+        if ($costThousandths === null) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
                 reason: ImageGenerationFailureReason::ProviderError,
@@ -205,13 +254,6 @@ final class CompleteImageGeneration
 
             return;
         }
-
-        $costThousandths = ImagePricing::costThousandths(
-            rule: $rule,
-            images: $sizes,
-            parameters: $this->parametersOf($generation),
-            inputPixels: $generation->sourceImagePixels(),
-        );
 
         $providerCost = ImagePricing::providerCost($costThousandths);
         $chargedAmount = ImagePricing::amount(

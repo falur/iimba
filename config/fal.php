@@ -145,86 +145,153 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Правила расчёта цены
+    | Формулы количества единиц тарификации
     |--------------------------------------------------------------------------
     |
-    | Провайдер публикует формулу цены только текстом на странице модели,
-    | а в ответе о ценах отдаёт одну усреднённую цифру, которая расходится
-    | с фактическим счётом. Поэтому правило задаётся здесь и меняется выпуском
-    | новой версии, а синхронизация лишь переносит его в каталог.
+    | Себестоимость складывается из двух половин с разными владельцами: цену
+    | за единицу и название единицы даёт провайдер платформенным API цен,
+    | а количество единиц считает формула отсюда. Провайдер публикует свою
+    | формулу только текстом на странице модели, поэтому она задаётся здесь
+    | и меняется выпуском новой версии, а синхронизация лишь переносит её
+    | в каталог.
     |
-    | Цены указаны в долларах за единицу тарификации, как их публикует провайдер;
-    | в тысячные доли копейки их переводит синхронизация по курсу из денежного
-    | контура. `first_price` — цена первой единицы, если она дороже следующих.
-    | `tiers` задают цену по площади результата, `multipliers` — коэффициент
-    | в тысячных долях по значению параметра, `counts_input` включает в счёт
-    | мегапиксели исходного изображения.
+    | `formula` выбирает вид расчёта: `per_image` — по числу изображений,
+    | `per_area` — по площади результата в единицах 2²⁰ пикселей, `per_area_steps`
+    | — ступенями по площади, `first_plus_extra` — первая единица целиком,
+    | каждая следующая долей `extra_unit`, `matrix` — таблицей по сочетанию
+    | значений параметров.
     |
-    | Модель без правила в каталог не импортируется: её цену нельзя объявить
-    | до запуска. `matrix` задаёт цену сочетанием значений параметров — так
-    | тарифицируется `openai/gpt-image-2`, у которого цена не выводится
-    | из площади: провайдер публикует таблицу «размер × качество». `values`
-    | оставляют пользователю только те значения, цену которых приложение знает,
-    | а `input_price` добавляет плату за входное изображение.
+    | Ступени и значения таблицы заданы в тысячных долях единицы, множители
+    | по значению параметра — в тысячных долях. `rounds_area_up` округляет
+    | площадь вверх до целой единицы там, где провайдер это объявил;
+    | `counts_input` добавляет к площади результата площадь исходного
+    | изображения; `prompt_token_units_per_million` добавляет надбавку
+    | за токены промпта; `values` оставляют пользователю только те значения,
+    | число единиц которых приложение знает.
+    |
+    | Долларов формула не содержит: `expected_unit` и `expected_price` — снимок
+    | цен провайдера от 2026-09-06, и нужны они одной лишь сверке пришедшего
+    | с объявленным. Модель без формулы в каталог не импортируется: число
+    | единиц её генерации нельзя объявить до запуска.
     |
     */
 
     'pricing' => [
 
         'fal-ai/nano-banana-2' => [
-            'unit' => 'image',
-            'price' => '0.08',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.08',
             'multipliers' => [
                 'resolution' => ['0.5K' => 750, '1K' => 1000, '2K' => 1500, '4K' => 2000],
             ],
         ],
 
         'fal-ai/nano-banana-2/edit' => [
-            'unit' => 'image',
-            'price' => '0.08',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.08',
             'multipliers' => [
                 'resolution' => ['0.5K' => 750, '1K' => 1000, '2K' => 1500, '4K' => 2000],
             ],
         ],
 
         'fal-ai/nano-banana-pro' => [
-            'unit' => 'image',
-            'price' => '0.15',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.15',
             'multipliers' => [
                 'resolution' => ['0.5K' => 1000, '1K' => 1000, '2K' => 1000, '4K' => 2000],
             ],
         ],
 
         'fal-ai/nano-banana-pro/edit' => [
-            'unit' => 'image',
-            'price' => '0.15',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.15',
             'multipliers' => [
                 'resolution' => ['0.5K' => 1000, '1K' => 1000, '2K' => 1000, '4K' => 2000],
             ],
         ],
 
         'openai/gpt-image-2' => [
-            'unit' => 'image',
-            'price' => '0.401',
+            'formula' => 'matrix',
+            'expected_unit' => 'units',
+            'expected_price' => '1',
+            'prompt_token_units_per_million' => 5,
             'matrix' => [
-                ['when' => ['image_size' => '1024x768', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1024x768', 'quality' => 'medium'], 'price' => '0.037'],
-                ['when' => ['image_size' => '1024x768', 'quality' => 'high'], 'price' => '0.145'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'low'], 'price' => '0.006'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'medium'], 'price' => '0.053'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'high'], 'price' => '0.211'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'medium'], 'price' => '0.042'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'high'], 'price' => '0.165'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'medium'], 'price' => '0.040'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'high'], 'price' => '0.158'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'low'], 'price' => '0.007'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'medium'], 'price' => '0.056'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'high'], 'price' => '0.222'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'low'], 'price' => '0.012'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'medium'], 'price' => '0.101'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'high'], 'price' => '0.401'],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'low'],
+                    'units' => 5,
+                ],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'medium'],
+                    'units' => 37,
+                ],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'high'],
+                    'units' => 145,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'low'],
+                    'units' => 6,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'medium'],
+                    'units' => 53,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'high'],
+                    'units' => 211,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'low'],
+                    'units' => 5,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'medium'],
+                    'units' => 42,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'high'],
+                    'units' => 165,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'low'],
+                    'units' => 5,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'medium'],
+                    'units' => 40,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'high'],
+                    'units' => 158,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'low'],
+                    'units' => 7,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'medium'],
+                    'units' => 56,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'high'],
+                    'units' => 222,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'low'],
+                    'units' => 12,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'medium'],
+                    'units' => 101,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'high'],
+                    'units' => 401,
+                ],
             ],
             'values' => [
                 'image_size' => ['1024x768', '1024x1024', '1024x1536', '1920x1080', '2560x1440', '3840x2160'],
@@ -233,28 +300,83 @@ return [
         ],
 
         'openai/gpt-image-2/edit' => [
-            'unit' => 'image',
-            'price' => '0.401',
-            'input_price' => '0.012',
+            'formula' => 'matrix',
+            'expected_unit' => 'units',
+            'expected_price' => '1',
+            'prompt_token_units_per_million' => 5,
             'matrix' => [
-                ['when' => ['image_size' => '1024x768', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1024x768', 'quality' => 'medium'], 'price' => '0.037'],
-                ['when' => ['image_size' => '1024x768', 'quality' => 'high'], 'price' => '0.145'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'low'], 'price' => '0.006'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'medium'], 'price' => '0.053'],
-                ['when' => ['image_size' => '1024x1024', 'quality' => 'high'], 'price' => '0.211'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'medium'], 'price' => '0.042'],
-                ['when' => ['image_size' => '1024x1536', 'quality' => 'high'], 'price' => '0.165'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'low'], 'price' => '0.005'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'medium'], 'price' => '0.040'],
-                ['when' => ['image_size' => '1920x1080', 'quality' => 'high'], 'price' => '0.158'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'low'], 'price' => '0.007'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'medium'], 'price' => '0.056'],
-                ['when' => ['image_size' => '2560x1440', 'quality' => 'high'], 'price' => '0.222'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'low'], 'price' => '0.012'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'medium'], 'price' => '0.101'],
-                ['when' => ['image_size' => '3840x2160', 'quality' => 'high'], 'price' => '0.401'],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'low'],
+                    'units' => 11,
+                ],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'medium'],
+                    'units' => 43,
+                ],
+                [
+                    'when' => ['image_size' => '1024x768', 'quality' => 'high'],
+                    'units' => 151,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'low'],
+                    'units' => 15,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'medium'],
+                    'units' => 61,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1024', 'quality' => 'high'],
+                    'units' => 219,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'low'],
+                    'units' => 18,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'medium'],
+                    'units' => 54,
+                ],
+                [
+                    'when' => ['image_size' => '1024x1536', 'quality' => 'high'],
+                    'units' => 178,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'low'],
+                    'units' => 17,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'medium'],
+                    'units' => 53,
+                ],
+                [
+                    'when' => ['image_size' => '1920x1080', 'quality' => 'high'],
+                    'units' => 158,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'low'],
+                    'units' => 19,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'medium'],
+                    'units' => 68,
+                ],
+                [
+                    'when' => ['image_size' => '2560x1440', 'quality' => 'high'],
+                    'units' => 234,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'low'],
+                    'units' => 24,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'medium'],
+                    'units' => 113,
+                ],
+                [
+                    'when' => ['image_size' => '3840x2160', 'quality' => 'high'],
+                    'units' => 413,
+                ],
             ],
             'values' => [
                 'image_size' => ['1024x768', '1024x1024', '1024x1536', '1920x1080', '2560x1440', '3840x2160'],
@@ -263,105 +385,117 @@ return [
         ],
 
         'fal-ai/flux-2-pro' => [
-            'unit' => 'megapixel',
-            'first_price' => '0.03',
-            'price' => '0.015',
-            'counts_input' => true,
+            'formula' => 'first_plus_extra',
+            'expected_unit' => 'processed megapixels',
+            'expected_price' => '0.03',
+            'extra_unit' => ['numerator' => 1, 'denominator' => 2],
         ],
 
         'fal-ai/flux-2-pro/edit' => [
-            'unit' => 'megapixel',
-            'first_price' => '0.03',
-            'price' => '0.015',
+            'formula' => 'first_plus_extra',
+            'expected_unit' => 'processed megapixels',
+            'expected_price' => '0.03',
+            'extra_unit' => ['numerator' => 1, 'denominator' => 2],
             'counts_input' => true,
         ],
 
         'fal-ai/flux-2-max' => [
-            'unit' => 'megapixel',
-            'first_price' => '0.07',
-            'price' => '0.03',
-            'counts_input' => true,
+            'formula' => 'first_plus_extra',
+            'expected_unit' => 'megapixels',
+            'expected_price' => '0.07',
+            'extra_unit' => ['numerator' => 3, 'denominator' => 7],
         ],
 
         'fal-ai/flux-2-max/edit' => [
-            'unit' => 'megapixel',
-            'first_price' => '0.07',
-            'price' => '0.03',
+            'formula' => 'first_plus_extra',
+            'expected_unit' => 'processed megapixels',
+            'expected_price' => '0.07',
+            'extra_unit' => ['numerator' => 3, 'denominator' => 7],
             'counts_input' => true,
         ],
 
         'bytedance/seedream/v5/pro/text-to-image' => [
-            'unit' => 'image',
-            'price' => '0.135',
-            'tiers' => [
-                ['max_pixels' => 2359296, 'price' => '0.0675'],
-                ['max_pixels' => 4194304, 'price' => '0.135'],
+            'formula' => 'per_area_steps',
+            'expected_unit' => 'units',
+            'expected_price' => '0.0675',
+            'steps' => [
+                ['max_pixels' => 2359296, 'units' => 1000],
+                ['max_pixels' => 4194304, 'units' => 2000],
             ],
         ],
 
         'bytedance/seedream/v5/pro/edit' => [
-            'unit' => 'image',
-            'price' => '0.135',
-            'tiers' => [
-                ['max_pixels' => 2359296, 'price' => '0.0675'],
-                ['max_pixels' => 4194304, 'price' => '0.135'],
+            'formula' => 'per_area_steps',
+            'expected_unit' => 'units',
+            'expected_price' => '0.0675',
+            'steps' => [
+                ['max_pixels' => 2359296, 'units' => 1000],
+                ['max_pixels' => 4194304, 'units' => 2000],
             ],
         ],
 
         'bytedance/seedream/v5/lite/text-to-image' => [
-            'unit' => 'image',
-            'price' => '0.035',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.035',
         ],
 
         'bytedance/seedream/v5/lite/edit' => [
-            'unit' => 'image',
-            'price' => '0.035',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.035',
         ],
 
         'alibaba/qwen-image-3/text-to-image' => [
-            'unit' => 'image',
-            'price' => '0.075',
-            'tiers' => [
-                ['max_pixels' => 1400000, 'price' => '0.04'],
-                ['max_pixels' => 4194304, 'price' => '0.075'],
+            'formula' => 'per_area_steps',
+            'expected_unit' => 'units',
+            'expected_price' => '0.01',
+            'steps' => [
+                ['max_pixels' => 1400000, 'units' => 4000],
+                ['max_pixels' => 4194304, 'units' => 7500],
             ],
         ],
 
         'fal-ai/recraft/v4/text-to-image' => [
-            'unit' => 'image',
-            'price' => '0.04',
+            'formula' => 'per_image',
+            'expected_unit' => 'images',
+            'expected_price' => '0.04',
         ],
 
         'fal-ai/flux-1/schnell' => [
-            'unit' => 'megapixel',
-            'price' => '0.003',
+            'formula' => 'per_area',
+            'expected_unit' => 'megapixels',
+            'expected_price' => '0.003',
+            'rounds_area_up' => true,
         ],
 
         'fal-ai/flux-2/klein/4b' => [
-            'unit' => 'megapixel',
-            'price' => '0.009',
-            'counts_input' => true,
+            'formula' => 'per_area',
+            'expected_unit' => 'megapixels',
+            'expected_price' => '0.005',
         ],
 
         'fal-ai/flux-2/klein/4b/edit' => [
-            'unit' => 'megapixel',
-            'price' => '0.009',
-            'counts_input' => true,
+            'formula' => 'per_area',
+            'expected_unit' => 'megapixels',
+            'expected_price' => '0.010',
         ],
 
         'ideogram/v4' => [
-            'unit' => 'megapixel',
-            'price' => '0.0025',
+            'formula' => 'per_area',
+            'expected_unit' => 'units',
+            'expected_price' => '0.01',
             'multipliers' => [
-                'rendering_speed' => ['TURBO' => 3000, 'BALANCED' => 6000, 'QUALITY' => 10000],
+                'rendering_speed' => ['TURBO' => 750, 'BALANCED' => 1500, 'QUALITY' => 2500],
             ],
         ],
 
         'ideogram/v4/image-to-image' => [
-            'unit' => 'megapixel',
-            'price' => '0.0025',
+            'formula' => 'per_area',
+            'expected_unit' => 'units',
+            'expected_price' => '0.01',
             'multipliers' => [
-                'rendering_speed' => ['TURBO' => 3000, 'BALANCED' => 6000, 'QUALITY' => 10000],
+                'rendering_speed' => ['TURBO' => 750, 'BALANCED' => 1500, 'QUALITY' => 2500],
             ],
         ],
 

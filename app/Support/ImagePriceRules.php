@@ -8,16 +8,18 @@ use App\Data\Image\ImageModelParameterData;
 use App\Data\Image\ImagePriceMatrixEntryData;
 use App\Data\Image\ImagePriceMultiplierData;
 use App\Data\Image\ImagePriceRuleData;
-use App\Data\Image\ImagePriceTierData;
-use App\Enums\ImageBillingUnit;
+use App\Data\Image\ImagePriceStepData;
 use App\Enums\ImageParameter;
+use App\Enums\ImagePriceFormula;
 use Illuminate\Config\Repository as Config;
 
 /**
- * Правила расчёта цены моделей изображений. Провайдер публикует формулу только
- * текстом на странице модели, поэтому правило задаётся настройкой приложения,
- * а здесь читается и приводится к внутренним единицам: цены из долларов
- * в тысячные доли копейки.
+ * Формулы количества единиц тарификации моделей изображений. Провайдер
+ * публикует формулу только текстом на странице модели, поэтому она задаётся
+ * настройкой приложения, а здесь читается и приводится к внутренним единицам.
+ *
+ * Долларов в самих формулах нет: в них попадает только ожидаемая цена
+ * провайдера, и она нужна одной лишь сверке.
  */
 final class ImagePriceRules
 {
@@ -27,7 +29,7 @@ final class ImagePriceRules
     ) {}
 
     /**
-     * Правило расчёта модели или `null`, если его нет: такую модель приложение
+     * Формула модели или `null`, если её нет: такую модель приложение
      * посчитать не умеет и в каталог не импортирует.
      */
     public function forModel(string $modelCode): ?ImagePriceRuleData
@@ -38,28 +40,56 @@ final class ImagePriceRules
             return null;
         }
 
-        $unit = is_string($rule['unit'] ?? null) ? ImageBillingUnit::tryFrom($rule['unit']) : null;
-        $price = $this->price($rule['price'] ?? null);
+        $formula = is_string($rule['formula'] ?? null) ? ImagePriceFormula::tryFrom($rule['formula']) : null;
+        $expectedUnit = is_string($rule['expected_unit'] ?? null) ? trim($rule['expected_unit']) : '';
+        $expectedUnitPrice = $this->price($rule['expected_price'] ?? null);
 
-        if (! $unit instanceof ImageBillingUnit || $price === null) {
+        if (! $formula instanceof ImagePriceFormula || $expectedUnit === '' || $expectedUnitPrice === null) {
             return null;
         }
 
         return new ImagePriceRuleData(
-            unit: $unit,
-            price: $price,
-            firstPrice: $this->price($rule['first_price'] ?? null),
-            tiers: $this->tiers($rule['tiers'] ?? null),
+            formula: $formula,
+            expectedUnit: $expectedUnit,
+            expectedUnitPrice: $expectedUnitPrice,
+            roundsAreaUp: (bool) ($rule['rounds_area_up'] ?? false),
+            extraUnitNumerator: $this->share(share: $rule['extra_unit'] ?? null, key: 'numerator'),
+            extraUnitDenominator: $this->share(share: $rule['extra_unit'] ?? null, key: 'denominator'),
+            steps: $this->steps($rule['steps'] ?? null),
             multipliers: $this->multipliers($rule['multipliers'] ?? null),
-            countsInput: (bool) ($rule['counts_input'] ?? false),
             matrix: $this->matrix($rule['matrix'] ?? null),
+            countsInput: (bool) ($rule['counts_input'] ?? false),
+            promptTokenUnitsPerMillion: $this->promptTokenUnits($rule['prompt_token_units_per_million'] ?? null),
             values: $this->values($rule['values'] ?? null),
-            inputPrice: $this->price($rule['input_price'] ?? null),
         );
     }
 
     /**
-     * Ценовая таблица: цена изображения по сочетанию значений параметров.
+     * Числитель или знаменатель доли единицы сверх первой. Без доли каждая
+     * следующая единица стоит как первая.
+     */
+    private function share(mixed $share, string $key): int
+    {
+        if (! is_array($share)) {
+            return 1;
+        }
+
+        $value = $share[$key] ?? null;
+
+        return is_int($value) && $value > 0 ? $value : 1;
+    }
+
+    /**
+     * Надбавка за токены промпта: единиц тарификации на миллион токенов.
+     */
+    private function promptTokenUnits(mixed $units): int
+    {
+        return is_int($units) && $units > 0 ? $units : 0;
+    }
+
+    /**
+     * Таблица количества единиц: сколько единиц стоит изображение
+     * при сочетании значений параметров.
      *
      * @return array<int, ImagePriceMatrixEntryData>
      */
@@ -76,11 +106,11 @@ final class ImagePriceRules
                 continue;
             }
 
-            $price = $this->price($entry['price'] ?? null);
+            $units = $entry['units'] ?? null;
             $conditions = $this->conditions($entry['when'] ?? null);
 
-            if ($price !== null && $conditions !== []) {
-                $parsed[] = new ImagePriceMatrixEntryData(conditions: $conditions, price: $price);
+            if (is_int($units) && $units > 0 && $conditions !== []) {
+                $parsed[] = new ImagePriceMatrixEntryData(conditions: $conditions, units: $units);
             }
         }
 
@@ -88,7 +118,7 @@ final class ImagePriceRules
     }
 
     /**
-     * Условия строки ценовой таблицы: параметр генерации и его значение.
+     * Условия строки таблицы: параметр генерации и его значение.
      *
      * @return array<string, string>
      */
@@ -175,38 +205,38 @@ final class ImagePriceRules
     }
 
     /**
-     * Ступени цены по площади результата.
+     * Ступени количества единиц по площади результата.
      *
-     * @return array<int, ImagePriceTierData>
+     * @return array<int, ImagePriceStepData>
      */
-    private function tiers(mixed $tiers): array
+    private function steps(mixed $steps): array
     {
-        if (! is_array($tiers)) {
+        if (! is_array($steps)) {
             return [];
         }
 
         $parsed = [];
 
-        foreach ($tiers as $tier) {
-            if (! is_array($tier)) {
+        foreach ($steps as $step) {
+            if (! is_array($step)) {
                 continue;
             }
 
-            $maxPixels = $tier['max_pixels'] ?? null;
-            $price = $this->price($tier['price'] ?? null);
+            $maxPixels = $step['max_pixels'] ?? null;
+            $units = $step['units'] ?? null;
 
-            if (is_int($maxPixels) && $maxPixels > 0 && $price !== null) {
-                $parsed[] = new ImagePriceTierData(maxPixels: $maxPixels, price: $price);
+            if (is_int($maxPixels) && $maxPixels > 0 && is_int($units) && $units > 0) {
+                $parsed[] = new ImagePriceStepData(maxPixels: $maxPixels, units: $units);
             }
         }
 
-        usort(array: $parsed, callback: static fn (ImagePriceTierData $first, ImagePriceTierData $second): int => $first->maxPixels <=> $second->maxPixels);
+        usort(array: $parsed, callback: static fn (ImagePriceStepData $first, ImagePriceStepData $second): int => $first->maxPixels <=> $second->maxPixels);
 
         return $parsed;
     }
 
     /**
-     * Множители цены по значению параметра генерации.
+     * Множители количества единиц по значению параметра генерации.
      *
      * @return array<int, ImagePriceMultiplierData>
      */

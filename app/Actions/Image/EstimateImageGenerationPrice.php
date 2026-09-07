@@ -15,9 +15,9 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Примерная цена одной генерации при выбранных параметрах. Она не хранится,
- * а вычисляется по правилу расчёта модели: цена за изображение либо
- * за мегапиксель, ступени по площади, множители по значению параметра
- * и мегапиксели исходного изображения. Модель, размер результата которой
+ * а вычисляется: цену за единицу тарификации даёт провайдер, а количество
+ * единиц — формула модели по выбранным параметрам, площади изображений
+ * и, у части моделей, по токенам промпта. Модель, размер результата которой
  * из параметров не выводится, цену объявить не может.
  */
 final class EstimateImageGenerationPrice
@@ -34,12 +34,19 @@ final class EstimateImageGenerationPrice
      *
      * @param  array<int, ImageGenerationParameterData>  $parameters  выбранные значения параметров
      * @param  int  $inputPixels  площадь исходного изображения, если оно есть
+     * @param  string  $prompt  промпт: у части моделей его токены входят в счёт
      */
-    public function handle(ImageModel $imageModel, array $parameters, int $imagesCount, int $inputPixels = 0): ?int
-    {
+    public function handle(
+        ImageModel $imageModel,
+        array $parameters,
+        int $imagesCount,
+        int $inputPixels = 0,
+        string $prompt = '',
+    ): ?int {
         $rule = $imageModel->price_rule;
+        $unitPrice = $imageModel->unitPrice();
 
-        if (! $rule instanceof ImagePriceRuleData) {
+        if (! $rule instanceof ImagePriceRuleData || $unitPrice === null) {
             return null;
         }
 
@@ -49,20 +56,28 @@ final class EstimateImageGenerationPrice
             return null;
         }
 
+        $costThousandths = ImagePricing::costThousandths(
+            rule: $rule,
+            unitPrice: $unitPrice,
+            images: array_fill(start_index: 0, count: max(1, $imagesCount), value: $size),
+            parameters: $parameters,
+            inputPixels: $inputPixels,
+            prompt: $prompt,
+        );
+
+        if ($costThousandths === null) {
+            return null;
+        }
+
         return ImagePricing::amount(
-            costThousandths: ImagePricing::costThousandths(
-                rule: $rule,
-                images: array_fill(start_index: 0, count: max(1, $imagesCount), value: $size),
-                parameters: $parameters,
-                inputPixels: $inputPixels,
-            ),
+            costThousandths: $costThousandths,
             markupPercent: $imageModel->markupPercent($this->settings->defaultMarkupPercent()),
         );
     }
 
     /**
-     * Размер одного изображения результата. Там, где цена от площади
-     * не зависит, размер не нужен.
+     * Размер одного изображения результата, вписанный в ограничения модели.
+     * Там, где цена от площади не зависит, размер не нужен.
      *
      * @param  array<int, ImageGenerationParameterData>  $parameters
      */
@@ -72,6 +87,6 @@ final class EstimateImageGenerationPrice
             return new ImageSizeData(width: self::NEUTRAL_SIDE, height: self::NEUTRAL_SIDE);
         }
 
-        return ImageSizeCalculator::resolve($parameters);
+        return ImageSizeCalculator::resolve(parameters: $parameters, limits: $imageModel->size_limits);
     }
 }

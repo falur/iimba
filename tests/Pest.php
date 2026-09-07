@@ -62,6 +62,24 @@ function applyDeploymentData(): void
 }
 
 /**
+ * Байты изображения PNG заданного размера. Фактический размер результата
+ * приложение читает из самого файла, поэтому подделка провайдера обязана
+ * отдавать настоящее изображение.
+ */
+function imageBytes(int $width, int $height): string
+{
+    $image = imagecreatetruecolor(width: $width, height: $height);
+
+    ob_start();
+    imagepng($image);
+    $contents = (string) ob_get_clean();
+
+    imagedestroy($image);
+
+    return $contents;
+}
+
+/**
  * Выдать аккаунту права напрямую, без роли.
  */
 function givePermissions(User $user, Permission ...$permissions): User

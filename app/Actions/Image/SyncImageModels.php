@@ -18,20 +18,21 @@ use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Psr\Log\LoggerInterface;
 use Spatie\LaravelData\DataCollection;
 
 /**
  * Синхронизация каталога моделей изображений с провайдером. Обновляет данные
- * провайдера и переносит в каталог правило расчёта цены из настройки
- * приложения: провайдер публикует формулу только текстом. Активность, наценку,
- * название, описание и порядок задаёт администратор, и синхронизация
+ * провайдера и переносит в каталог формулу количества единиц из настройки
+ * приложения: свою формулу провайдер публикует только текстом. Активность,
+ * наценку, название, описание и порядок задаёт администратор, и синхронизация
  * их не затрагивает. Недоступность провайдера оставляет каталог на последних
  * известных данных.
  *
- * Модель, которую приложение не умеет считать — без правила расчёта, с чужим
- * режимом работы или без выводимого размера там, где он нужен, — не
- * импортируется: новой записи для неё не создаётся, а ранее импортированная
- * сохраняется ради истории и лишь помечается неподдерживаемой.
+ * Модель, которую приложение не умеет считать — без формулы, без цены
+ * провайдера, с чужим режимом работы или без выводимого размера там, где он
+ * нужен, — не импортируется: новой записи для неё не создаётся, а ранее
+ * импортированная сохраняется ради истории и лишь помечается неподдерживаемой.
  */
 final class SyncImageModels
 {
@@ -41,6 +42,7 @@ final class SyncImageModels
         private readonly MediaProvider $mediaProvider,
         private readonly ImagePriceRules $priceRules,
         private readonly Config $config,
+        private readonly LoggerInterface $logger,
     ) {}
 
     public function handle(): ImageModelSyncResultData
@@ -65,6 +67,8 @@ final class SyncImageModels
 
                 continue;
             }
+
+            $this->reportPriceDivergence(description: $description, rule: $rule);
 
             $this->store(description: $description, rule: $rule) ? $created++ : $updated++;
         }
@@ -93,19 +97,38 @@ final class SyncImageModels
 
     /**
      * Умеет ли приложение объявить цену такой модели до запуска. Размер
-     * результата нужен тарификации по площади, а выводится он из параметров.
+     * результата нужен формулам по площади, а выводится он из параметров.
      */
     private function isCalculable(ImageModelDescriptionData $description, ImagePriceRuleData $rule): bool
     {
-        if ($rule->matrix !== []) {
-            return true;
-        }
-
-        if (! $rule->unit->requiresImageSize() && $rule->tiers === [] && ! $rule->countsInput) {
+        if (! $rule->formula->requiresImageSize()) {
             return true;
         }
 
         return ImagePriceRules::derivesImageSize($description->parameters);
+    }
+
+    /**
+     * Расхождение пришедшего от провайдера с объявленным формулой. Модель
+     * при этом не гасится и считается по цене провайдера: ночная смена цены
+     * не должна убирать модель у пользователей, а перекос списаний поймает
+     * суточная сверка.
+     */
+    private function reportPriceDivergence(ImageModelDescriptionData $description, ImagePriceRuleData $rule): void
+    {
+        $unitMatches = mb_strtolower($description->billingUnit) === mb_strtolower($rule->expectedUnit);
+
+        if ($unitMatches && $description->unitPrice === $rule->expectedUnitPrice) {
+            return;
+        }
+
+        $this->logger->warning(message: 'Единица или цена провайдера разошлись с объявленными формулой расчёта.', context: [
+            'model_code' => $description->modelCode,
+            'expected_unit' => $rule->expectedUnit,
+            'expected_unit_price' => $rule->expectedUnitPrice,
+            'provider_unit' => $description->billingUnit,
+            'provider_unit_price' => $description->unitPrice,
+        ]);
     }
 
     /**
@@ -171,6 +194,9 @@ final class SyncImageModels
             : ModelProviderStatus::Available;
         $imageModel->is_listed = true;
         $imageModel->price_rule = $rule;
+        $imageModel->provider_billing_unit = $description->billingUnit;
+        $imageModel->provider_unit_price = $description->unitPrice;
+        $imageModel->size_limits = $description->sizeLimits;
         $imageModel->source_image_field = $description->sourceImageField;
         $imageModel->max_images = $description->maxImages;
         $imageModel->parameters = new DataCollection(

@@ -8,11 +8,11 @@ use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImagePriceMatrixEntryData;
 use App\Data\Image\ImagePriceMultiplierData;
 use App\Data\Image\ImagePriceRuleData;
-use App\Data\Image\ImagePriceTierData;
+use App\Data\Image\ImagePriceStepData;
 use App\Data\Image\ImageSizeData;
-use App\Enums\ImageBillingUnit;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
+use App\Enums\ImagePriceFormula;
 use App\Models\ImageModel;
 use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
@@ -25,55 +25,110 @@ function parameterValue(ImageParameter $name, string $value): ImageGenerationPar
     return new ImageGenerationParameterData(name: $name, value: $value);
 }
 
-test('цена за изображение считается по числу изображений', function (): void {
-    $rule = new ImagePriceRuleData(unit: ImageBillingUnit::Image, price: 400_000);
+/**
+ * Формула количества единиц с ожидаемой ценой провайдера.
+ *
+ * @param  array<int, ImagePriceStepData>  $steps
+ * @param  array<int, ImagePriceMultiplierData>  $multipliers
+ * @param  array<int, ImagePriceMatrixEntryData>  $matrix
+ */
+function priceRule(
+    ImagePriceFormula $formula,
+    int $expectedUnitPrice = 400_000,
+    bool $roundsAreaUp = false,
+    int $extraUnitNumerator = 1,
+    int $extraUnitDenominator = 1,
+    array $steps = [],
+    array $multipliers = [],
+    array $matrix = [],
+    bool $countsInput = false,
+    int $promptTokenUnitsPerMillion = 0,
+): ImagePriceRuleData {
+    return new ImagePriceRuleData(
+        formula: $formula,
+        expectedUnit: 'units',
+        expectedUnitPrice: $expectedUnitPrice,
+        roundsAreaUp: $roundsAreaUp,
+        extraUnitNumerator: $extraUnitNumerator,
+        extraUnitDenominator: $extraUnitDenominator,
+        steps: $steps,
+        multipliers: $multipliers,
+        matrix: $matrix,
+        countsInput: $countsInput,
+        promptTokenUnitsPerMillion: $promptTokenUnitsPerMillion,
+    );
+}
+
+test('единиц столько же, сколько изображений результата', function (): void {
+    $rule = priceRule(ImagePriceFormula::PerImage);
     $size = new ImageSizeData(width: 1024, height: 1024);
 
-    $cost = ImagePricing::costThousandths(rule: $rule, images: [$size, $size, $size], parameters: []);
+    $cost = ImagePricing::costThousandths(rule: $rule, unitPrice: 400_000, images: [$size, $size, $size], parameters: []);
 
     expect($cost)->toBe(1_200_000)
         ->and(ImagePricing::providerCost($cost))->toBe(1200)
         ->and(ImagePricing::amount(costThousandths: $cost, markupPercent: 100))->toBe(2400);
 });
 
-test('мегапиксели считаются так же, как их считает провайдер', function (int $width, int $height, int $expectedCost): void {
-    $rule = new ImagePriceRuleData(unit: ImageBillingUnit::Megapixel, price: 15_000, firstPrice: 30_000);
+test('площадь считается в мегапикселях провайдера и дробно', function (int $width, int $height, int $expectedCost): void {
+    $rule = priceRule(ImagePriceFormula::PerArea, expectedUnitPrice: 100_000);
 
     $cost = ImagePricing::costThousandths(
         rule: $rule,
+        unitPrice: 100_000,
         images: [new ImageSizeData(width: $width, height: $height)],
         parameters: [],
     );
 
     expect($cost)->toBe($expectedCost);
 })->with([
-    'четверть мегапикселя считается целым' => [512, 512, 30_000],
-    'мегапиксель с небольшим избытком остаётся одним' => [1024, 1024, 30_000],
-    'два мегапикселя — первый плюс дополнительный' => [1920, 1080, 45_000],
-    'четыре мегапикселя — первый плюс три' => [2048, 2048, 75_000],
+    'четверть мегапикселя стоит четверть единицы' => [512, 512, 25_000],
+    'ровно мегапиксель — одна единица' => [1024, 1024, 100_000],
+    'два с четвертью мегапикселя считаются дробно' => [2048, 1152, 225_000],
+    'миллион пикселей мегапикселя не набирает' => [1000, 1000, 95_368],
 ]);
 
-test('ступени цены выбираются по площади результата', function (): void {
-    $rule = new ImagePriceRuleData(
-        unit: ImageBillingUnit::Image,
-        price: 1_350_000,
-        tiers: [
-            new ImagePriceTierData(maxPixels: 2359296, price: 675_000),
-            new ImagePriceTierData(maxPixels: 4194304, price: 1_350_000),
+test('площадь округляется вверх только там, где провайдер это объявил', function (): void {
+    $images = [new ImageSizeData(width: 1280, height: 1024)];
+
+    $fractional = ImagePricing::costThousandths(
+        rule: priceRule(ImagePriceFormula::PerArea, expectedUnitPrice: 30_000),
+        unitPrice: 30_000,
+        images: $images,
+        parameters: [],
+    );
+
+    $roundedUp = ImagePricing::costThousandths(
+        rule: priceRule(ImagePriceFormula::PerArea, expectedUnitPrice: 30_000, roundsAreaUp: true),
+        unitPrice: 30_000,
+        images: $images,
+        parameters: [],
+    );
+
+    expect($fractional)->toBe(37_500)
+        ->and($roundedUp)->toBe(60_000);
+});
+
+test('ступени числа единиц выбираются по площади результата', function (): void {
+    $rule = priceRule(
+        ImagePriceFormula::PerAreaSteps,
+        expectedUnitPrice: 675_000,
+        steps: [
+            new ImagePriceStepData(maxPixels: 2359296, units: 1000),
+            new ImagePriceStepData(maxPixels: 4194304, units: 2000),
         ],
     );
 
-    $small = ImagePricing::costThousandths(rule: $rule, images: [new ImageSizeData(width: 1024, height: 1024)], parameters: []);
-    $large = ImagePricing::costThousandths(rule: $rule, images: [new ImageSizeData(width: 2048, height: 2048)], parameters: []);
+    $small = ImagePricing::costThousandths(rule: $rule, unitPrice: 675_000, images: [new ImageSizeData(width: 1024, height: 1024)], parameters: []);
+    $large = ImagePricing::costThousandths(rule: $rule, unitPrice: 675_000, images: [new ImageSizeData(width: 2048, height: 2048)], parameters: []);
 
     expect($small)->toBe(675_000)
         ->and($large)->toBe(1_350_000);
 });
 
-test('множитель по значению параметра меняет цену', function (string $resolution, int $expectedCost): void {
-    $rule = new ImagePriceRuleData(
-        unit: ImageBillingUnit::Image,
-        price: 400_000,
+test('множитель по значению параметра меняет число единиц', function (string $resolution, int $expectedCost): void {
+    $rule = priceRule(
+        ImagePriceFormula::PerImage,
         multipliers: [
             new ImagePriceMultiplierData(
                 parameter: ImageParameter::Resolution,
@@ -84,6 +139,7 @@ test('множитель по значению параметра меняет �
 
     $cost = ImagePricing::costThousandths(
         rule: $rule,
+        unitPrice: 400_000,
         images: [new ImageSizeData(width: 1024, height: 1024)],
         parameters: [parameterValue(ImageParameter::Resolution, $resolution)],
     );
@@ -96,82 +152,78 @@ test('множитель по значению параметра меняет �
     ['4K', 800_000],
 ]);
 
-test('мегапиксели исходного изображения тарифицируются, когда правило их считает', function (): void {
-    $rule = new ImagePriceRuleData(unit: ImageBillingUnit::Megapixel, price: 15_000, firstPrice: 30_000, countsInput: true);
+test('первая единица целая, каждая следующая — своей долей', function (): void {
+    $rule = priceRule(ImagePriceFormula::FirstPlusExtra, expectedUnitPrice: 300_000, extraUnitDenominator: 2);
 
-    $withoutInput = ImagePricing::costThousandths(
-        rule: $rule,
-        images: [new ImageSizeData(width: 1024, height: 1024)],
-        parameters: [],
-    );
+    $withinFirst = ImagePricing::costThousandths(rule: $rule, unitPrice: 300_000, images: [new ImageSizeData(width: 1024, height: 1024)], parameters: []);
+    $overFirst = ImagePricing::costThousandths(rule: $rule, unitPrice: 300_000, images: [new ImageSizeData(width: 1280, height: 1024)], parameters: []);
 
-    $withInput = ImagePricing::costThousandths(
-        rule: $rule,
-        images: [new ImageSizeData(width: 1024, height: 1024)],
-        parameters: [],
-        inputPixels: 1024 * 1024,
-    );
-
-    expect($withoutInput)->toBe(30_000)
-        ->and($withInput)->toBe(45_000);
+    expect($withinFirst)->toBe(300_000)
+        ->and($overFirst)->toBe(450_000);
 });
 
-test('ценовая таблица задаёт цену изображения по сочетанию параметров', function (): void {
-    $rule = new ImagePriceRuleData(
-        unit: ImageBillingUnit::Image,
-        price: 4_010_000,
+test('площадь исходного изображения складывается с площадью результата до округления', function (): void {
+    $rule = priceRule(
+        ImagePriceFormula::FirstPlusExtra,
+        expectedUnitPrice: 300_000,
+        extraUnitDenominator: 2,
+        countsInput: true,
+    );
+
+    $cost = ImagePricing::costThousandths(
+        rule: $rule,
+        unitPrice: 300_000,
+        images: [new ImageSizeData(width: 1280, height: 1024)],
+        parameters: [],
+        inputPixels: 1024 * 768,
+    );
+
+    expect($cost)->toBe(450_000);
+});
+
+test('таблица задаёт число единиц по сочетанию параметров, а неизвестное сочетание объявить нельзя', function (): void {
+    $rule = priceRule(
+        ImagePriceFormula::Matrix,
+        expectedUnitPrice: 10_000_000,
         matrix: [
-            new ImagePriceMatrixEntryData(
-                conditions: ['image_size' => '1024x1024', 'quality' => 'high'],
-                price: 2_110_000,
-            ),
-            new ImagePriceMatrixEntryData(
-                conditions: ['image_size' => '1024x1024', 'quality' => 'low'],
-                price: 60_000,
-            ),
+            new ImagePriceMatrixEntryData(conditions: ['image_size' => '1024x1024', 'quality' => 'high'], units: 211),
+            new ImagePriceMatrixEntryData(conditions: ['image_size' => '1024x1024', 'quality' => 'low'], units: 6),
         ],
     );
 
     $size = new ImageSizeData(width: 1024, height: 1024);
 
-    $high = ImagePricing::costThousandths(rule: $rule, images: [$size], parameters: [
+    $high = ImagePricing::costThousandths(rule: $rule, unitPrice: 10_000_000, images: [$size], parameters: [
         parameterValue(ImageParameter::ImageSize, '1024x1024'),
         parameterValue(ImageParameter::Quality, 'high'),
     ]);
 
-    $low = ImagePricing::costThousandths(rule: $rule, images: [$size, $size], parameters: [
+    $low = ImagePricing::costThousandths(rule: $rule, unitPrice: 10_000_000, images: [$size, $size], parameters: [
         parameterValue(ImageParameter::ImageSize, '1024x1024'),
         parameterValue(ImageParameter::Quality, 'low'),
     ]);
 
-    $unknown = ImagePricing::costThousandths(rule: $rule, images: [$size], parameters: [
+    $unknown = ImagePricing::costThousandths(rule: $rule, unitPrice: 10_000_000, images: [$size], parameters: [
         parameterValue(ImageParameter::ImageSize, '640x480'),
         parameterValue(ImageParameter::Quality, 'high'),
     ]);
 
     expect($high)->toBe(2_110_000)
         ->and($low)->toBe(120_000)
-        ->and($unknown)->toBe(4_010_000);
+        ->and($unknown)->toBeNull();
 });
 
-test('входное изображение добавляет к цене отдельную плату', function (): void {
-    $rule = new ImagePriceRuleData(
-        unit: ImageBillingUnit::Image,
-        price: 2_110_000,
-        inputPrice: 120_000,
-    );
-
-    $size = new ImageSizeData(width: 1024, height: 1024);
-
-    expect(ImagePricing::costThousandths(rule: $rule, images: [$size], parameters: []))->toBe(2_110_000)
-        ->and(ImagePricing::costThousandths(rule: $rule, images: [$size], parameters: [], inputPixels: 1024 * 1024))
-        ->toBe(2_230_000);
+test('токены промпта считаются по длине текста', function (): void {
+    expect(ImagePricing::promptTokens(''))->toBe(0)
+        ->and(ImagePricing::promptTokens('кот'))->toBe(1)
+        ->and(ImagePricing::promptTokens('кота'))->toBe(2)
+        ->and(ImagePricing::promptTokens(str_repeat('к', 300)))->toBe(100);
 });
 
 test('доли копейки округляются вверх, а не в ноль', function (): void {
-    $rule = new ImagePriceRuleData(unit: ImageBillingUnit::Image, price: 1);
+    $rule = priceRule(ImagePriceFormula::PerImage, expectedUnitPrice: 1);
 
-    $cost = ImagePricing::costThousandths(rule: $rule, images: [new ImageSizeData(width: 1, height: 1)], parameters: []);
+    $cost = ImagePricing::costThousandths(rule: $rule, unitPrice: 1, images: [new ImageSizeData(width: 1, height: 1)], parameters: []);
 
     expect(ImagePricing::providerCost($cost))->toBe(1)
         ->and(ImagePricing::amount(costThousandths: $cost, markupPercent: 0))->toBe(1);
@@ -218,7 +270,7 @@ test('примерная цена мегапиксельной модели ра
         ->and($estimate->handle(imageModel: $imageModel, parameters: $parameters, imagesCount: 2))->toBe(1200);
 });
 
-test('цена модели без выводимого размера и без правила неизвестна', function (): void {
+test('цена модели без выводимого размера и без формулы неизвестна', function (): void {
     $withoutSize = ImageModel::factory()->megapixel()->create();
     $withoutRule = ImageModel::factory()->withoutPriceRule()->create();
 
@@ -232,13 +284,21 @@ test('цена модели без выводимого размера и без
         ->and($estimate->handle(imageModel: $withoutRule, parameters: [], imagesCount: 1))->toBeNull();
 });
 
+test('цена модели, которой провайдер цену не отдал, неизвестна', function (): void {
+    $imageModel = ImageModel::factory()->withoutProviderPrice()->create();
+
+    expect(app(EstimateImageGenerationPrice::class)->handle(imageModel: $imageModel, parameters: [], imagesCount: 1))
+        ->toBeNull();
+});
+
 test('в выбор попадают только доступные модели нужного режима с их параметрами и ценой', function (): void {
     ImageModel::factory()->create(['sort_order' => 1, 'markup_percent' => 100]);
     ImageModel::factory()->inactive()->create(['sort_order' => 2]);
     ImageModel::factory()->unlisted()->create(['sort_order' => 3]);
     ImageModel::factory()->unsupported()->create(['sort_order' => 4]);
     ImageModel::factory()->withoutPriceRule()->create(['sort_order' => 5]);
-    ImageModel::factory()->imageEdit()->create(['sort_order' => 6]);
+    ImageModel::factory()->withoutProviderPrice()->create(['sort_order' => 6]);
+    ImageModel::factory()->imageEdit()->create(['sort_order' => 7]);
 
     $options = app(ListAvailableImageModels::class)->handle(ImageGenerationMode::TextToImage);
 

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use App\Enums\ImageBillingUnit;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
+use App\Enums\ImagePriceFormula;
 use App\Enums\MediaSourceImageField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
@@ -24,7 +24,8 @@ test('модель не годится для новых запросов, ко�
     'устарела у провайдера' => fn (): ImageModel => ImageModel::factory()->providerStatus(ModelProviderStatus::Deprecated)->create(),
     'отсутствует у провайдера' => fn (): ImageModel => ImageModel::factory()->providerStatus(ModelProviderStatus::Missing)->create(),
     'не поддерживается приложением' => fn (): ImageModel => ImageModel::factory()->unsupported()->create(),
-    'без правила расчёта' => fn (): ImageModel => ImageModel::factory()->withoutPriceRule()->create(),
+    'без формулы расчёта' => fn (): ImageModel => ImageModel::factory()->withoutPriceRule()->create(),
+    'без цены провайдера' => fn (): ImageModel => ImageModel::factory()->withoutProviderPrice()->create(),
 ]);
 
 test('параметры модели сохраняются и читаются объектами с допустимыми значениями', function (): void {
@@ -39,21 +40,29 @@ test('параметры модели сохраняются и читаются
         ->and($imageModel->parameter(ImageParameter::Resolution))->toBeNull();
 });
 
-test('режим, единица тарификации и провайдер читаются перечислениями', function (): void {
+test('режим, единица тарификации и провайдер читаются записью каталога', function (): void {
     $imageModel = ImageModel::factory()->imageEdit()->megapixel()->create()->fresh();
 
     expect($imageModel->provider)->toBe(ModelProvider::Fal)
         ->and($imageModel->mode)->toBe(ImageGenerationMode::ImageEdit)
-        ->and($imageModel->billingUnit())->toBe(ImageBillingUnit::Megapixel)
+        ->and($imageModel->billingUnit())->toBe('megapixels')
+        ->and($imageModel->unitPrice())->toBe(300_000)
         ->and($imageModel->requiresImageSize())->toBeTrue()
         ->and($imageModel->source_image_field)->toBe(MediaSourceImageField::Multiple);
 });
 
-test('модель без правила расчёта для новых запросов недоступна', function (): void {
+test('модель без формулы расчёта для новых запросов недоступна', function (): void {
     $imageModel = ImageModel::factory()->withoutPriceRule()->create()->fresh();
 
     expect($imageModel->price_rule)->toBeNull()
-        ->and($imageModel->billingUnit())->toBeNull()
+        ->and($imageModel->isAvailableForNewRequests())->toBeFalse();
+});
+
+test('модель без цены провайдера для новых запросов недоступна', function (): void {
+    $imageModel = ImageModel::factory()->withoutProviderPrice()->create()->fresh();
+
+    expect($imageModel->billingUnit())->toBeNull()
+        ->and($imageModel->unitPrice())->toBeNull()
         ->and($imageModel->isAvailableForNewRequests())->toBeFalse();
 });
 
@@ -63,12 +72,13 @@ test('модель изменения без поля исходного изо�
     expect($imageModel->isAvailableForNewRequests())->toBeFalse();
 });
 
-test('правило расчёта сохраняется и читается объектом', function (): void {
+test('формула расчёта сохраняется и читается объектом', function (): void {
     $imageModel = ImageModel::factory()->tiered()->create()->fresh();
 
-    expect($imageModel->price_rule?->unit)->toBe(ImageBillingUnit::Image)
-        ->and($imageModel->price_rule?->priceForArea(1024 * 1024))->toBe(675_000)
-        ->and($imageModel->price_rule?->priceForArea(2048 * 2048))->toBe(1_350_000)
+    expect($imageModel->price_rule?->formula)->toBe(ImagePriceFormula::PerAreaSteps)
+        ->and($imageModel->price_rule?->unitsForArea(1024 * 1024))->toBe(1000)
+        ->and($imageModel->price_rule?->unitsForArea(2048 * 2048))->toBe(2000)
+        ->and($imageModel->unitPrice())->toBe(675_000)
         ->and($imageModel->requiresImageSize())->toBeTrue();
 });
 

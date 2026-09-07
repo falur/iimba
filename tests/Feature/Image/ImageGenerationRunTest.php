@@ -10,6 +10,7 @@ use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\StartImageGeneration;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
+use App\Data\Image\ImageModelParameterData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
 use App\Enums\ImageGenerationFailureReason;
@@ -19,8 +20,11 @@ use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
+use App\Support\ImagePriceRules;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -82,17 +86,24 @@ function balanceMatchesJournal(User $user, int $initialBalance = 100_000): bool
  *
  * @param  array<int, array<string, mixed>>  $images
  */
-function fakeQueueResponses(string $status = 'COMPLETED', array $images = [], bool $storageFails = false, bool $statusFails = false): void
-{
+function fakeQueueResponses(
+    string $status = 'COMPLETED',
+    array $images = [],
+    bool $storageFails = false,
+    bool $statusFails = false,
+    ?string $resultContents = null,
+): void {
     Http::fake([
         'queue.fal.test/*/requests/*/status' => $statusFails
             ? Http::response(['detail' => 'gone'], 404)
             : Http::response(['status' => $status]),
         'queue.fal.test/*/requests/*' => Http::response(['images' => $images === [] ? [
-            ['url' => 'https://storage.fal.test/result.png', 'width' => 1024, 'height' => 1024],
+            ['url' => 'https://storage.fal.test/result.png'],
         ] : $images]),
         'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => $storageFails ? Http::response('', 500) : Http::response('содержимое-изображения'),
+        'storage.fal.test/*' => $storageFails
+            ? Http::response('', 500)
+            : Http::response($resultContents ?? imageBytes(width: 1024, height: 1024)),
     ]);
 }
 
@@ -133,6 +144,17 @@ test('генерация проходит путь от очереди до го
         ->and($user->refresh()->balance)->toBe(100_000 - 800)
         ->and($user->availableBalance())->toBe(100_000 - 800)
         ->and(balanceMatchesJournal($user))->toBeTrue();
+});
+
+test('провайдеру уходит явная пара сторон вместо пресета', function (): void {
+    fakeQueueResponses();
+
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://queue.fal.test/fal-ai/nano-banana-2'
+        && $request['image_size'] === ['width' => 1024, 'height' => 1024]);
 });
 
 test('незавершённый запрос переставляет опрос на потом', function (): void {
@@ -325,7 +347,7 @@ test('списание считается по наценке, сохранён�
 
 test('меньшее число изображений в ответе списывается по факту', function (): void {
     fakeQueueResponses(images: [
-        ['url' => 'https://storage.fal.test/first.png', 'width' => 1024, 'height' => 1024],
+        ['url' => 'https://storage.fal.test/first.png'],
     ]);
 
     $generation = queuedGeneration(imagesCount: 3);
@@ -343,10 +365,13 @@ test('меньшее число изображений в ответе спис�
         ->and(balanceMatchesJournal($generation->user))->toBeTrue();
 });
 
-test('модель за мегапиксель списывается по фактическим размерам результата', function (): void {
-    fakeQueueResponses(images: [
-        ['url' => 'https://storage.fal.test/first.png', 'width' => 2048, 'height' => 1152],
-    ]);
+test('модель за мегапиксель списывается по фактическому размеру скачанного файла', function (): void {
+    // Провайдер вернул не тот размер, который заказан: платить нужно за то,
+    // что действительно пришло.
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.png']],
+        resultContents: imageBytes(width: 2048, height: 1152),
+    );
 
     $imageModel = ImageModel::factory()->megapixel()->create([
         'model_code' => 'fal-ai/flux-2-pro',
@@ -375,17 +400,20 @@ test('модель за мегапиксель списывается по фа�
 
     $generation->refresh();
 
-    expect($generation->held_amount)->toBe(600)
-        ->and($generation->charged_amount)->toBe(1200)
-        ->and($generation->provider_cost)->toBe(600)
-        ->and($user->refresh()->balance)->toBe(100_000 - 1200)
+    expect($generation->held_amount)->toBe(338)
+        ->and($generation->charged_amount)->toBe(1350)
+        ->and($generation->provider_cost)->toBe(675)
+        ->and($user->refresh()->balance)->toBe(100_000 - 1350)
         ->and(balanceMatchesJournal($user))->toBeTrue();
 });
 
-test('результат без размеров списывается по размеру из выбранных параметров', function (): void {
-    fakeQueueResponses(images: [
-        ['url' => 'https://storage.fal.test/first.jpg', 'width' => null, 'height' => null],
-    ]);
+test('нечитаемый файл списывается по объявленному размеру и пишет предупреждение', function (): void {
+    Log::spy();
+
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.jpg']],
+        resultContents: 'не-изображение',
+    );
 
     $imageModel = ImageModel::factory()->megapixel()->create([
         'model_code' => 'fal-ai/flux-2-pro',
@@ -416,16 +444,19 @@ test('результат без размеров списывается по р�
 
     expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
         ->and($generation->getMedia(ImageGeneration::RESULT_COLLECTION))->toHaveCount(1)
-        ->and($generation->charged_amount)->toBe(600)
-        ->and($generation->provider_cost)->toBe(300)
-        ->and($user->refresh()->balance)->toBe(100_000 - 600)
+        ->and($generation->charged_amount)->toBe(338)
+        ->and($generation->provider_cost)->toBe(169)
+        ->and($user->refresh()->balance)->toBe(100_000 - 338)
         ->and(balanceMatchesJournal($user))->toBeTrue();
+
+    Log::shouldHaveReceived('warning')->once();
 });
 
-test('размер файла результата берётся из параметров и у модели с ценой вне площади', function (): void {
-    fakeQueueResponses(images: [
-        ['url' => 'https://storage.fal.test/first.jpg', 'width' => null, 'height' => null],
-    ]);
+test('площадь скачанного файла сохраняется свойством медиатеки', function (): void {
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.jpg']],
+        resultContents: imageBytes(width: 1024, height: 768),
+    );
 
     $imageModel = ImageModel::factory()->create([
         'model_code' => 'openai/gpt-image-2',
@@ -453,6 +484,43 @@ test('размер файла результата берётся из пара�
 
     expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
         ->and($media?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(1024 * 768);
+});
+
+test('площадь скачанного файла становится входной при отправке результата на изменение', function (): void {
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.png']],
+        resultContents: imageBytes(width: 2048, height: 1152),
+    );
+
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $editModel = ImageModel::factory()->imageEdit()->create([
+        'model_code' => 'fal-ai/flux-2-pro/edit',
+        'markup_percent' => 0,
+        'price_rule' => app(ImagePriceRules::class)->forModel('fal-ai/flux-2-pro/edit'),
+        'provider_billing_unit' => 'processed megapixels',
+        'provider_unit_price' => 300_000,
+        'parameters' => [new ImageModelParameterData(name: ImageParameter::ImageSize, values: ['1024x1024'])],
+    ]);
+
+    $result = app(StartImageGeneration::class)->handle(
+        user: $generation->user,
+        request: new ImageGenerationRequestData(
+            imageModelId: $editModel->id,
+            prompt: 'Кот в скафандре',
+            parameters: [new ImageGenerationParameterData(name: ImageParameter::ImageSize, value: '1024x1024')],
+            imagesCount: 1,
+            sourceGenerationId: $generation->id,
+        ),
+    );
+
+    // Вход 2048 × 1152 и выход 1024 × 1024 дают 3,25 Мп, округляемые вверх
+    // до четырёх: первая единица целиком плюс три половины — 2,5 единицы
+    // по 0,03 $. Предполагаемая площадь входа 1024 × 1024 дала бы 450 копеек.
+    expect(ImageGeneration::query()->findOrFail($result->generationId)->held_amount)->toBe(750);
 });
 
 test('удаление генерации убирает файлы, но сохраняет запись и списание', function (): void {

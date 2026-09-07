@@ -8,12 +8,15 @@ use App\Actions\Billing\HoldFunds;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
 use App\Data\Image\ImageGenerationStartResultData;
+use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationStatus;
+use App\Enums\ImageParameter;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\ApplicationSettings;
+use App\Support\ImageSizeCalculator;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
@@ -73,18 +76,27 @@ final class StartImageGeneration
             return ImageGenerationStartResultData::concurrencyLimit($pendingCount);
         }
 
+        $parameters = $this->fittedParameters(imageModel: $imageModel, parameters: $request->parameters);
+
         $amount = $this->estimatePrice->handle(
             imageModel: $imageModel,
-            parameters: $request->parameters,
+            parameters: $parameters,
             imagesCount: $request->imagesCount,
             inputPixels: $this->sourcePixels(request: $request, sourceImage: $sourceImage),
+            prompt: $request->prompt,
         );
 
         if ($amount === null) {
             return ImageGenerationStartResultData::modelUnavailable();
         }
 
-        $result = $this->startWithHold(user: $user, imageModel: $imageModel, request: $request, amount: $amount);
+        $result = $this->startWithHold(
+            user: $user,
+            imageModel: $imageModel,
+            request: $request,
+            parameters: $parameters,
+            amount: $amount,
+        );
 
         if ($result->isStarted && $result->generationId !== null) {
             $generation = ImageGeneration::query()->findOrFail($result->generationId);
@@ -98,18 +110,53 @@ final class StartImageGeneration
     }
 
     /**
+     * Выбранные параметры с размером, вписанным в ограничения модели. Дальше
+     * от этого числа идут и запрос провайдеру, и история, и списание: провайдер
+     * принимает явную пару сторон, а не пресет, и молча подгоняет размер
+     * под свои ограничения, если их нарушить. Модель, задающая размер
+     * соотношением сторон и разрешением, ничего не меняет.
+     *
+     * @param  array<int, ImageGenerationParameterData>  $parameters
+     * @return array<int, ImageGenerationParameterData>
+     */
+    private function fittedParameters(ImageModel $imageModel, array $parameters): array
+    {
+        $size = ImageSizeCalculator::resolve(parameters: $parameters, limits: $imageModel->size_limits);
+
+        if (! $size instanceof ImageSizeData || $imageModel->parameter(ImageParameter::ImageSize) === null) {
+            return $parameters;
+        }
+
+        $fitted = [];
+
+        foreach ($parameters as $parameter) {
+            $fitted[] = $parameter->name === ImageParameter::ImageSize
+                ? new ImageGenerationParameterData(
+                    name: ImageParameter::ImageSize,
+                    value: sprintf('%dx%d', $size->width, $size->height),
+                )
+                : $parameter;
+        }
+
+        return $fitted;
+    }
+
+    /**
      * Запись генерации и удержание под неё создаются одной транзакцией:
      * генерации без удержания и удержания без генерации быть не может.
      * Наценка запоминается в самой генерации: списание и последующая сверка
      * считаются по ней, а не по наценке, действующей на момент расчёта.
+     *
+     * @param  array<int, ImageGenerationParameterData>  $parameters  параметры с вписанным размером
      */
     private function startWithHold(
         User $user,
         ImageModel $imageModel,
         ImageGenerationRequestData $request,
+        array $parameters,
         int $amount,
     ): ImageGenerationStartResultData {
-        return $this->connection->transaction(function () use ($user, $imageModel, $request, $amount): ImageGenerationStartResultData {
+        return $this->connection->transaction(function () use ($user, $imageModel, $request, $parameters, $amount): ImageGenerationStartResultData {
             $holdResult = $this->holdFunds->handle(
                 user: $user,
                 amount: $amount,
@@ -129,7 +176,7 @@ final class StartImageGeneration
             $generation->prompt = $request->prompt;
             $generation->parameters = new DataCollection(
                 dataClass: ImageGenerationParameterData::class,
-                items: $request->parameters,
+                items: $parameters,
             );
             $generation->images_count = $request->imagesCount;
             $generation->held_amount = $amount;

@@ -7,10 +7,10 @@ namespace Database\Factories;
 use App\Data\Image\ImageModelParameterData;
 use App\Data\Image\ImagePriceMultiplierData;
 use App\Data\Image\ImagePriceRuleData;
-use App\Data\Image\ImagePriceTierData;
-use App\Enums\ImageBillingUnit;
+use App\Data\Image\ImagePriceStepData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
+use App\Enums\ImagePriceFormula;
 use App\Enums\MediaSourceImageField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
@@ -26,8 +26,8 @@ class ImageModelFactory extends Factory
      * Define the model's default state.
      *
      * Модель по умолчанию доступна для новых запросов: она есть в перечне,
-     * включена администратором и доступна у провайдера. Цены правила расчёта
-     * заданы в тысячных долях копейки за единицу тарификации.
+     * включена администратором и доступна у провайдера. Ожидаемая цена
+     * провайдера задана в тысячных долях копейки за единицу тарификации.
      *
      * @return array<string, mixed>
      */
@@ -46,7 +46,14 @@ class ImageModelFactory extends Factory
             'name' => null,
             'description' => null,
             'sort_order' => 0,
-            'price_rule' => new ImagePriceRuleData(unit: ImageBillingUnit::Image, price: 400_000),
+            'price_rule' => new ImagePriceRuleData(
+                formula: ImagePriceFormula::PerImage,
+                expectedUnit: 'images',
+                expectedUnitPrice: 400_000,
+            ),
+            'provider_billing_unit' => 'images',
+            'provider_unit_price' => 400_000,
+            'size_limits' => null,
             'source_image_field' => null,
             'max_images' => 4,
             'parameters' => [
@@ -119,7 +126,13 @@ class ImageModelFactory extends Factory
     public function megapixel(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'price_rule' => new ImagePriceRuleData(unit: ImageBillingUnit::Megapixel, price: 300_000),
+            'price_rule' => new ImagePriceRuleData(
+                formula: ImagePriceFormula::PerArea,
+                expectedUnit: 'megapixels',
+                expectedUnitPrice: 300_000,
+            ),
+            'provider_billing_unit' => 'megapixels',
+            'provider_unit_price' => 300_000,
             'parameters' => [
                 new ImageModelParameterData(
                     name: ImageParameter::AspectRatio,
@@ -134,19 +147,22 @@ class ImageModelFactory extends Factory
     }
 
     /**
-     * Модель со ступенями цены по площади результата.
+     * Модель со ступенями числа единиц по площади результата.
      */
     public function tiered(): static
     {
         return $this->state(fn (array $attributes): array => [
             'price_rule' => new ImagePriceRuleData(
-                unit: ImageBillingUnit::Image,
-                price: 1_350_000,
-                tiers: [
-                    new ImagePriceTierData(maxPixels: 2359296, price: 675_000),
-                    new ImagePriceTierData(maxPixels: 4194304, price: 1_350_000),
+                formula: ImagePriceFormula::PerAreaSteps,
+                expectedUnit: 'units',
+                expectedUnitPrice: 675_000,
+                steps: [
+                    new ImagePriceStepData(maxPixels: 2359296, units: 1000),
+                    new ImagePriceStepData(maxPixels: 4194304, units: 2000),
                 ],
             ),
+            'provider_billing_unit' => 'units',
+            'provider_unit_price' => 675_000,
         ]);
     }
 
@@ -157,8 +173,9 @@ class ImageModelFactory extends Factory
     {
         return $this->state(fn (array $attributes): array => [
             'price_rule' => new ImagePriceRuleData(
-                unit: ImageBillingUnit::Image,
-                price: 400_000,
+                formula: ImagePriceFormula::PerImage,
+                expectedUnit: 'images',
+                expectedUnitPrice: 400_000,
                 multipliers: [
                     new ImagePriceMultiplierData(
                         parameter: ImageParameter::Resolution,
@@ -176,12 +193,23 @@ class ImageModelFactory extends Factory
     }
 
     /**
-     * Модель без правила расчёта: её цену объявить нельзя.
+     * Модель без формулы количества единиц: её цену объявить нельзя.
      */
     public function withoutPriceRule(): static
     {
         return $this->state(fn (array $attributes): array => [
             'price_rule' => null,
+        ]);
+    }
+
+    /**
+     * Модель, цену которой провайдер не отдал: посчитать генерацию нечем.
+     */
+    public function withoutProviderPrice(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'provider_billing_unit' => null,
+            'provider_unit_price' => null,
         ]);
     }
 

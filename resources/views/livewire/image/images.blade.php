@@ -79,7 +79,7 @@
                 @endif
 
                 <div>
-                    <x-textarea wire:model="prompt" label="Промпт" rows="4" placeholder="Опишите, что нужно получить" />
+                    <x-textarea wire:model.live.debounce.750ms="prompt" label="Промпт" rows="4" placeholder="Опишите, что нужно получить" />
                     <x-error property="prompt" class="mt-2" />
                 </div>
 
@@ -94,6 +94,12 @@
                                 select="label:label|value:value"
                             />
                         @endforeach
+
+                        @if ($this->resultSize !== null && $this->selectedModel->parameter(\App\Enums\ImageParameter::ImageSize) !== null)
+                            <p class="text-xs text-slate-500 dark:text-zinc-400">
+                                Размер результата: {{ $this->resultSize->width }} × {{ $this->resultSize->height }}
+                            </p>
+                        @endif
 
                         @if ($this->selectedModel->supportsMultipleImages())
                             <x-select.styled

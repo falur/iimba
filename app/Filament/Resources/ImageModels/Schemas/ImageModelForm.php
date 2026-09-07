@@ -8,6 +8,7 @@ use App\Data\Image\ImageModelParameterData;
 use App\Enums\MediaSourceImageField;
 use App\Models\ImageModel;
 use App\Support\ImagePriceRuleSummary;
+use App\Support\Money;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -37,9 +38,14 @@ class ImageModelForm
                             ->formatStateUsing(fn (ImageModel $record): string => $record->mode->label())
                             ->disabled(),
 
-                        TextInput::make('billing_unit')
-                            ->label('Единица тарификации')
-                            ->formatStateUsing(fn (ImageModel $record): string => $record->billingUnit()?->label() ?? 'не задана')
+                        TextInput::make('provider_billing_unit')
+                            ->label('Единица тарификации у провайдера')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->billingUnit() ?? 'не получена')
+                            ->disabled(),
+
+                        TextInput::make('provider_unit_price')
+                            ->label('Цена провайдера за единицу')
+                            ->formatStateUsing(fn (ImageModel $record): string => self::unitPrice($record))
                             ->disabled(),
 
                         TextInput::make('source_image_field')
@@ -48,7 +54,7 @@ class ImageModelForm
                             ->disabled(),
 
                         Textarea::make('price_rule')
-                            ->label('Правило расчёта цены')
+                            ->label('Формула количества единиц')
                             ->formatStateUsing(fn (ImageModel $record): string => ImagePriceRuleSummary::of($record))
                             ->rows(3)
                             ->columnSpanFull()
@@ -104,6 +110,17 @@ class ImageModelForm
                             ->helperText('Пустое поле — показывается описание провайдера.'),
                     ]),
             ]);
+    }
+
+    /**
+     * Цена провайдера за единицу тарификации словами администратора.
+     * Без неё генерацию посчитать нечем, и модель новых запросов не принимает.
+     */
+    private static function unitPrice(ImageModel $record): string
+    {
+        $unitPrice = $record->unitPrice();
+
+        return $unitPrice === null ? 'не получена' : Money::format(Money::fromThousandths($unitPrice));
     }
 
     /**

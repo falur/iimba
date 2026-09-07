@@ -4,55 +4,84 @@ declare(strict_types=1);
 
 namespace App\Data\Image;
 
-use App\Enums\ImageBillingUnit;
+use App\Enums\ImagePriceFormula;
 use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\LaravelData\Data;
 
 /**
- * Правило расчёта цены генерации у провайдера. Провайдер публикует формулу
- * только текстом на странице модели, поэтому правило задаётся настройкой
- * приложения, а синхронизация переносит его в каталог.
+ * Формула количества единиц тарификации. Цену за единицу и название единицы
+ * даёт провайдер, а формулу он публикует только текстом на странице модели,
+ * поэтому она задаётся настройкой приложения, а синхронизация переносит её
+ * в каталог.
  *
- * Цены хранятся в тысячных долях копейки: `price` — цена единицы тарификации,
- * `firstPrice` — цена первой единицы, если она отличается. Ступени задают цену
- * по площади результата, множители — надбавку за значение параметра, а признак
- * учёта входа включает в счёт мегапиксели исходного изображения.
+ * Ступени и значения таблицы заданы в тысячных долях единицы, множители —
+ * в тысячных долях. Ожидаемые единица и цена провайдера нужны только сверке:
+ * их расхождение с пришедшим расчёт не меняет.
  */
 final class ImagePriceRuleData extends Data
 {
+    /** Доля единицы, в которой заданы ступени и значения таблицы. */
+    public const int UNIT_SCALE = 1000;
+
     /**
-     * @param  array<int, ImagePriceTierData>  $tiers  ступени цены по площади результата
+     * @param  string  $expectedUnit  ожидаемое название единицы у провайдера
+     * @param  int  $expectedUnitPrice  ожидаемая цена за единицу в тысячных долях копейки
+     * @param  bool  $roundsAreaUp  округляет ли провайдер площадь вверх до целой единицы
+     * @param  int  $extraUnitNumerator  числитель доли каждой единицы сверх первой
+     * @param  int  $extraUnitDenominator  знаменатель той же доли
+     * @param  array<int, ImagePriceStepData>  $steps  ступени числа единиц по площади результата
      * @param  array<int, ImagePriceMultiplierData>  $multipliers  множители по значению параметра
-     * @param  array<int, ImagePriceMatrixEntryData>  $matrix  цены по сочетанию значений параметров
+     * @param  array<int, ImagePriceMatrixEntryData>  $matrix  число единиц по сочетанию значений параметров
+     * @param  bool  $countsInput  тарифицируется ли площадь исходного изображения
+     * @param  int  $promptTokenUnitsPerMillion  надбавка за токены промпта: единиц на миллион токенов
      * @param  array<string, array<int, string>>  $values  значения параметров, цену которых приложение знает
-     * @param  int|null  $inputPrice  цена входного изображения, если провайдер тарифицирует его отдельно
      */
     public function __construct(
-        public ImageBillingUnit $unit,
-        public int $price,
-        public ?int $firstPrice = null,
-        #[DataCollectionOf(ImagePriceTierData::class)]
-        public array $tiers = [],
+        public ImagePriceFormula $formula,
+        public string $expectedUnit,
+        public int $expectedUnitPrice,
+        public bool $roundsAreaUp = false,
+        public int $extraUnitNumerator = 1,
+        public int $extraUnitDenominator = 1,
+        #[DataCollectionOf(ImagePriceStepData::class)]
+        public array $steps = [],
         #[DataCollectionOf(ImagePriceMultiplierData::class)]
         public array $multipliers = [],
-        public bool $countsInput = false,
         #[DataCollectionOf(ImagePriceMatrixEntryData::class)]
         public array $matrix = [],
+        public bool $countsInput = false,
+        public int $promptTokenUnitsPerMillion = 0,
         public array $values = [],
-        public ?int $inputPrice = null,
     ) {}
 
     /**
-     * Цена изображения по ценовой таблице или `null`, если сочетание значений
-     * в таблице не описано.
+     * Число единиц изображения такой площади по ступеням, в тысячных долях
+     * единицы. Результат крупнее всех ступеней считается по самой дорогой
+     * из них, чтобы не занизить счёт.
+     */
+    public function unitsForArea(int $pixels): int
+    {
+        foreach ($this->steps as $step) {
+            if ($step->covers($pixels)) {
+                return $step->units;
+            }
+        }
+
+        return $this->highestStepUnits();
+    }
+
+    /**
+     * Число единиц изображения по таблице в тысячных долях единицы или `null`,
+     * если сочетание значений в таблице не описано: цену такого сочетания
+     * приложение объявить не может.
      *
      * @param  array<string, string>  $values  выбранные значения параметров
      */
-    public function priceForValues(array $values): ?int
+    public function unitsForValues(array $values): ?int
     {
         foreach ($this->matrix as $entry) {
             if ($entry->matches($values)) {
-                return $entry->price;
+                return $entry->units;
             }
         }
 
@@ -60,39 +89,16 @@ final class ImagePriceRuleData extends Data
     }
 
     /**
-     * Цена первой единицы тарификации: у части моделей она дороже последующих.
+     * Наибольшее число единиц среди ступеней.
      */
-    public function firstUnitPrice(): int
+    private function highestStepUnits(): int
     {
-        return $this->firstPrice ?? $this->price;
-    }
+        $units = 0;
 
-    /**
-     * Цена изображения такой площади по ступеням; без ступеней — базовая цена.
-     */
-    public function priceForArea(int $pixels): int
-    {
-        foreach ($this->tiers as $tier) {
-            if ($tier->covers($pixels)) {
-                return $tier->price;
-            }
+        foreach ($this->steps as $step) {
+            $units = max($units, $step->units);
         }
 
-        return $this->tiers === [] ? $this->price : $this->highestTierPrice();
-    }
-
-    /**
-     * Наибольшая цена среди ступеней: результат крупнее всех ступеней
-     * оценивается по самой дорогой, чтобы не занизить счёт.
-     */
-    private function highestTierPrice(): int
-    {
-        $price = $this->price;
-
-        foreach ($this->tiers as $tier) {
-            $price = max($price, $tier->price);
-        }
-
-        return $price;
+        return $units;
     }
 }

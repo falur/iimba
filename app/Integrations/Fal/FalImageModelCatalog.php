@@ -6,16 +6,18 @@ namespace App\Integrations\Fal;
 
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\ImageModelDescriptionData;
+use App\Data\Provider\MediaModelPriceData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\MediaSourceImageField;
 
 /**
- * Сборка описаний моделей изображений из метаданных и схемы входа. Цен здесь
- * нет: провайдер публикует формулу только текстом, а правило расчёта приходит
- * из настройки приложения.
+ * Сборка описаний моделей изображений из метаданных, схемы входа и цен
+ * провайдера. Формулы количества единиц здесь нет: её провайдер публикует
+ * только текстом, и она приходит из настройки приложения.
  *
- * Модель не поддерживается, если приложение не знает её режим работы либо
- * модель изменения не принимает исходное изображение известным полем.
+ * Модель не поддерживается, если приложение не знает её режим работы, если
+ * модель изменения не принимает исходное изображение известным полем или если
+ * провайдер не отдал её цену за единицу: посчитать такую генерацию нечем.
  * Неподдерживаемое описание дальше не передаётся — его код возвращается
  * отдельным списком, чтобы синхронизация могла отключить ранее импортированную
  * запись, но новой не создавать.
@@ -26,9 +28,10 @@ final class FalImageModelCatalog
 
     /**
      * @param  array<string, array<array-key, mixed>>  $items  модели провайдера по коду эндпоинта
+     * @param  array<string, MediaModelPriceData>  $prices  цены провайдера по коду эндпоинта
      * @param  array<int, string>  $modelCodes  коды моделей перечня приложения
      */
-    public function fromItems(array $items, array $modelCodes): ImageModelCatalogData
+    public function fromItems(array $items, array $prices, array $modelCodes): ImageModelCatalogData
     {
         $descriptions = [];
         $missingModelCodes = [];
@@ -41,7 +44,11 @@ final class FalImageModelCatalog
                 continue;
             }
 
-            $description = $this->describe(modelCode: $modelCode, item: $items[$modelCode]);
+            $description = $this->describe(
+                modelCode: $modelCode,
+                item: $items[$modelCode],
+                price: $prices[$modelCode] ?? null,
+            );
 
             if (! $description instanceof ImageModelDescriptionData) {
                 $unsupportedModelCodes[] = $modelCode;
@@ -64,8 +71,12 @@ final class FalImageModelCatalog
      *
      * @param  array<array-key, mixed>  $item
      */
-    private function describe(string $modelCode, array $item): ?ImageModelDescriptionData
+    private function describe(string $modelCode, array $item, ?MediaModelPriceData $price): ?ImageModelDescriptionData
     {
+        if (! $price instanceof MediaModelPriceData) {
+            return null;
+        }
+
         $metadata = $item['metadata'] ?? null;
         $metadata = is_array($metadata) ? $metadata : [];
 
@@ -90,7 +101,10 @@ final class FalImageModelCatalog
             maxImages: $this->inputSchema->maxImagesOf($schema),
             parameters: $this->inputSchema->parametersOf($schema),
             isDeprecated: $this->isDeprecated($metadata),
+            billingUnit: $price->billingUnit,
+            unitPrice: $price->unitPrice,
             sourceImageField: $sourceImageField,
+            sizeLimits: $this->inputSchema->sizeLimitsOf($schema),
         );
     }
 

@@ -46,10 +46,10 @@ function fakeSectionProvider(): void
     Http::fake([
         'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
         'queue.fal.test/*/requests/*' => Http::response(['images' => [
-            ['url' => 'https://storage.fal.test/result.png', 'width' => 1024, 'height' => 1024],
+            ['url' => 'https://storage.fal.test/result.png'],
         ]]),
         'queue.fal.test/*' => Http::response(['request_id' => 'req-42']),
-        'storage.fal.test/*' => Http::response('содержимое-изображения'),
+        'storage.fal.test/*' => Http::response(imageBytes(width: 1024, height: 1024)),
     ]);
 }
 

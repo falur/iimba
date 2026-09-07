@@ -186,7 +186,7 @@ test('неизвестное состояние запроса считаетс�
         ->and($result->failureReason)->toBe(MediaFailureReason::ProviderError);
 });
 
-test('результат приходит изображениями с их фактическими размерами', function (): void {
+test('результат приходит адресами изображений, а размер провайдера не переносится', function (): void {
     Http::fake([
         'queue.fal.test/fal-ai/nano-banana-2/requests/req-42' => Http::response(['images' => [
             ['url' => 'https://storage.fal.test/first.png', 'width' => 1024, 'height' => 1024],
@@ -199,10 +199,7 @@ test('результат приходит изображениями с их ф�
     expect($result->isCompleted)->toBeTrue()
         ->and($result->images)->toHaveCount(2)
         ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.png')
-        ->and($result->images[0]->width)->toBe(1024)
-        ->and($result->images[0]->height)->toBe(1024)
-        ->and($result->images[1]->width)->toBe(1280)
-        ->and($result->images[1]->height)->toBe(720);
+        ->and($result->images[1]->url)->toBe('https://storage.fal.test/second.png');
 });
 
 test('состояние и результат запроса читаются по владельцу и приложению', function (string $method, string $suffix): void {
@@ -232,9 +229,7 @@ test('изображение без размеров остаётся в рез�
 
     expect($result->isCompleted)->toBeTrue()
         ->and($result->images)->toHaveCount(1)
-        ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.jpg')
-        ->and($result->images[0]->width)->toBeNull()
-        ->and($result->images[0]->height)->toBeNull();
+        ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.jpg');
 });
 
 test('результат без изображений считается отказом провайдера', function (): void {

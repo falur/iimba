@@ -9,6 +9,7 @@ use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\ImagePriceRuleSummary;
+use App\Support\Money;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -20,6 +21,17 @@ use Illuminate\Contracts\Auth\Guard;
 
 class ImageModelsTable
 {
+    /**
+     * Цена провайдера за единицу тарификации словами администратора.
+     * Без неё генерацию посчитать нечем, и модель новых запросов не принимает.
+     */
+    private static function unitPrice(ImageModel $imageModel): string
+    {
+        $unitPrice = $imageModel->unitPrice();
+
+        return $unitPrice === null ? 'не получена' : Money::format(Money::fromThousandths($unitPrice));
+    }
+
     public static function configure(Table $table): Table
     {
         return $table
@@ -39,12 +51,16 @@ class ImageModelsTable
                     ->searchable()
                     ->getStateUsing(fn (ImageModel $record): string => $record->displayName()),
 
-                TextColumn::make('billing_unit')
-                    ->label('Единица')
-                    ->getStateUsing(fn (ImageModel $record): string => $record->billingUnit()?->label() ?? 'не задана'),
+                TextColumn::make('provider_billing_unit')
+                    ->label('Единица провайдера')
+                    ->getStateUsing(fn (ImageModel $record): string => $record->billingUnit() ?? 'не получена'),
+
+                TextColumn::make('provider_unit_price')
+                    ->label('Цена провайдера за единицу')
+                    ->getStateUsing(fn (ImageModel $record): string => self::unitPrice($record)),
 
                 TextColumn::make('price_rule')
-                    ->label('Цена провайдера')
+                    ->label('Формула расчёта')
                     ->wrap()
                     ->getStateUsing(fn (ImageModel $record): string => ImagePriceRuleSummary::of($record)),
 

@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace App\Integrations\Fal;
 
 use App\Data\Image\ImageModelParameterData;
+use App\Data\Image\ImageSizeLimitsData;
 use App\Enums\ImageParameter;
 use App\Enums\MediaSourceImageField;
 use App\Models\ImageModel;
 
 /**
  * Разбор схемы входа модели у провайдера. Приложение берёт из неё только те
- * параметры, которые умеет показать и оценить, и только их перечисления
- * допустимых значений. Прочие параметры схемы отбрасываются и в запрос
- * не уходят: провайдер применяет к ним свои значения по умолчанию.
+ * параметры, которые умеет показать и оценить, их перечисления допустимых
+ * значений и ограничения размера результата. Прочие параметры схемы
+ * отбрасываются и в запрос не уходят: провайдер применяет к ним свои значения
+ * по умолчанию.
  */
 final class FalImageInputSchema
 {
@@ -67,6 +69,28 @@ final class FalImageInputSchema
     }
 
     /**
+     * Ограничения размера результата из расширения схемы. Объявляет их
+     * не каждая модель: их отсутствие — норма, а не признак неподдерживаемой
+     * модели.
+     */
+    public function sizeLimitsOf(mixed $schema): ?ImageSizeLimitsData
+    {
+        $extension = $this->extensionOf($this->inputProperties($schema)[ImageParameter::ImageSize->value] ?? null);
+
+        $limits = new ImageSizeLimitsData(
+            minArea: $this->positiveOf($extension['min_area'] ?? null),
+            maxArea: $this->positiveOf($extension['max_area'] ?? null),
+            minWidth: $this->positiveOf($extension['min_width'] ?? null),
+            maxWidth: $this->positiveOf($extension['max_width'] ?? null),
+            minHeight: $this->positiveOf($extension['min_height'] ?? null),
+            maxHeight: $this->positiveOf($extension['max_height'] ?? null),
+            multipleOf: $this->positiveOf($extension['multiple_of'] ?? null),
+        );
+
+        return $limits->isEmpty() ? null : $limits;
+    }
+
+    /**
      * Как модель принимает исходное изображение: одним адресом или списком.
      * Модель изменения без такого поля приложению не подходит.
      */
@@ -81,6 +105,45 @@ final class FalImageInputSchema
         }
 
         return null;
+    }
+
+    /**
+     * Поля расширения провайдера внутри описания свойства. Провайдер кладёт
+     * его то прямо в свойство, то в один из вариантов типа, поэтому расширения
+     * собираются по всему описанию.
+     *
+     * @return array<string, mixed>
+     */
+    private function extensionOf(mixed $description): array
+    {
+        if (! is_array($description)) {
+            return [];
+        }
+
+        $extension = [];
+
+        foreach ($description as $key => $value) {
+            if (! is_array($value)) {
+                continue;
+            }
+
+            foreach ($key === 'x-fal' ? $value : $this->extensionOf($value) as $field => $limit) {
+                if (is_string($field)) {
+                    $extension[$field] = $limit;
+                }
+            }
+        }
+
+        return $extension;
+    }
+
+    /**
+     * Положительная целая граница или `null`: ноль и отрицательное границей
+     * не являются.
+     */
+    private function positiveOf(mixed $value): ?int
+    {
+        return is_int($value) && $value > 0 ? $value : null;
     }
 
     /**

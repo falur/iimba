@@ -104,7 +104,7 @@ test('администратор правит наши поля, а данные
         ->and($imageModel->description)->toBe('Понятное описание')
         ->and($imageModel->sort_order)->toBe(3)
         ->and($imageModel->provider_name)->toBe('Название провайдера')
-        ->and($imageModel->price_rule?->price)->toBe(400_000)
+        ->and($imageModel->price_rule?->expectedUnitPrice)->toBe(400_000)
         ->and($imageModel->displayName())->toBe('Понятное название');
 });
 
@@ -146,11 +146,16 @@ test('администратор запускает синхронизацию �
     $this->actingAs(administrator());
 
     Config::set('fal.pricing', [
-        'fal-ai/nano-banana-2' => ['unit' => 'image', 'price' => '0.04'],
+        'fal-ai/nano-banana-2' => ['formula' => 'per_image', 'expected_unit' => 'images', 'expected_price' => '0.04'],
     ]);
 
     Http::fake([
-        'fal.test/v1/models*' => Http::response(['models' => [[
+        'fal.test/v1/models/pricing*' => Http::response(['prices' => [[
+            'endpoint_id' => 'fal-ai/nano-banana-2',
+            'unit' => 'images',
+            'unit_price' => '0.04',
+        ]], 'has_more' => false, 'next_cursor' => null]),
+        'fal.test/v1/models?*' => Http::response(['models' => [[
             'endpoint_id' => 'fal-ai/nano-banana-2',
             'metadata' => [
                 'display_name' => 'Nano Banana 2',
