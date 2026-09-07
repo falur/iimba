@@ -8,10 +8,7 @@ use App\Enums\ImageGenerationMode;
 use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
 use App\Models\User;
-use App\Support\ImagePriceRuleSummary;
-use App\Support\Money;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -19,50 +16,33 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Auth\Guard;
 
-class ImageModelsTable
+final class ImageModelsTable
 {
-    /**
-     * Цена провайдера за единицу тарификации словами администратора.
-     * Без неё генерацию посчитать нечем, и модель новых запросов не принимает.
-     */
-    private static function unitPrice(ImageModel $imageModel): string
-    {
-        $unitPrice = $imageModel->unitPrice();
-
-        return $unitPrice === null ? 'не получена' : Money::format(Money::fromThousandths($unitPrice));
-    }
-
     public static function configure(Table $table): Table
     {
         return $table
             ->columns([
+                ToggleColumn::make('is_active')
+                    ->label('Включена')
+                    ->disabled(fn (ImageModel $record, Guard $guard): bool => ! self::canUpdate(record: $record, guard: $guard))
+                    ->tooltip(fn (ImageModel $record): ?string => $record->isAvailableForNewRequests() || ! $record->is_active
+                        ? null
+                        : 'Модель включена, но недоступна: она снята с перечня или недоступна у провайдера.'),
+
                 TextColumn::make('model_code')
                     ->label('Код модели')
                     ->searchable()
                     ->sortable(),
 
-                TextColumn::make('mode')
-                    ->label('Режим')
-                    ->badge()
-                    ->formatStateUsing(fn (ImageModel $record): string => $record->mode->label()),
+                TextColumn::make('markup_percent')
+                    ->label('Наценка')
+                    ->suffix('%')
+                    ->placeholder('По умолчанию')
+                    ->sortable(),
 
-                TextColumn::make('name')
-                    ->label('Название для пользователя')
-                    ->searchable()
-                    ->getStateUsing(fn (ImageModel $record): string => $record->displayName()),
-
-                TextColumn::make('provider_billing_unit')
-                    ->label('Единица провайдера')
-                    ->getStateUsing(fn (ImageModel $record): string => $record->billingUnit() ?? 'не получена'),
-
-                TextColumn::make('provider_unit_price')
-                    ->label('Цена провайдера за единицу')
-                    ->getStateUsing(fn (ImageModel $record): string => self::unitPrice($record)),
-
-                TextColumn::make('price_rule')
-                    ->label('Формула расчёта')
-                    ->wrap()
-                    ->getStateUsing(fn (ImageModel $record): string => ImagePriceRuleSummary::of($record)),
+                TextColumn::make('provider')
+                    ->label('Провайдер')
+                    ->formatStateUsing(fn (ImageModel $record): string => $record->provider->label()),
 
                 TextColumn::make('provider_status')
                     ->label('У провайдера')
@@ -73,17 +53,6 @@ class ImageModelsTable
                         ModelProviderStatus::Deprecated => 'warning',
                         ModelProviderStatus::Missing, ModelProviderStatus::Unsupported => 'danger',
                     }),
-
-                ToggleColumn::make('is_active')
-                    ->label('Включена')
-                    ->disabled(fn (ImageModel $record, Guard $guard): bool => ! self::canUpdate(record: $record, guard: $guard))
-                    ->tooltip(fn (ImageModel $record): ?string => $record->isAvailableForNewRequests() || ! $record->is_active
-                        ? null
-                        : 'Модель включена, но недоступна: она снята с перечня или недоступна у провайдера.'),
-
-                IconColumn::make('is_listed')
-                    ->label('В перечне')
-                    ->boolean(),
 
                 TextColumn::make('synced_at')
                     ->label('Синхронизация')
@@ -124,7 +93,7 @@ class ImageModelsTable
             ])
             ->defaultSort('sort_order')
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->icon('heroicon-o-pencil-square')->iconButton()->tooltip('Изменить'),
             ]);
     }
 

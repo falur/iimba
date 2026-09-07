@@ -71,7 +71,7 @@ class ImageGenerationsRelationManager extends RelationManager
             ->defaultSort(column: 'created_at', direction: 'desc')
             ->headerActions([])
             ->recordActions([
-                Action::make('open')
+                Action::make('open')->iconButton()->tooltip('Открыть')
                     ->label('Открыть')
                     ->icon('heroicon-o-arrow-top-right-on-square')
                     ->url(fn (ImageGeneration $record): string => ImageGenerationResource::getUrl(name: 'view', parameters: ['record' => $record])),

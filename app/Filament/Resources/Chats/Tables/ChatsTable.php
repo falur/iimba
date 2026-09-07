@@ -120,7 +120,7 @@ class ChatsTable
             ])
             ->defaultSort(column: 'last_message_at', direction: 'desc')
             ->recordActions([
-                ViewAction::make(),
+                ViewAction::make()->icon('heroicon-o-eye')->iconButton()->tooltip('Просмотр'),
             ]);
     }
 

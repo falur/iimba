@@ -106,7 +106,7 @@ class BalanceOperationsTable
             ])
             ->defaultSort(column: 'created_at', direction: 'desc')
             ->recordActions([
-                ViewAction::make()
+                ViewAction::make()->icon('heroicon-o-eye')->iconButton()->tooltip('Просмотр')
                     ->modalHeading('Денежная операция')
                     ->schema([
                         TextEntry::make('created_at')->label('Дата')->dateTime('d.m.Y H:i:s'),

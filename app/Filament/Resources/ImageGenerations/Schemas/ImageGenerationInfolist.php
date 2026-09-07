@@ -15,14 +15,20 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
-class ImageGenerationInfolist
+final class ImageGenerationInfolist
 {
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Генерация')
+            Section::make('Генерация')->columnSpanFull()
                 ->columns(3)
                 ->schema([
+                    TextEntry::make('id')->label('ID генерации'),
+                    TextEntry::make('user_id')->label('ID пользователя'),
+                    TextEntry::make('image_model_id')->label('ID модели'),
+                    TextEntry::make('provider_request_id')->label('ID запроса провайдера')->placeholder('нет')->copyable(),
+                    TextEntry::make('imageModel.provider')->label('Провайдер')
+                        ->formatStateUsing(fn (ImageGeneration $record): string => $record->imageModel->provider->label()),
                     TextEntry::make('user.email')->label('Пользователь'),
 
                     TextEntry::make('imageModel.model_code')->label('Модель'),
@@ -44,6 +50,9 @@ class ImageGenerationInfolist
                         ->formatStateUsing(fn (ImageGeneration $record): string => $record->failure_reason?->label() ?? 'нет'),
 
                     TextEntry::make('created_at')->label('Создана')->dateTime('d.m.Y H:i'),
+
+                    TextEntry::make('started_at')->label('Начата')->dateTime('d.m.Y H:i:s')->placeholder('не начата'),
+                    TextEntry::make('updated_at')->label('Обновлена')->dateTime('d.m.Y H:i:s'),
 
                     TextEntry::make('finished_at')
                         ->label('Завершена')
@@ -67,9 +76,11 @@ class ImageGenerationInfolist
                         ->formatStateUsing(fn (ImageGeneration $record): string => self::parameters($record)),
                 ]),
 
-            Section::make('Деньги')
+            Section::make('Деньги')->columnSpanFull()
                 ->columns(4)
                 ->schema([
+                    TextEntry::make('markup_percent')->label('Наценка, %'),
+
                     TextEntry::make('held_amount')
                         ->label('Удержано')
                         ->formatStateUsing(fn (ImageGeneration $record): string => Money::format($record->held_amount)),
@@ -114,7 +125,7 @@ class ImageGenerationInfolist
                         ->url(fn (ImageGeneration $record): ?string => self::chargeUrl($record)),
                 ]),
 
-            Section::make('Файлы')
+            Section::make('Файлы')->columnSpanFull()
                 ->columns(2)
                 ->schema([
                     ImageEntry::make('source')

@@ -7,6 +7,7 @@ use App\Enums\BalanceOperationType;
 use App\Enums\Permission;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Filament\Resources\BalanceOperations\Pages\ListBalanceOperations;
+use App\Filament\Resources\BalanceOperations\Widgets\BalanceOperationsStats;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\RelationManagers\BalanceOperationsRelationManager;
@@ -198,4 +199,32 @@ test('история операций скрыта от аккаунта без 
     $this->actingAs($withoutJournal);
 
     expect(BalanceOperationsRelationManager::canViewForRecord($account, EditUser::class))->toBeFalse();
+});
+
+test('графики показывают суммы за 30 дней и знак корректировок', function (): void {
+    $this->travelTo(now()->setDate(2026, 9, 7)->startOfDay());
+    $this->actingAs(administrator());
+    BalanceOperation::factory()->create(['amount' => 12345]);
+    BalanceOperation::factory()->charge(4567, 2000)->create();
+    BalanceOperation::factory()->create(['type' => BalanceOperationType::Adjustment, 'amount' => 1000]);
+    BalanceOperation::factory()->create([
+        'type' => BalanceOperationType::Adjustment,
+        'direction' => BalanceOperationDirection::Minus,
+        'amount' => 1500,
+    ]);
+    BalanceOperation::factory()->create(['amount' => 99999, 'created_at' => now()->subDays(30)]);
+    BalanceOperation::factory()->create(['amount' => 99999, 'created_at' => now()->addDay()]);
+
+    Livewire::test(ListBalanceOperations::class)
+        ->assertSeeLivewire(BalanceOperationsStats::class);
+    Livewire::test(BalanceOperationsStats::class)
+        ->assertSee('123,45 ₽')->assertSee('45,67 ₽')->assertSee('−5,00 ₽');
+});
+
+test('пустые графики показывают нули и недоступны без права журнала', function (): void {
+    $this->actingAs(administrator());
+    Livewire::test(BalanceOperationsStats::class)
+        ->assertSee('0,00 ₽');
+    $this->actingAs(givePermissions(User::factory()->withPassword()->create(), Permission::AdminAccess));
+    expect(BalanceOperationsStats::canView())->toBeFalse();
 });

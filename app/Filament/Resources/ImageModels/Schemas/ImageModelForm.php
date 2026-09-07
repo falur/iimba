@@ -15,7 +15,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
-class ImageModelForm
+final class ImageModelForm
 {
     public static function configure(Schema $schema): Schema
     {
@@ -25,6 +25,14 @@ class ImageModelForm
                     ->description('Перезаписываются синхронизацией и здесь не редактируются.')
                     ->columns(2)
                     ->schema([
+                        TextInput::make('id')->label('ID')->disabled(),
+                        TextInput::make('provider')->label('Провайдер')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->provider->label())->disabled(),
+                        TextInput::make('provider_status')->label('Состояние у провайдера')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->provider_status->label())->disabled(),
+                        Toggle::make('is_listed')->label('В перечне')->disabled(),
+                        Textarea::make('provider_description')->label('Описание провайдера')->columnSpanFull()->disabled(),
+
                         TextInput::make('model_code')
                             ->label('Код модели')
                             ->disabled(),
@@ -75,6 +83,25 @@ class ImageModelForm
                             ->rows(3)
                             ->columnSpanFull()
                             ->disabled(),
+                    ]),
+
+                Section::make('Технические данные')
+                    ->columnSpanFull()
+                    ->columns(2)
+                    ->schema([
+                        TextInput::make('provider_unit_price_raw')->label('Цена за единицу, тысячные доли копейки')
+                            ->formatStateUsing(fn (ImageModel $record): ?int => $record->provider_unit_price)->disabled(),
+                        TextInput::make('created_at')->label('Создана')->disabled(),
+                        TextInput::make('updated_at')->label('Обновлена')->disabled(),
+                        Textarea::make('size_limits')->label('Ограничения размера (JSON)')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->size_limits?->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?? 'нет')
+                            ->rows(10)->disabled(),
+                        Textarea::make('price_rule_details')->label('Полное правило расчёта (JSON)')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->price_rule?->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?? 'нет')
+                            ->rows(12)->columnSpanFull()->disabled(),
+                        Textarea::make('parameters_details')->label('Полные параметры (JSON)')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->parameters->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE))
+                            ->rows(10)->columnSpanFull()->disabled(),
                     ]),
 
                 Section::make('Наши настройки')

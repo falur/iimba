@@ -32,9 +32,9 @@ class RolesTable
             ])
             ->defaultSort('id')
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->icon('heroicon-o-pencil-square')->iconButton()->tooltip('Изменить'),
 
-                DeleteAction::make()
+                DeleteAction::make()->icon('heroicon-o-trash')->iconButton()->tooltip('Удалить')
                     ->modalDescription('Роль удаляется вместе с её назначениями пользователям.'),
             ]);
     }

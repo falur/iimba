@@ -266,3 +266,21 @@ test('администратор видит оба пункта меню', funct
         ->assertSeeText('Пользователи')
         ->assertSeeText('Роли');
 });
+
+test('список пользователей показывает цветные замки и действия иконками', function (): void {
+    $this->actingAs(administrator());
+    $active = User::factory()->withPassword()->create();
+    $blocked = User::factory()->create(['blocked_at' => now()]);
+    $page = Livewire::test(ListUsers::class);
+    $column = $page->instance()->getTable()->getColumn('blocked_at');
+    $column->record($active);
+    expect($column->getIcon($column->getState()))->toBe('heroicon-o-lock-open');
+    expect($column->getColor($column->getState()))->toBe('success');
+    $column->record($blocked);
+    expect($column->getIcon($column->getState()))->toBe('heroicon-o-lock-closed');
+    expect($column->getColor($column->getState()))->toBe('danger');
+
+    foreach (['edit', 'block', 'unblock', 'clearPassword', 'delete'] as $action) {
+        expect($page->instance()->getTable()->getAction($action)->isIconButton())->toBeTrue();
+    }
+});

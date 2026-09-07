@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Data\Image\ImageSizeLimitsData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ModelProviderStatus;
 use App\Enums\Permission;
@@ -192,4 +193,40 @@ test('пункт меню каталога изображений скрыт о�
         ->get('/admin')
         ->assertOk()
         ->assertDontSeeText('Модели изображений');
+});
+
+test('каталог показывает компактный набор колонок и действие иконкой', function (): void {
+    $this->actingAs(administrator());
+    $model = ImageModel::factory()->create();
+    $page = Livewire::test(ListImageModels::class)->assertCanSeeTableRecords([$model]);
+
+    expect(array_keys($page->instance()->getTable()->getColumns()))
+        ->toBe(['is_active', 'model_code', 'markup_percent', 'provider', 'provider_status', 'synced_at']);
+    expect($page->instance()->getTable()->getAction('edit')->isIconButton())->toBeTrue();
+});
+
+test('карточка модели показывает служебные данные без возможности их изменить', function (): void {
+    $this->actingAs(administrator());
+    $model = ImageModel::factory()->create([
+        'provider_description' => 'Полное описание провайдера',
+        'size_limits' => new ImageSizeLimitsData(maxWidth: 2048),
+    ]);
+
+    Livewire::test(EditImageModel::class, ['record' => $model->getKey()])
+        ->assertFormFieldIsDisabled('provider')
+        ->assertFormFieldIsDisabled('provider_status')
+        ->assertFormFieldIsDisabled('is_listed')
+        ->assertFormFieldIsDisabled('size_limits')
+        ->assertFormFieldIsDisabled('price_rule_details')
+        ->assertFormSet([
+            'provider_description' => 'Полное описание провайдера',
+            'provider_unit_price_raw' => 400000,
+        ])
+        ->fillForm(['provider_description' => 'Подмена', 'is_listed' => false])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($model->refresh()->provider_description)->toBe('Полное описание провайдера')
+        ->and($model->is_listed)->toBeTrue()
+        ->and($model->size_limits?->maxWidth)->toBe(2048);
 });

@@ -16,7 +16,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
-class ImageGenerationsTable
+final class ImageGenerationsTable
 {
     public static function configure(Table $table): Table
     {
@@ -36,10 +36,6 @@ class ImageGenerationsTable
                     ->label('Модель')
                     ->sortable(),
 
-                TextColumn::make('mode')
-                    ->label('Режим')
-                    ->formatStateUsing(fn (ImageGeneration $record): string => $record->mode->label()),
-
                 TextColumn::make('status')
                     ->label('Статус')
                     ->badge()
@@ -51,26 +47,12 @@ class ImageGenerationsTable
                         ImageGenerationStatus::Cancelled => 'gray',
                     }),
 
-                TextColumn::make('prompt')
-                    ->label('Промпт')
-                    ->limit(60)
-                    ->searchable()
-                    ->wrap(),
-
                 TextColumn::make('provider_cost')
                     ->label('Себестоимость')
                     ->placeholder('—')
                     ->formatStateUsing(fn (ImageGeneration $record): string => $record->provider_cost === null
                         ? '—'
                         : Money::format($record->provider_cost))
-                    ->sortable(),
-
-                TextColumn::make('provider_actual_cost')
-                    ->label('Факт провайдера')
-                    ->placeholder('—')
-                    ->formatStateUsing(fn (ImageGeneration $record): string => $record->provider_actual_cost === null
-                        ? '—'
-                        : Money::format($record->provider_actual_cost))
                     ->sortable(),
 
                 TextColumn::make('charged_amount')
@@ -81,10 +63,23 @@ class ImageGenerationsTable
                         : Money::format($record->charged_amount))
                     ->sortable(),
 
+                TextColumn::make('provider_actual_cost')
+                    ->label('Факт провайдера')
+                    ->placeholder('—')
+                    ->formatStateUsing(fn (ImageGeneration $record): string => $record->provider_actual_cost === null
+                        ? '—'
+                        : Money::format($record->provider_actual_cost))
+                    ->sortable(),
+
                 IconColumn::make('deleted_at')
                     ->label('Удалена')
                     ->boolean()
                     ->getStateUsing(fn (ImageGeneration $record): bool => $record->trashed()),
+
+                TextColumn::make('mode')
+                    ->label('Режим')
+                    ->formatStateUsing(fn (ImageGeneration $record): string => $record->mode->label()),
+
             ])
             ->filters([
                 SelectFilter::make('user_id')
@@ -140,7 +135,7 @@ class ImageGenerationsTable
             ])
             ->defaultSort(column: 'created_at', direction: 'desc')
             ->recordActions([
-                ViewAction::make(),
+                ViewAction::make()->icon('heroicon-o-eye')->iconButton()->tooltip('Просмотр'),
             ]);
     }
 }

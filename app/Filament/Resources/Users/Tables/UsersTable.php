@@ -18,7 +18,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Auth\Guard;
 
-class UsersTable
+final class UsersTable
 {
     public static function configure(Table $table): Table
     {
@@ -49,7 +49,10 @@ class UsersTable
                     ->label('Заблокирован')
                     ->boolean()
                     ->trueIcon('heroicon-o-lock-closed')
+                    ->trueColor('danger')
                     ->falseIcon('heroicon-o-lock-open')
+                    ->falseColor('success')
+                    ->tooltip(fn (User $record): string => $record->isBlocked() ? 'Заблокирован' : 'Активен')
                     ->getStateUsing(fn (User $record): bool => $record->isBlocked()),
 
                 TextColumn::make('created_at')
@@ -67,9 +70,9 @@ class UsersTable
             ])
             ->defaultSort(column: 'created_at', direction: 'desc')
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->icon('heroicon-o-pencil-square')->iconButton()->tooltip('Изменить'),
 
-                Action::make('block')
+                Action::make('block')->iconButton()->tooltip('Заблокировать')
                     ->label('Заблокировать')
                     ->icon('heroicon-o-lock-closed')
                     ->color('danger')
@@ -80,7 +83,7 @@ class UsersTable
                     ->visible(fn (User $record): bool => ! $record->isBlocked())
                     ->action(fn (User $record, BlockUser $blockUser, Guard $guard) => $blockUser->handle(account: $record, administrator: self::administrator($guard))),
 
-                Action::make('unblock')
+                Action::make('unblock')->iconButton()->tooltip('Разблокировать')
                     ->label('Разблокировать')
                     ->icon('heroicon-o-lock-open')
                     ->requiresConfirmation()
@@ -90,7 +93,7 @@ class UsersTable
                     ->visible(fn (User $record): bool => $record->isBlocked())
                     ->action(fn (User $record, UnblockUser $unblockUser, Guard $guard) => $unblockUser->handle(account: $record, administrator: self::administrator($guard))),
 
-                Action::make('clearPassword')
+                Action::make('clearPassword')->iconButton()->tooltip('Снять пароль')
                     ->label('Снять пароль')
                     ->icon('heroicon-o-key')
                     ->color('warning')
@@ -101,7 +104,7 @@ class UsersTable
                     ->visible(fn (User $record): bool => $record->password !== null)
                     ->action(fn (User $record, ClearUserPassword $clearUserPassword, Guard $guard) => $clearUserPassword->handle(account: $record, administrator: self::administrator($guard))),
 
-                DeleteAction::make()
+                DeleteAction::make()->icon('heroicon-o-trash')->iconButton()->tooltip('Удалить')
                     ->modalDescription('Аккаунт и его данные удаляются безвозвратно.'),
             ]);
     }

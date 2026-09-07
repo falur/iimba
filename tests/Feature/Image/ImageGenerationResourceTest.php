@@ -210,3 +210,30 @@ test('пункт меню генераций скрыт от аккаунта б
         ->assertOk()
         ->assertDontSeeText('Генерации изображений');
 });
+
+test('список генераций показывает выбранные колонки и просмотр иконкой', function (): void {
+    $this->actingAs(administrator());
+    $page = Livewire::test(ListImageGenerations::class);
+
+    expect(array_keys($page->instance()->getTable()->getColumns()))->toBe([
+        'created_at', 'user.email', 'imageModel.model_code', 'status',
+        'provider_cost', 'charged_amount', 'provider_actual_cost', 'deleted_at', 'mode',
+    ]);
+    expect($page->instance()->getTable()->getAction('view')->isIconButton())->toBeTrue();
+});
+
+test('подробности генерации содержат идентификатор провайдера, начало и наценку', function (): void {
+    $this->actingAs(administrator());
+    $generation = ImageGeneration::factory()->succeeded()->create([
+        'provider_request_id' => 'provider-request-details-123',
+        'started_at' => '2026-09-01 12:34:56',
+        'markup_percent' => 137,
+    ]);
+
+    Livewire::test(ViewImageGeneration::class, ['record' => $generation->getKey()])
+        ->assertSee('provider-request-details-123')
+        ->assertSee('01.09.2026 12:34:56')
+        ->assertSee('137')
+        ->assertSee('ID пользователя')
+        ->assertSee('Обновлена');
+});
