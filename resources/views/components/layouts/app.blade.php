@@ -1,6 +1,7 @@
 @props(['title' => null])
 
 @php($chatWorkspace = request()->routeIs('chats.*'))
+@php($imageWorkspace = request()->routeIs('images.*'))
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -42,7 +43,7 @@
             </div>
         </header>
 
-        <main @class(['mx-auto w-full flex-1', 'min-h-0 max-w-[1600px]' => $chatWorkspace, 'max-w-6xl px-4 py-12 sm:py-16' => ! $chatWorkspace])>
+        <main @class(['mx-auto w-full flex-1', 'min-h-0 max-w-[1600px]' => $chatWorkspace, 'max-w-6xl px-4 py-12 sm:py-16' => ! $chatWorkspace && ! $imageWorkspace, 'max-w-[1536px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => $imageWorkspace])>
             {{ $slot }}
         </main>
 

@@ -1,57 +1,63 @@
-<div @if ($this->hasPendingGenerations) wire:poll.5s @endif class="mx-auto max-w-6xl space-y-6">
-    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" wire:navigate text="Личный кабинет" icon="arrow-left" flat color="zinc" />
-
-    <div>
-        <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Изображения</h1>
-        <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
-            Создайте изображение по описанию или измените готовое. Цена примерная: точная сумма спишется по результату.
-        </p>
+<div @if ($this->hasPendingGenerations) wire:poll.5s @endif class="image-studio mx-auto w-full max-w-[1480px]" x-data
+    x-on:image-source-selected.window="$nextTick(() => {
+        $refs.imagePrompt.focus({ preventScroll: true });
+        $refs.generationForm.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    })"
+>
+    <div class="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <a href="{{ route('app') }}" wire:navigate class="mb-4 inline-flex items-center gap-2 text-xs font-medium text-zinc-500 transition hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400">
+                <x-icon name="arrow-left" class="size-3.5" /> Личный кабинет
+            </a>
+            <div class="flex items-center gap-3">
+                <span class="flex size-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-500/20"><x-icon name="photo" class="size-6" /></span>
+                <div>
+                    <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Изображения</h1>
+                    <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Ваша идея. Новый образ.</p>
+                </div>
+            </div>
+        </div>
+        <a href="#image-gallery" class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium transition hover:border-indigo-300 dark:border-zinc-700 dark:bg-zinc-900">
+            <x-icon name="squares-2x2" class="size-4" /> Мои изображения <span class="text-zinc-400">{{ $this->generations->count() }}</span>
+        </a>
     </div>
 
-    <div class="grid gap-6 lg:grid-cols-[380px_1fr]">
-        <x-card round="2xl" bordered paddingless>
+    <div class="grid items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+        <section x-ref="generationForm" tabindex="-1" aria-label="Настройки генерации" class="scroll-mt-6 outline-none min-w-0 rounded-3xl border border-zinc-200/80 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
             <div class="space-y-6 p-5 sm:p-6">
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-950" aria-label="Режим генерации">
                     @foreach (\App\Enums\ImageGenerationMode::cases() as $availableMode)
-                        <x-button
-                            wire:key="mode-{{ $availableMode->value }}"
-                            wire:click="setMode('{{ $availableMode->value }}')"
-                            :text="$availableMode->label()"
-                            round="xl"
-                            :color="$mode === $availableMode->value ? 'indigo' : 'zinc'"
-                            :flat="$mode !== $availableMode->value"
-                            sm
-                        />
+                        <button type="button" wire:key="mode-{{ $availableMode->value }}" wire:click="setMode('{{ $availableMode->value }}')" aria-pressed="{{ $mode === $availableMode->value ? 'true' : 'false' }}"
+                            @class(['rounded-lg px-3 py-2.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-indigo-500', 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-800 dark:text-indigo-300' => $mode === $availableMode->value, 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white' => $mode !== $availableMode->value])>
+                            {{ $availableMode->label() }}
+                        </button>
                     @endforeach
                 </div>
 
-                <div class="space-y-3">
-                    <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">Модель</p>
-                    @forelse ($this->models as $model)
-                        <label
-                            wire:key="image-model-{{ $model->id }}"
-                            @class([
-                                'flex cursor-pointer gap-3 rounded-2xl border px-4 py-3 transition',
-                                'border-indigo-300 dark:border-indigo-500 bg-indigo-50/70 dark:bg-indigo-500/15' => $imageModelId === $model->id,
-                                'border-zinc-200 dark:border-zinc-700 hover:border-indigo-200 dark:hover:border-indigo-700' => $imageModelId !== $model->id,
-                            ])
-                        >
-                            <x-radio wire:click="selectModel({{ $model->id }})" :checked="$imageModelId === $model->id" :aria-label="$model->name" class="mt-1" />
-                            <span class="min-w-0">
-                                <span class="block text-sm font-semibold text-slate-900 dark:text-zinc-100">{{ $model->name }}</span>
+                <div class="space-y-2" x-data="{ expanded: false }" @keydown.escape.stop="expanded = false">
+                    <p id="image-model-label" class="text-sm font-semibold">Модель</p>
+                    <button type="button" @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="image-model-list" aria-labelledby="image-model-label image-model-current" class="flex w-full items-center gap-3 rounded-xl border border-zinc-200 p-3 text-left transition hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
+                        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500 dark:bg-indigo-500/10"><x-icon name="sparkles" class="size-5" /></span>
+                        <span id="image-model-current" class="min-w-0 flex-1 break-words text-sm font-medium">{{ $this->selectedModel?->displayName() ?? 'Выберите модель' }}</span>
+                        <x-icon name="chevron-down" class="size-4 shrink-0 text-zinc-400" />
+                    </button>
+                    <div id="image-model-list" x-show="expanded" x-cloak class="max-h-72 space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200 p-2 dark:border-zinc-700">
+                        @forelse ($this->models as $model)
+                            <button type="button" wire:key="image-model-{{ $model->id }}" wire:click="selectModel({{ $model->id }})" @click="expanded = false" aria-pressed="{{ $imageModelId === $model->id ? 'true' : 'false' }}"
+                                @class(['w-full rounded-lg p-3 text-left transition focus-visible:outline-2 focus-visible:outline-indigo-500', 'bg-indigo-50 dark:bg-indigo-500/15' => $imageModelId === $model->id, 'hover:bg-zinc-50 dark:hover:bg-zinc-800' => $imageModelId !== $model->id])>
+                                <span class="block text-sm font-semibold">{{ $model->name }}</span>
                                 @if ($model->description !== null)
-                                    <span class="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-zinc-400">{{ $model->description }}</span>
+                                    <span class="mt-1 block text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{{ $model->description }}</span>
                                 @endif
-                                <span class="mt-2 block text-xs text-slate-600 dark:text-zinc-400">
-                                    примерно {{ \App\Support\Money::format($model->estimatedPrice) }} за генерацию
-                                </span>
-                            </span>
-                        </label>
-                    @empty
-                        <p class="rounded-2xl border border-dashed border-zinc-200 px-4 py-6 text-center text-sm text-slate-500 dark:border-zinc-700 dark:text-zinc-400">
-                            Для этого режима пока нет доступных моделей.
-                        </p>
-                    @endforelse
+                                <span class="mt-2 block text-xs font-medium text-indigo-600 dark:text-indigo-400">примерно {{ \App\Support\Money::format($model->estimatedPrice) }} за генерацию</span>
+                            </button>
+                        @empty
+                            <p class="p-3 text-sm text-zinc-500 dark:text-zinc-400">Для этого режима пока нет доступных моделей.</p>
+                        @endforelse
+                    </div>
+                    @if ($this->selectedModel?->displayDescription() !== null)
+                        <p class="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{{ $this->selectedModel->displayDescription() }}</p>
+                    @endif
                     <x-error property="imageModelId" />
                 </div>
 
@@ -61,7 +67,7 @@
                         @if ($sourceGenerationId !== null)
                             <div class="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 px-4 py-3 dark:border-zinc-700">
                                 <span class="text-xs text-slate-600 dark:text-zinc-400">Результат генерации №{{ $sourceGenerationId }}</span>
-                                <x-button wire:click="$set('sourceGenerationId', null)" text="Убрать" flat color="zinc" sm />
+                                <x-button wire:click="$set('sourceGenerationId', null)" text="Убрать" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
                             </div>
                         @else
                             <input
@@ -71,6 +77,7 @@
                                 aria-label="Исходное изображение"
                                 class="block w-full rounded-2xl border border-zinc-200 px-4 py-3 text-sm text-slate-600 dark:border-zinc-700 dark:text-zinc-400"
                             >
+                            <p wire:loading wire:target="sourceFile" role="status" class="text-xs text-indigo-600 dark:text-indigo-400">Загружаем изображение…</p>
                             <p class="text-xs text-slate-500 dark:text-zinc-400">JPEG, PNG или WebP до 20 МБ. Можно взять готовый результат из истории.</p>
                         @endif
                         <x-error property="sourceFile" />
@@ -78,13 +85,18 @@
                     </div>
                 @endif
 
-                <div>
-                    <x-textarea wire:model.live.debounce.750ms="prompt" label="Промпт" rows="4" placeholder="Опишите, что нужно получить" />
-                    <x-error property="prompt" class="mt-2" />
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="image-prompt" class="text-sm font-semibold">Промпт</label>
+                        <span class="text-xs text-zinc-400">Опишите вашу идею</span>
+                    </div>
+                    <textarea x-ref="imagePrompt" id="image-prompt" wire:model.live.debounce.750ms="prompt" rows="6" maxlength="4000" placeholder="Что вы хотите увидеть? Опишите сюжет, стиль, свет и настроение…" class="block w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm leading-relaxed placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:placeholder:text-zinc-500"></textarea>
+                    <p class="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Чем точнее описание, тем ближе результат к вашей задумке.</p>
+                    <x-error property="prompt" />
                 </div>
 
                 @if ($this->selectedModel !== null)
-                    <div class="space-y-4 [&_label]:mb-2">
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 [&_label]:mb-2">
                         @foreach ($this->selectedModel->parameters as $parameter)
                             <x-select.styled
                                 wire:key="parameter-{{ $parameter->name->value }}"
@@ -113,34 +125,87 @@
                     </div>
                 @endif
 
-                <div class="flex items-center justify-between gap-3 border-t border-zinc-100 pt-5 dark:border-zinc-800">
-                    <div>
-                        <p class="text-xs text-slate-500 dark:text-zinc-400">Примерная цена</p>
-                        <p class="text-lg font-semibold text-slate-900 dark:text-zinc-100">
-                            {{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}
-                        </p>
+                <div class="space-y-4 border-t border-zinc-100 pt-5 dark:border-zinc-800">
+                    <div class="flex items-center justify-between gap-3" aria-live="polite">
+                        <span class="text-sm text-zinc-500 dark:text-zinc-400">Примерная цена</span>
+                        <span class="text-xl font-semibold tracking-tight">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
                     </div>
-                    <x-button wire:click="startGeneration" loading="startGeneration" text="Создать" icon="sparkles" round="xl" :disabled="$this->selectedModel === null" />
+                    <x-button class="w-full justify-center py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="sourceFile,selectModel,setMode,parameterValues,imagesCount,prompt" text="Создать изображение" icon="sparkles" round="xl" :disabled="$this->selectedModel === null" />
+                    <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
                 </div>
             </div>
-        </x-card>
+        </section>
 
-        <div class="space-y-6">
-            @if ($this->selectedGeneration !== null)
-                @php($generation = $this->selectedGeneration)
-                <x-card round="2xl" bordered paddingless>
-                    <div class="space-y-5 p-5 sm:p-6">
-                        <div class="flex items-start justify-between gap-3">
-                            <div>
-                                <h2 class="text-lg font-semibold text-slate-900 dark:text-zinc-100">Генерация №{{ $generation->id }}</h2>
-                                <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-                                    {{ $generation->created_at?->timezone('Europe/Moscow')->format('d.m.Y H:i') }} МСК ·
-                                    {{ $generation->imageModel->displayName() }} · {{ $generation->mode->label() }}
-                                </p>
+        <div id="image-gallery" class="min-w-0 scroll-mt-6 space-y-6">
+            <section aria-labelledby="image-gallery-title" class="min-h-[580px] rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-5 dark:border-zinc-800">
+                    <div>
+                        <h2 id="image-gallery-title" class="text-lg font-semibold tracking-tight">История генераций</h2>
+                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Все ваши идеи, воплощённые в изображениях</p>
+                    </div>
+                    @if ($this->hasPendingGenerations)
+                        <span role="status" class="inline-flex items-center gap-2 text-xs text-indigo-600 dark:text-indigo-400"><span class="size-2 rounded-full bg-indigo-500 motion-safe:animate-pulse"></span> Генерация в процессе</span>
+                    @else
+                        <span class="text-xs text-zinc-400">Сначала новые</span>
+                    @endif
+                </div>
+
+                <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    @forelse ($this->generations as $generation)
+                        <article wire:key="generation-{{ $generation->id }}" class="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 transition hover:border-indigo-300 hover:shadow-md dark:border-zinc-800 dark:hover:border-indigo-700">
+                            <button type="button" wire:click="openGeneration({{ $generation->id }})" aria-label="Открыть генерацию №{{ $generation->id }}" class="relative block aspect-square w-full overflow-hidden bg-zinc-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-zinc-950">
+                                @php($preview = $generation->resultImages()->first())
+                                @if ($preview !== null)
+                                    <img src="{{ $preview->getUrl() }}" alt="Превью генерации" loading="lazy" class="size-full object-cover transition duration-300 motion-safe:group-hover:scale-105">
+                                @else
+                                    <span class="flex h-full flex-col items-center justify-center gap-3 text-zinc-400 dark:text-zinc-500">
+                                        <x-icon :name="$generation->isPending() ? 'sparkles' : ($generation->status === \App\Enums\ImageGenerationStatus::Failed ? 'exclamation-triangle' : 'photo')" class="size-9" />
+                                        <span class="text-xs">{{ $generation->isPending() ? 'Воплощаем вашу идею…' : $generation->status->label() }}</span>
+                                    </span>
+                                @endif
+                                <span class="absolute top-3 left-3 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-zinc-700 shadow-sm dark:bg-zinc-900/95 dark:text-zinc-200">{{ $generation->status->label() }}</span>
+                            </button>
+                            <div class="flex flex-1 flex-col gap-3 p-4">
+                                <p class="line-clamp-2 break-words text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{{ $generation->prompt }}</p>
+                                <p class="truncate text-xs text-zinc-400">{{ $generation->imageModel->displayName() }} · {{ $generation->created_at?->timezone('Europe/Moscow')->format('d.m H:i') }} МСК</p>
+                                <div class="mt-auto flex items-center justify-between gap-2">
+                                    <x-button wire:click="openGeneration({{ $generation->id }})" text="Детали" icon="arrow-up-right" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @if ($generation->isCancellable())
+                                        <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @endif
+                                </div>
                             </div>
-                            <x-button wire:click="closeGeneration" icon="x-mark" aria-label="Закрыть детали" flat color="zinc" sm />
+                        </article>
+                    @empty
+                        <div class="col-span-full flex min-h-[450px] flex-col items-center justify-center px-3 py-10 text-center">
+                            <div aria-hidden="true" class="relative mb-8 flex h-32 w-44 items-center justify-center">
+                                <div class="absolute left-2 top-4 h-24 w-20 -rotate-12 rounded-2xl border border-indigo-200 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950"></div>
+                                <div class="absolute right-2 top-4 h-24 w-20 rotate-12 rounded-2xl border border-violet-200 bg-violet-50 dark:border-violet-800 dark:bg-violet-950"></div>
+                                <div class="relative flex h-28 w-24 items-center justify-center rounded-2xl border border-indigo-200 bg-white text-indigo-500 shadow-xl shadow-indigo-500/10 dark:border-indigo-700 dark:bg-zinc-900"><x-icon name="sparkles" class="size-10" /></div>
+                            </div>
+                            <h3 class="text-xl font-semibold tracking-tight">Всё начинается с идеи</h3>
+                            <p class="mt-3 max-w-sm text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">Опишите то, чего ещё нет. Выберите модель и создайте своё первое изображение.</p>
+                            <button type="button" @click="document.getElementById('image-prompt').focus(); document.getElementById('image-prompt').scrollIntoView({ block: 'center', behavior: 'smooth' })" class="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-600 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"><x-icon name="pencil-square" class="size-4" /> Написать промпт</button>
                         </div>
-
+                    @endforelse
+                </div>
+            </section>
+            <p class="px-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Можно закрыть вкладку — результат сохранится в истории. Файлы доступны всем, у кого есть ссылка: не используйте конфиденциальные изображения.</p>
+        </div>
+    </div>
+    <x-modal id="image-generation-modal" wire="showGeneration" size="4xl" center scrollable blur x-on:close="$wire.closeGeneration()">
+        <x-slot:title>
+            <span id="modal-title" class="block py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $generationId === null ? 'Детали изображения' : 'Генерация №'.$generationId }}</span>
+            @if ($this->selectedGeneration !== null)
+                <span class="block pb-1 text-xs font-normal leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {{ $this->selectedGeneration->created_at?->timezone('Europe/Moscow')->format('d.m.Y H:i') }} МСК ·
+                    {{ $this->selectedGeneration->imageModel->displayName() }} · {{ $this->selectedGeneration->mode->label() }}
+                </span>
+            @endif
+        </x-slot:title>
+        @if ($this->selectedGeneration !== null)
+            @php($generation = $this->selectedGeneration)
+            <div class="space-y-5">
                         <div class="flex flex-wrap items-center gap-2">
                             <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\ImageGenerationStatus::Failed ? 'red' : 'indigo'" light round />
                             <span class="text-sm text-slate-600 dark:text-zinc-400">
@@ -150,6 +215,16 @@
 
                         @if ($generation->failure_reason !== null)
                             <x-alert :text="$generation->failure_reason->label().'. Удержание возвращено полностью.'" icon="exclamation-triangle" color="red" light />
+                        @endif
+
+                        @if ($generation->resultImages()->isNotEmpty())
+                            <div @class(['grid gap-4', 'sm:grid-cols-2' => $generation->resultImages()->count() > 1])>
+                                @foreach ($generation->resultImages() as $image)
+                                    <div wire:key="result-{{ $image->getKey() }}" class="space-y-2">
+                                        <img src="{{ $image->getUrl() }}" alt="Результат генерации" class="max-h-[60dvh] w-full rounded-2xl border border-zinc-200 object-contain dark:border-zinc-700">
+                                    </div>
+                                @endforeach
+                            </div>
                         @endif
 
                         <div>
@@ -175,69 +250,26 @@
                             </div>
                         @endif
 
-                        @if ($generation->resultImages()->isNotEmpty())
-                            <div class="grid gap-4 sm:grid-cols-2">
-                                @foreach ($generation->resultImages() as $image)
-                                    <div wire:key="result-{{ $image->getKey() }}" class="space-y-2">
-                                        <img src="{{ $image->getUrl() }}" alt="Результат генерации" class="w-full rounded-2xl border border-zinc-200 dark:border-zinc-700">
-                                        <x-button :href="$image->getUrl()" download target="_blank" text="Скачать" icon="arrow-down-tray" flat color="zinc" sm />
-                                    </div>
-                                @endforeach
-                            </div>
-                        @endif
-
-                        <div class="flex flex-wrap gap-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-                            @if ($generation->isReusableAsSource())
-                                <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" sm />
-                            @endif
-                            @if ($generation->isCancellable())
-                                <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" icon="x-circle" color="zinc" flat sm />
-                            @endif
-                            <x-button wire:click="deleteGeneration({{ $generation->id }})" wire:confirm="Удалить генерацию? Файлы будут удалены, списание останется в истории." text="Удалить" icon="trash" color="red" flat sm />
-                        </div>
+            </div>
+            <x-slot:footer>
+                <div class="flex w-full min-w-0 flex-wrap items-center justify-between gap-4">
+                    <div role="group" aria-label="Удаление генерации">
+                        <x-button wire:click="deleteGeneration({{ $generation->id }})" wire:confirm="Удалить генерацию? Файлы будут удалены, списание останется в истории." text="Удалить" icon="trash" round="xl" outline color="red" class="min-h-10 border-red-200! text-red-600! dark:border-red-400/30! dark:text-red-300! dark:[&_svg]:text-red-300! dark:hover:bg-red-500/10!" />
                     </div>
-                </x-card>
-            @endif
-
-            <x-card round="2xl" bordered paddingless>
-                <div class="p-5 sm:p-6">
-                    <h2 class="text-lg font-semibold text-slate-900 dark:text-zinc-100">История генераций</h2>
-                    <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400">Свежие сверху. Результат доходит, даже если закрыть вкладку.</p>
-
-                    <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                        @forelse ($this->generations as $generation)
-                            <div wire:key="generation-{{ $generation->id }}" class="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-700">
-                                <div class="flex items-center justify-between gap-2">
-                                    <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\ImageGenerationStatus::Failed ? 'red' : 'indigo'" light round />
-                                    <span class="text-[11px] text-slate-500 dark:text-zinc-400">{{ $generation->created_at?->format('d.m H:i') }}</span>
-                                </div>
-
-                                @php($preview = $generation->resultImages()->first())
-                                @if ($preview !== null)
-                                    <img src="{{ $preview->getUrl() }}" alt="Превью генерации" class="aspect-square w-full rounded-xl object-cover">
-                                @else
-                                    <div class="flex aspect-square w-full items-center justify-center rounded-xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
-                                        <x-icon name="photo" class="size-8" />
-                                    </div>
-                                @endif
-
-                                <p class="line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">{{ $generation->prompt }}</p>
-
-                                <div class="mt-auto flex flex-wrap gap-2">
-                                    <x-button wire:click="openGeneration({{ $generation->id }})" text="Детали" flat color="zinc" sm />
-                                    @if ($generation->isCancellable())
-                                        <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" flat color="zinc" sm />
-                                    @endif
-                                </div>
-                            </div>
-                        @empty
-                            <p class="col-span-full py-12 text-center text-sm text-slate-500 dark:text-zinc-400">
-                                Здесь появятся ваши изображения. Начните с описания в форме слева.
-                            </p>
-                        @endforelse
+                    <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с изображением">
+                        @if ($generation->isReusableAsSource())
+                            <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                        @endif
+                        @foreach ($generation->resultImages() as $image)
+                            <x-button wire:key="download-{{ $image->getKey() }}" :href="$image->getUrl()" download target="_blank" :text="$generation->resultImages()->count() > 1 ? 'Скачать '.$loop->iteration : 'Скачать'" icon="arrow-down-tray" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
+                        @endforeach
+                        @if ($generation->isCancellable())
+                            <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" icon="x-circle" round="xl" outline color="zinc" class="min-h-10 dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200!" />
+                        @endif
+                        <x-button wire:click="closeGeneration" text="Закрыть" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:hover:bg-zinc-700!" />
                     </div>
                 </div>
-            </x-card>
-        </div>
-    </div>
+            </x-slot:footer>
+        @endif
+    </x-modal>
 </div>

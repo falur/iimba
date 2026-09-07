@@ -73,6 +73,16 @@ test('раздел открывается из кабинета и требуе�
     $this->actingAs($user)->get(route('images.index'))->assertOk()->assertSeeText('Изображения');
 });
 
+test('пустая студия объясняет начало работы и доступ к файлам', function (): void {
+    $user = imageSectionUser();
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->assertSeeText('Всё начинается с идеи')
+        ->assertSeeText('Написать промпт')
+        ->assertSeeText('Для этого режима пока нет доступных моделей.')
+        ->assertSeeText('Файлы доступны всем, у кого есть ссылка');
+});
+
 test('режим создания проходится от выбора модели до скачивания результата', function (): void {
     fakeSectionProvider();
 
@@ -81,11 +91,13 @@ test('режим создания проходится от выбора мод�
         'model_code' => 'fal-ai/nano-banana-2',
         'markup_percent' => 100,
         'name' => 'Быстрая модель',
+        'description' => 'Быстрое создание иллюстраций',
     ]);
 
     $component = Livewire::actingAs($user)->test(Images::class)
         ->assertSee('Быстрая модель')
         ->call('selectModel', $imageModel->id)
+        ->assertSeeText('Быстрое создание иллюстраций')
         ->assertSet('parameterValues.'.ImageParameter::ImageSize->value, 'square_hd')
         ->set('prompt', 'Кот в скафандре')
         ->call('startGeneration')
@@ -96,7 +108,9 @@ test('режим создания проходится от выбора мод�
     expect($generation->status)->toBe(ImageGenerationStatus::Queued)
         ->and($generation->mode)->toBe(ImageGenerationMode::TextToImage);
 
-    $component->assertSee('В очереди');
+    $component->assertSee('В очереди')
+        ->assertDontSeeText('Всё начинается с идеи')
+        ->assertSee('Открыть генерацию №'.$generation->id);
 
     completeGeneration($generation);
 
@@ -104,7 +118,11 @@ test('режим создания проходится от выбора мод�
         ->assertSee('Готово')
         ->assertSee(Money::format(800))
         ->assertSee($generation->refresh()->resultImages()->first()?->getUrl() ?? '', escape: false)
-        ->assertSeeText('Скачать');
+        ->assertSeeText('Скачать')
+        ->assertSet('showGeneration', true)
+        ->call('closeGeneration')
+        ->assertSet('generationId', null)
+        ->assertSet('showGeneration', false);
 });
 
 test('режим изменения принимает загруженный файл и повторно использует готовый результат', function (): void {
@@ -136,6 +154,8 @@ test('режим изменения принимает загруженный ф
     $component->call('reuseGeneration', $ready->id)
         ->assertSet('mode', ImageGenerationMode::ImageEdit->value)
         ->assertSet('sourceGenerationId', $ready->id)
+        ->assertDispatched('image-source-selected')
+        ->assertSet('showGeneration', false)
         ->call('selectModel', $imageEdit->id)
         ->set('prompt', 'Сделать ярче')
         ->call('startGeneration')

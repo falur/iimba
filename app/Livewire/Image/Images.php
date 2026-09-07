@@ -46,6 +46,8 @@ final class Images extends Component
     /** Открытая генерация; `null` — раздел без деталей. */
     public ?int $generationId = null;
 
+    public bool $showGeneration = false;
+
     /** Выбранный режим: создание или изменение. */
     public string $mode = ImageGenerationMode::TextToImage->value;
 
@@ -104,6 +106,7 @@ final class Images extends Component
         }
 
         $this->generationId = $generation->id;
+        $this->showGeneration = true;
     }
 
     /**
@@ -312,6 +315,7 @@ final class Images extends Component
 
         if ($this->generationId === $generationId) {
             $this->generationId = null;
+            $this->showGeneration = false;
         }
 
         unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations);
@@ -334,6 +338,8 @@ final class Images extends Component
         $this->setMode(ImageGenerationMode::ImageEdit->value);
         $this->sourceGenerationId = $generation->id;
         $this->generationId = null;
+        $this->showGeneration = false;
+        $this->dispatch('image-source-selected');
     }
 
     /**
@@ -342,6 +348,7 @@ final class Images extends Component
     public function openGeneration(int $generationId): void
     {
         $this->generationId = $this->requireGeneration($generationId)->id;
+        $this->showGeneration = true;
 
         unset($this->selectedGeneration);
     }
@@ -352,6 +359,7 @@ final class Images extends Component
     public function closeGeneration(): void
     {
         $this->generationId = null;
+        $this->showGeneration = false;
 
         unset($this->selectedGeneration);
     }
