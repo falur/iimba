@@ -15,7 +15,6 @@ use App\Models\Chat;
 use App\Models\ChatMessage;
 use App\Models\ChatModel;
 use App\Models\User;
-use App\Support\ChatPricing;
 use App\Support\ChatStopSignal;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
@@ -34,11 +33,12 @@ beforeEach(function (): void {
 });
 
 /**
- * Ответ провайдера потоком: фрагменты текста и статистика токенов.
+ * Ответ провайдера потоком: фрагменты текста и статистика запроса — расход
+ * токенов и себестоимость в кредитах аккаунта провайдера.
  *
  * @param  array<int, string>  $chunks
  */
-function fakeCompletion(array $chunks, ?int $promptTokens = 100, ?int $completionTokens = 200): void
+function fakeCompletion(array $chunks, ?int $promptTokens = 100, ?int $completionTokens = 200, ?float $cost = 0.0123): void
 {
     $events = [];
 
@@ -50,10 +50,16 @@ function fakeCompletion(array $chunks, ?int $promptTokens = 100, ?int $completio
     }
 
     if ($promptTokens !== null && $completionTokens !== null) {
+        $usage = ['prompt_tokens' => $promptTokens, 'completion_tokens' => $completionTokens];
+
+        if ($cost !== null) {
+            $usage['cost'] = $cost;
+        }
+
         $events[] = 'data: '.json_encode([
             'id' => 'gen-777',
             'choices' => [['delta' => []]],
-            'usage' => ['prompt_tokens' => $promptTokens, 'completion_tokens' => $completionTokens],
+            'usage' => $usage,
         ], JSON_THROW_ON_ERROR);
     }
 
@@ -103,9 +109,10 @@ test('успешная отправка сохраняет переписку, �
     $answer = ChatMessage::query()->where('role', ChatMessageRole::Assistant)->firstOrFail();
     $question = ChatMessage::query()->where('role', ChatMessageRole::User)->firstOrFail();
 
-    $costThousandths = ChatPricing::costThousandths(100, 200, 3_000_000, 15_000_000);
-    $expectedCharge = ChatPricing::chargedAmount($costThousandths, 100);
-    $expectedProviderCost = ChatPricing::providerCost($costThousandths);
+    // Провайдер прислал себестоимость 0,0123 доллара: по курсу 100 ₽ это
+    // 123 копейки, а с наценкой 100% — 246 копеек списания.
+    $expectedProviderCost = 123;
+    $expectedCharge = 246;
 
     expect($received)->toBe(['Привет', ', мир!'])
         ->and($result->isSent)->toBeTrue()
@@ -173,7 +180,7 @@ test('остановленный ответ со статистикой токе
         'data: '.json_encode([
             'id' => 'gen-777',
             'choices' => [['delta' => ['content' => 'Начало']]],
-            'usage' => ['prompt_tokens' => 50, 'completion_tokens' => 10],
+            'usage' => ['prompt_tokens' => 50, 'completion_tokens' => 10, 'cost' => 0.0055],
         ], JSON_THROW_ON_ERROR),
         'data: '.json_encode([
             'id' => 'gen-777',
@@ -195,14 +202,51 @@ test('остановленный ответ со статистикой токе
     });
 
     $answer = ChatMessage::query()->where('role', ChatMessageRole::Assistant)->firstOrFail();
-    $expectedCharge = ChatPricing::chargedAmount(ChatPricing::costThousandths(50, 10, 3_000_000, 15_000_000), 100);
+
+    // Себестоимость 0,0055 доллара — 55 копеек, с наценкой 100% — 110 копеек.
+    $expectedCharge = 110;
 
     expect($answer->status)->toBe(ChatMessageStatus::Stopped)
         ->and($answer->content)->toBe('Начало')
         ->and($answer->prompt_tokens)->toBe(50)
+        ->and($answer->provider_cost)->toBe(55)
         ->and($answer->charged_amount)->toBe($expectedCharge)
         ->and($chat->user->refresh()->balance)->toBe(500_00 - $expectedCharge)
         ->and(BalanceOperation::query()->where('type', BalanceOperationType::Charge)->count())->toBe(1);
+});
+
+test('ответ без себестоимости от провайдера возвращает удержание целиком', function (): void {
+    $chat = chatWithBalance();
+    fakeCompletion(['Ответ модели'], cost: null);
+
+    app(SendChatMessage::class)->handle($chat, 'Вопрос', fn (string $chunk) => null);
+
+    $answer = ChatMessage::query()->where('role', ChatMessageRole::Assistant)->firstOrFail();
+
+    expect($answer->status)->toBe(ChatMessageStatus::Completed)
+        ->and($answer->prompt_tokens)->toBe(100)
+        ->and($answer->provider_cost)->toBeNull()
+        ->and($answer->charged_amount)->toBeNull()
+        ->and($chat->user->refresh()->balance)->toBe(500_00)
+        ->and(BalanceOperation::query()->where('type', BalanceOperationType::HoldRelease)->count())->toBe(1)
+        ->and(BalanceOperation::query()->where('type', BalanceOperationType::Charge)->count())->toBe(0);
+});
+
+test('списание не зависит от цен каталога: считается пришедшая себестоимость', function (): void {
+    $chat = chatWithBalance();
+    $chat->chatModel->input_price_per_million_tokens = 1;
+    $chat->chatModel->output_price_per_million_tokens = 1;
+    $chat->chatModel->save();
+    $chat->load('chatModel');
+
+    fakeCompletion(['Ответ модели']);
+
+    app(SendChatMessage::class)->handle($chat, 'Вопрос', fn (string $chunk) => null);
+
+    $answer = ChatMessage::query()->where('role', ChatMessageRole::Assistant)->firstOrFail();
+
+    expect($answer->provider_cost)->toBe(123)
+        ->and($answer->charged_amount)->toBe(246);
 });
 
 test('остановка без статистики токенов возвращает удержание целиком', function (): void {

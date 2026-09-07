@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Support\ApplicationSettings;
 use App\Support\ChatPricing;
 use App\Support\ChatStopSignal;
+use App\Support\Money;
 use Closure;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Collection;
@@ -32,8 +33,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * Отправка сообщения в чат: сбор контекста, проверка окна контекста, удержание
  * средств, потоковый запрос к провайдеру и расчёт по факту. Удержание считается
- * по оценке входящих токенов, а списание — по числу токенов, которое вернул
- * провайдер, и по ценам каталога на момент запроса.
+ * по оценке входящих токенов и ценам каталога, а списание — по себестоимости,
+ * которую провайдер прислал вместе с ответом.
  */
 final class SendChatMessage
 {
@@ -112,7 +113,7 @@ final class SendChatMessage
 
         $this->stopSignal->forget($chat->id);
 
-        return $this->settle(user: $user, answer: $answer, hold: $hold, completion: $completion, chatModel: $chatModel, markupPercent: $markupPercent);
+        return $this->settle(user: $user, answer: $answer, hold: $hold, completion: $completion, markupPercent: $markupPercent);
     }
 
     /**
@@ -206,38 +207,33 @@ final class SendChatMessage
     }
 
     /**
-     * Завершение ответа и расчёт. Списывается фактическая стоимость, а удержание
-     * возвращается — одной неделимой операцией. Если провайдер не прислал расход
-     * токенов, списывать нечего: удержание возвращается целиком.
+     * Завершение ответа и расчёт. Списывается фактическая себестоимость,
+     * пришедшая от провайдера вместе с ответом, с наценкой, а удержание
+     * возвращается — одной неделимой операцией. Если провайдер стоимость
+     * не прислал, списывать нечего: удержание возвращается целиком,
+     * а оценивать стоимость самостоятельно правила запрещают.
      */
     private function settle(
         User $user,
         ChatMessage $answer,
         ?BalanceOperation $hold,
         ChatCompletionResultData $completion,
-        ChatModel $chatModel,
         int $markupPercent,
     ): ChatSendResultData {
         $answer->content = $completion->content;
         $answer->status = $completion->status;
         $answer->provider_generation_id = $completion->providerGenerationId;
+        $answer->prompt_tokens = $completion->promptTokens;
+        $answer->completion_tokens = $completion->completionTokens;
 
+        $costThousandths = $completion->providerCostThousandths;
         $chargedAmount = 0;
         $providerCost = 0;
 
-        if ($completion->status->isChargeable() && $completion->hasTokenUsage()) {
-            $costThousandths = ChatPricing::costThousandths(
-                promptTokens: (int) $completion->promptTokens,
-                completionTokens: (int) $completion->completionTokens,
-                inputPricePerMillionTokens: $chatModel->input_price_per_million_tokens,
-                outputPricePerMillionTokens: $chatModel->output_price_per_million_tokens,
-            );
-
-            $providerCost = ChatPricing::providerCost($costThousandths);
+        if ($completion->status->isChargeable() && $costThousandths !== null) {
+            $providerCost = Money::fromThousandths($costThousandths);
             $chargedAmount = ChatPricing::chargedAmount(costThousandths: $costThousandths, markupPercent: $markupPercent);
 
-            $answer->prompt_tokens = $completion->promptTokens;
-            $answer->completion_tokens = $completion->completionTokens;
             $answer->provider_cost = $providerCost;
             $answer->charged_amount = $chargedAmount;
         }

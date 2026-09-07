@@ -7,20 +7,23 @@ namespace App\Integrations\OpenRouter;
 use App\Data\Provider\ChatCompletionChunkData;
 use App\Data\Provider\ChatCompletionResultData;
 use App\Enums\ChatCompletionFailureReason;
+use App\Support\UsdPrice;
 use Closure;
 use Psr\Http\Message\StreamInterface;
 use Psr\Log\LoggerInterface;
 
 /**
  * Сборка результата потокового дополнения. Каждый текстовый фрагмент сразу
- * уходит обработчику, статистика токенов приходит последним событием,
- * а ошибка внутри уже начавшегося потока приходит событием при успешном
- * коде ответа — и завершает ответ сбоем с уже накопленным текстом.
+ * уходит обработчику, статистика запроса — расход токенов и себестоимость —
+ * приходит последним событием, а ошибка внутри уже начавшегося потока приходит
+ * событием при успешном коде ответа и завершает ответ сбоем с уже накопленным
+ * текстом.
  */
 final class OpenRouterCompletionStreamReader
 {
     public function __construct(
         private readonly ServerSentEventStream $eventStream,
+        private readonly UsdPrice $usdPrice,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -32,6 +35,7 @@ final class OpenRouterCompletionStreamReader
         $content = '';
         $promptTokens = null;
         $completionTokens = null;
+        $costThousandths = null;
         $generationId = null;
 
         try {
@@ -62,6 +66,7 @@ final class OpenRouterCompletionStreamReader
                 if (is_array($usage)) {
                     $promptTokens = $this->intOf(payload: $usage, key: 'prompt_tokens') ?? $promptTokens;
                     $completionTokens = $this->intOf(payload: $usage, key: 'completion_tokens') ?? $completionTokens;
+                    $costThousandths = $this->costThousandthsOf($usage) ?? $costThousandths;
                 }
 
                 $text = $this->deltaTextOf($payload);
@@ -77,6 +82,7 @@ final class OpenRouterCompletionStreamReader
                         content: $content,
                         promptTokens: $promptTokens,
                         completionTokens: $completionTokens,
+                        providerCostThousandths: $costThousandths,
                         providerGenerationId: $generationId,
                     );
                 }
@@ -97,8 +103,49 @@ final class OpenRouterCompletionStreamReader
             content: $content,
             promptTokens: $promptTokens,
             completionTokens: $completionTokens,
+            providerCostThousandths: $costThousandths,
             providerGenerationId: $generationId,
         );
+    }
+
+    /**
+     * Себестоимость запроса в тысячных долях копейки. Провайдер отдаёт её
+     * в кредитах аккаунта — доллар за кредит — вместе со статистикой токенов,
+     * поэтому считать её по ценам каталога не нужно. Отсутствующая
+     * и нечисловая стоимость — не стоимость: списывать по ней нечего.
+     *
+     * @param  array<array-key, mixed>  $usage
+     */
+    private function costThousandthsOf(array $usage): ?int
+    {
+        $cost = $this->numericStringOf(payload: $usage, key: 'cost');
+
+        return $cost === null ? null : $this->usdPrice->toThousandthsOfKopeck($cost);
+    }
+
+    /**
+     * Числовое значение поля строкой. Стоимость приходит числом, и `json_decode`
+     * превращает её во `float`; обратно в строку её переводит `json_encode`,
+     * потому что приведение типом округлило бы её по настройке `precision`.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return numeric-string|null
+     */
+    private function numericStringOf(array $payload, string $key): ?string
+    {
+        $value = $payload[$key] ?? null;
+
+        if (is_int($value)) {
+            return (string) $value;
+        }
+
+        if (is_float($value)) {
+            $encoded = json_encode($value);
+
+            return is_string($encoded) && is_numeric($encoded) ? $encoded : null;
+        }
+
+        return is_string($value) && is_numeric($value) ? $value : null;
     }
 
     /**

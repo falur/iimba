@@ -6,8 +6,10 @@ namespace App\Support;
 
 /**
  * Ценообразование чата. Цены модели хранятся в тысячных долях копейки
- * за 1 000 000 токенов, суммы — в копейках. Все расчёты целочисленные
- * с округлением вверх: расхождение всегда в нашу пользу.
+ * за 1 000 000 токенов, суммы — в копейках. По ценам каталога считаются
+ * объявленная цена и удержание, а списание — по себестоимости, пришедшей
+ * от провайдера. Все расчёты целочисленные с округлением вверх:
+ * расхождение всегда в нашу пользу.
  */
 final class ChatPricing
 {
@@ -60,31 +62,9 @@ final class ChatPricing
     }
 
     /**
-     * Себестоимость запроса в тысячных долях копейки по фактическому расходу
-     * токенов и ценам, зафиксированным в каталоге на момент запроса.
-     */
-    public static function costThousandths(
-        int $promptTokens,
-        int $completionTokens,
-        int $inputPricePerMillionTokens,
-        int $outputPricePerMillionTokens,
-    ): int {
-        return self::divideRoundingUp(
-            dividend: $promptTokens * $inputPricePerMillionTokens + $completionTokens * $outputPricePerMillionTokens,
-            divisor: self::PRICE_UNIT_TOKENS,
-        );
-    }
-
-    /**
-     * Себестоимость провайдера в копейках.
-     */
-    public static function providerCost(int $costThousandths): int
-    {
-        return self::divideRoundingUp(dividend: $costThousandths, divisor: self::THOUSANDTHS_IN_KOPECK);
-    }
-
-    /**
      * Сумма списания с пользователя в копейках: себестоимость с наценкой.
+     * Себестоимость запроса приходит от провайдера вместе с ответом,
+     * поэтому по ценам каталога она не считается.
      */
     public static function chargedAmount(int $costThousandths, int $markupPercent): int
     {

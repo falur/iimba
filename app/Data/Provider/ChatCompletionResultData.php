@@ -10,8 +10,9 @@ use Spatie\LaravelData\Data;
 
 /**
  * Итог потокового дополнения. При остановке и сбое в результате остаётся текст,
- * успевший прийти до обрыва, а токены заполнены только если провайдер
- * успел их прислать.
+ * успевший прийти до обрыва, а расход токенов и себестоимость заполнены только
+ * если провайдер успел их прислать. Себестоимость приходит в тысячных долях
+ * копейки: провайдер отдаёт её вместе с ответом, и приложение её не считает.
  */
 final class ChatCompletionResultData extends Data
 {
@@ -20,6 +21,7 @@ final class ChatCompletionResultData extends Data
         public string $content,
         public ?int $promptTokens = null,
         public ?int $completionTokens = null,
+        public ?int $providerCostThousandths = null,
         public ?string $providerGenerationId = null,
         public ?ChatCompletionFailureReason $failureReason = null,
     ) {}
@@ -28,6 +30,7 @@ final class ChatCompletionResultData extends Data
         string $content,
         ?int $promptTokens,
         ?int $completionTokens,
+        ?int $providerCostThousandths,
         ?string $providerGenerationId,
     ): self {
         return new self(
@@ -35,6 +38,7 @@ final class ChatCompletionResultData extends Data
             content: $content,
             promptTokens: $promptTokens,
             completionTokens: $completionTokens,
+            providerCostThousandths: $providerCostThousandths,
             providerGenerationId: $providerGenerationId,
         );
     }
@@ -43,6 +47,7 @@ final class ChatCompletionResultData extends Data
         string $content,
         ?int $promptTokens,
         ?int $completionTokens,
+        ?int $providerCostThousandths,
         ?string $providerGenerationId,
     ): self {
         return new self(
@@ -50,6 +55,7 @@ final class ChatCompletionResultData extends Data
             content: $content,
             promptTokens: $promptTokens,
             completionTokens: $completionTokens,
+            providerCostThousandths: $providerCostThousandths,
             providerGenerationId: $providerGenerationId,
         );
     }
@@ -64,16 +70,9 @@ final class ChatCompletionResultData extends Data
             content: $content,
             promptTokens: null,
             completionTokens: null,
+            providerCostThousandths: null,
             providerGenerationId: $providerGenerationId,
             failureReason: $failureReason,
         );
-    }
-
-    /**
-     * Известен ли фактический расход токенов: без него списывать нечего.
-     */
-    public function hasTokenUsage(): bool
-    {
-        return $this->promptTokens !== null && $this->completionTokens !== null;
     }
 }

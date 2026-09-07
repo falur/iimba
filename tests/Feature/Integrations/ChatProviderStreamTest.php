@@ -18,6 +18,7 @@ beforeEach(function (): void {
     Config::set('openrouter.key', 'test-key');
     Config::set('openrouter.base_url', 'https://provider.test/api/v1');
     Config::set('openrouter.proxy', 'http://proxy.test:4888');
+    Config::set('billing.usd_rate_kopecks', 10000);
 
     Http::preventStrayRequests();
 });
@@ -44,14 +45,21 @@ function textEvent(string $text): string
 }
 
 /**
- * Последнее событие со статистикой токенов.
+ * Последнее событие со статистикой запроса: расход токенов и себестоимость
+ * в кредитах аккаунта провайдера.
  */
-function usageEvent(int $promptTokens, int $completionTokens): string
+function usageEvent(int $promptTokens, int $completionTokens, ?float $cost = 0.0123): string
 {
+    $usage = ['prompt_tokens' => $promptTokens, 'completion_tokens' => $completionTokens];
+
+    if ($cost !== null) {
+        $usage['cost'] = $cost;
+    }
+
     return 'data: '.json_encode([
         'id' => 'gen-1',
         'choices' => [['delta' => []]],
-        'usage' => ['prompt_tokens' => $promptTokens, 'completion_tokens' => $completionTokens],
+        'usage' => $usage,
     ], JSON_THROW_ON_ERROR);
 }
 
@@ -72,7 +80,7 @@ function completionRequest(): ChatCompletionRequestData
     );
 }
 
-test('поток отдаёт фрагменты по мере поступления и приносит статистику токенов', function (): void {
+test('поток отдаёт фрагменты по мере поступления и приносит статистику запроса', function (): void {
     fakeStream(streamBody([
         ': OPENROUTER PROCESSING',
         textEvent('Привет'),
@@ -97,8 +105,42 @@ test('поток отдаёт фрагменты по мере поступле�
         ->and($result->content)->toBe('Привет, мир')
         ->and($result->promptTokens)->toBe(12)
         ->and($result->completionTokens)->toBe(34)
+        ->and($result->providerCostThousandths)->toBe(123_000)
         ->and($result->providerGenerationId)->toBe('gen-1')
         ->and($result->failureReason)->toBeNull();
+});
+
+test('себестоимость приходит в тысячных долях копейки по курсу доллара', function (): void {
+    fakeStream(streamBody([
+        textEvent('Ответ'),
+        usageEvent(promptTokens: 12, completionTokens: 34, cost: 0.0000001234),
+        'data: [DONE]',
+    ]));
+
+    $result = app(ChatProvider::class)->streamChatCompletion(
+        completionRequest(),
+        fn (ChatCompletionChunkData $chunk): bool => true,
+    );
+
+    // 0,0000001234 доллара по курсу 100 ₽ — 0,001234 копейки, а доли копейки
+    // округляются вверх: расхождение всегда в нашу пользу.
+    expect($result->providerCostThousandths)->toBe(2);
+});
+
+test('ответ без себестоимости оставляет её неизвестной', function (): void {
+    fakeStream(streamBody([
+        textEvent('Ответ'),
+        usageEvent(promptTokens: 12, completionTokens: 34, cost: null),
+        'data: [DONE]',
+    ]));
+
+    $result = app(ChatProvider::class)->streamChatCompletion(
+        completionRequest(),
+        fn (ChatCompletionChunkData $chunk): bool => true,
+    );
+
+    expect($result->promptTokens)->toBe(12)
+        ->and($result->providerCostThousandths)->toBeNull();
 });
 
 test('отказ обработчика останавливает генерацию и сохраняет пришедшую часть', function (): void {
