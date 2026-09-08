@@ -8,26 +8,34 @@ use App\Data\Billing\ChargeReconciliationResultData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
-use App\Support\ImagePricing;
+use App\Models\VideoGeneration;
+use App\Support\MediaPricing;
 use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
 use Illuminate\Database\ConnectionInterface;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Psr\Log\LoggerInterface;
 
 /**
- * Суточная сверка списаний за изображения с фактическим счётом провайдера.
+ * Суточная сверка списаний за генерации медиа с фактическим счётом провайдера.
  * Списывать по факту сразу нельзя: счёт появляется у провайдера позже
  * завершения запроса, поэтому сверка идёт с лагом и уточняет уже сделанное
  * списание — недостачу дописывает, переплату возвращает.
  *
- * Счёт запрашивается одним проходом за период, а не по каждому запросу
- * отдельно: провайдер ограничивает частоту обращений, и поштучный запрос
- * упирался бы в неё на первой же полусотне генераций.
+ * Сверка одна на оба домена fal: счёт провайдера не различает, чем была
+ * генерация, и делить обход по доменам значило бы дважды ходить за одним и тем
+ * же ответом. Кандидаты собираются из генераций изображений и видео, счёт
+ * запрашивается одним проходом за общий период, а уточняются списания по одним
+ * и тем же правилам.
+ *
+ * Счёт запрашивается за период целиком, а не по каждому запросу отдельно:
+ * провайдер ограничивает частоту обращений, и поштучный запрос упирался бы
+ * в неё на первой же полусотне генераций.
  */
-final class ReconcileImageCharges
+final class ReconcileMediaCharges
 {
     use AsAction;
 
@@ -42,9 +50,9 @@ final class ReconcileImageCharges
     public function handle(): ChargeReconciliationResultData
     {
         $candidates = $this->candidates();
-        $earliest = $candidates->first();
+        $earliest = $candidates[0] ?? null;
 
-        if (! $earliest instanceof ImageGeneration) {
+        if ($earliest === null) {
             return ChargeReconciliationResultData::completed(
                 reconciledCount: 0,
                 differenceCount: 0,
@@ -54,7 +62,7 @@ final class ReconcileImageCharges
         }
 
         $billing = $this->mediaProvider->billingEvents(
-            start: $this->periodStart($earliest),
+            start: $this->periodStart($earliest->finished_at),
             end: now(),
         );
 
@@ -66,24 +74,46 @@ final class ReconcileImageCharges
     }
 
     /**
-     * Генерации, ждущие сверки: провайдер выдал по ним идентификатор запроса,
-     * сверки ещё не было, а завершились они не позже лага и не раньше
+     * Генерации обоих доменов, ждущие сверки, свежие снизу: счёт запрашивается
+     * от самой ранней из них, поэтому порядок общий, а не по домену.
+     *
+     * @return array<int, ImageGeneration|VideoGeneration>
+     */
+    private function candidates(): array
+    {
+        $candidates = array_merge(
+            $this->awaitingReconciliation(ImageGeneration::query()->withTrashed())->get()->all(),
+            $this->awaitingReconciliation(VideoGeneration::query()->withTrashed())->get()->all(),
+        );
+
+        usort(
+            array: $candidates,
+            callback: static fn (ImageGeneration|VideoGeneration $first, ImageGeneration|VideoGeneration $second): int => ($first->finished_at?->getTimestamp() ?? 0)
+                <=> ($second->finished_at?->getTimestamp() ?? 0),
+        );
+
+        return $candidates;
+    }
+
+    /**
+     * Отбор генераций, ждущих сверки: провайдер выдал по ним идентификатор
+     * запроса, сверки ещё не было, а завершились они не позже лага и не раньше
      * предельного возраста. Мягко удалённые пользователем входят наравне
      * с остальными: списание за них сохраняется, значит и уточняться оно должно.
      *
-     * @return Collection<int, ImageGeneration>
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
      */
-    private function candidates(): Collection
+    private function awaitingReconciliation(Builder $query): Builder
     {
-        return ImageGeneration::query()
-            ->withTrashed()
+        return $query
             ->whereNotNull('provider_request_id')
             ->whereNull('reconciled_at')
             ->whereNotNull('finished_at')
             ->where(column: 'finished_at', operator: '<=', value: now()->subHours($this->config->integer('billing.reconcile_lag_hours')))
-            ->where(column: 'finished_at', operator: '>=', value: now()->subDays($this->config->integer('billing.reconcile_max_age_days')))
-            ->orderBy('finished_at')
-            ->get();
+            ->where(column: 'finished_at', operator: '>=', value: now()->subDays($this->config->integer('billing.reconcile_max_age_days')));
     }
 
     /**
@@ -93,12 +123,12 @@ final class ReconcileImageCharges
      * удержания она не живёт. Выборка кандидатов завершённых генераций пустой
      * даты не даёт; подстановка предельного возраста период только расширяет.
      */
-    private function periodStart(ImageGeneration $earliest): CarbonImmutable
+    private function periodStart(?CarbonImmutable $earliestFinishedAt): CarbonImmutable
     {
-        $finishedAt = $earliest->finished_at
+        $finishedAt = $earliestFinishedAt
             ?? now()->subDays($this->config->integer('billing.reconcile_max_age_days'));
 
-        return $finishedAt->subMinutes($this->config->integer('billing.image_hold_lifetime_minutes'));
+        return $finishedAt->subMinutes($this->config->integer('billing.media_hold_lifetime_minutes'));
     }
 
     /**
@@ -125,10 +155,10 @@ final class ReconcileImageCharges
      * остаётся несверенной и попадает в следующий прогон, пока не выйдет
      * за предельный возраст.
      *
-     * @param  Collection<int, ImageGeneration>  $candidates
+     * @param  array<int, ImageGeneration|VideoGeneration>  $candidates
      * @param  array<string, int>  $costs
      */
-    private function applyTo(Collection $candidates, array $costs): ChargeReconciliationResultData
+    private function applyTo(array $candidates, array $costs): ChargeReconciliationResultData
     {
         $reconciledCount = 0;
         $differenceCount = 0;
@@ -143,7 +173,7 @@ final class ReconcileImageCharges
                 continue;
             }
 
-            $providerActualCost = ImagePricing::providerCost($costThousandths);
+            $providerActualCost = MediaPricing::providerCost($costThousandths);
             $difference = $this->differenceOf(generation: $generation, providerActualCost: $providerActualCost);
 
             $reconciledCount++;
@@ -178,13 +208,13 @@ final class ReconcileImageCharges
      * ошибка, отмена или истёкшее удержание — расхождения не даёт: платить
      * за неё пользователь и не должен был.
      */
-    private function differenceOf(ImageGeneration $generation, int $providerActualCost): int
+    private function differenceOf(ImageGeneration|VideoGeneration $generation, int $providerActualCost): int
     {
         if ($generation->charged_amount === null) {
             return 0;
         }
 
-        return ImagePricing::reconciliationDifference(
+        return MediaPricing::reconciliationDifference(
             providerActualCost: $providerActualCost,
             markupPercent: $generation->markup_percent,
             chargedAmount: $generation->charged_amount,
@@ -194,21 +224,26 @@ final class ReconcileImageCharges
     /**
      * Фактическая себестоимость и отметка сверки сохраняются одной транзакцией
      * с уточнением: помеченная сверенной генерация в выборку больше не попадёт,
-     * поэтому порознь эти записи расходились бы навсегда. Возвращает `true`,
+     * поэтому порознь эти записи расходились бы навсегда. Запись читается
+     * заново без глобальных ограничений: мягко удалённая пользователем
+     * генерация сверяется наравне с остальными. Возвращает `true`,
      * если уточнение проведено.
      */
-    private function reconcile(ImageGeneration $generation, int $providerActualCost, int $difference): bool
+    private function reconcile(ImageGeneration|VideoGeneration $generation, int $providerActualCost, int $difference): bool
     {
         $threshold = $this->config->integer('billing.reconcile_threshold_kopecks');
 
         return $this->connection->transaction(function () use ($generation, $providerActualCost, $difference, $threshold): bool {
-            $locked = ImageGeneration::query()
-                ->withTrashed()
-                ->whereKey($generation->id)
+            $locked = $generation->newQueryWithoutScopes()
+                ->whereKey($generation->getKey())
                 ->lockForUpdate()
                 ->first();
 
-            if (! $locked instanceof ImageGeneration || $locked->reconciled_at !== null) {
+            if (! $locked instanceof ImageGeneration && ! $locked instanceof VideoGeneration) {
+                return false;
+            }
+
+            if ($locked->reconciled_at !== null) {
                 return false;
             }
 
@@ -224,7 +259,7 @@ final class ReconcileImageCharges
                 user: $locked->user,
                 difference: $difference,
                 providerCost: $providerActualCost,
-                idempotencyKey: 'image-generation:'.$locked->id.':reconcile',
+                idempotencyKey: $locked->reconciliationIdempotencyKey(),
                 subject: $locked,
             ) !== null;
         });
@@ -255,12 +290,12 @@ final class ReconcileImageCharges
 
     public function getCommandSignature(): string
     {
-        return 'billing:reconcile-image-charges';
+        return 'billing:reconcile-media-charges';
     }
 
     public function getCommandDescription(): string
     {
-        return 'Сверить списания за изображения с фактическим счётом провайдера';
+        return 'Сверить списания за генерации медиа с фактическим счётом провайдера';
     }
 
     public function asCommand(Command $command): int

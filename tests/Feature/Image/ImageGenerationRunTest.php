@@ -13,9 +13,9 @@ use App\Data\Image\ImageGenerationRequestData;
 use App\Data\Image\ImageModelParameterData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
@@ -38,7 +38,7 @@ beforeEach(function (): void {
     Config::set('fal.key', 'test-key');
     Config::set('fal.queue_url', 'https://queue.fal.test');
     Config::set('fal.proxy', 'http://proxy.test:4888');
-    Config::set('billing.image_hold_lifetime_minutes', 120);
+    Config::set('billing.media_hold_lifetime_minutes', 120);
 
     Http::preventStrayRequests();
 });
@@ -110,7 +110,7 @@ function fakeQueueResponses(
 test('запуск ставит задачу выполнения в очередь', function (): void {
     $generation = queuedGeneration();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Queued);
+    expect($generation->status)->toBe(MediaGenerationStatus::Queued);
 
     RunImageGeneration::assertPushed(
         fn (RunImageGeneration $action, array $parameters): bool => $parameters[0] === $generation->id,
@@ -127,7 +127,7 @@ test('генерация проходит путь от очереди до го
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Running)
+    expect($generation->status)->toBe(MediaGenerationStatus::Running)
         ->and($generation->provider_request_id)->toBe('req-42')
         ->and($generation->started_at)->not->toBeNull();
 
@@ -135,7 +135,7 @@ test('генерация проходит путь от очереди до го
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
         ->and($generation->finished_at)->not->toBeNull()
         ->and($generation->resultImages())->toHaveCount(1)
         ->and($generation->provider_cost)->toBe(400)
@@ -165,7 +165,7 @@ test('незавершённый запрос переставляет опро�
     app(RunImageGeneration::class)->handle($generation->id);
     app(PollImageGeneration::class)->handle($generation->id);
 
-    expect($generation->refresh()->status)->toBe(ImageGenerationStatus::Running);
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Running);
 
     PollImageGeneration::assertPushed(
         fn (PollImageGeneration $action, array $parameters): bool => $parameters[0] === $generation->id,
@@ -176,12 +176,12 @@ test('отменённая до старта генерация запроса �
     Http::fake();
 
     $generation = queuedGeneration();
-    $generation->status = ImageGenerationStatus::Cancelled;
+    $generation->status = MediaGenerationStatus::Cancelled;
     $generation->save();
 
     app(RunImageGeneration::class)->handle($generation->id);
 
-    expect($generation->refresh()->status)->toBe(ImageGenerationStatus::Cancelled)
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Cancelled)
         ->and($generation->provider_request_id)->toBeNull();
 
     Http::assertNothingSent();
@@ -196,7 +196,7 @@ test('удалённая генерация завершает задачу бе
     app(RunImageGeneration::class)->handle($generation->id);
 
     expect(ImageGeneration::query()->withTrashed()->findOrFail($generation->id)->status)
-        ->toBe(ImageGenerationStatus::Queued);
+        ->toBe(MediaGenerationStatus::Queued);
 
     Http::assertNothingSent();
     PollImageGeneration::assertNotPushed();
@@ -212,8 +212,8 @@ test('отказ провайдера при постановке в очере�
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(ImageGenerationFailureReason::ProviderError)
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::ProviderError)
         ->and($generation->activeHold())->toBeNull()
         ->and($generation->charged_amount)->toBeNull()
         ->and($user->refresh()->balance)->toBe(100_000)
@@ -231,8 +231,8 @@ test('отказ провайдера при опросе завершает г�
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(ImageGenerationFailureReason::ProviderError)
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::ProviderError)
         ->and($generation->user->availableBalance())->toBe(100_000)
         ->and(balanceMatchesJournal($generation->user))->toBeTrue();
 });
@@ -251,8 +251,8 @@ test('истёкший срок удержания прекращает опро
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(ImageGenerationFailureReason::HoldExpired)
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
         ->and($generation->activeHold())->toBeNull()
         ->and($generation->user->refresh()->balance)->toBe(100_000)
         ->and(balanceMatchesJournal($generation->user))->toBeTrue();
@@ -267,8 +267,8 @@ test('несостоявшееся скачивание результата в�
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(ImageGenerationFailureReason::DownloadFailed)
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
         ->and($generation->resultImages())->toBeEmpty()
         ->and($generation->activeHold())->toBeNull()
         ->and($generation->user->refresh()->balance)->toBe(100_000)
@@ -309,7 +309,7 @@ test('результат после автоматического возвра�
     $generation->refresh();
     $user = $generation->user->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
         ->and($generation->charged_amount)->toBe(800)
         ->and($user->balance)->toBe(100_000 - 800)
         ->and($user->availableBalance())->toBe(100_000 - 800)
@@ -442,7 +442,7 @@ test('нечитаемый файл списывается по объявлен
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
         ->and($generation->getMedia(ImageGeneration::RESULT_COLLECTION))->toHaveCount(1)
         ->and($generation->charged_amount)->toBe(338)
         ->and($generation->provider_cost)->toBe(169)
@@ -482,7 +482,7 @@ test('площадь скачанного файла сохраняется св
 
     $media = $generation->refresh()->getMedia(ImageGeneration::RESULT_COLLECTION)->first();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Succeeded)
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
         ->and($media?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(1024 * 768);
 });
 

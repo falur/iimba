@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Storage;
 test('генерация в очереди отменяема и занимает место в пределе одновременных', function (): void {
     $generation = ImageGeneration::factory()->create();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Queued)
+    expect($generation->status)->toBe(MediaGenerationStatus::Queued)
         ->and($generation->isCancellable())->toBeTrue()
         ->and($generation->isPending())->toBeTrue();
 });
@@ -36,9 +36,9 @@ test('завершённая генерация не занимает место
 ]);
 
 test('причина отказа читается перечислением и объясняется пользователю', function (): void {
-    $generation = ImageGeneration::factory()->failed(ImageGenerationFailureReason::HoldExpired)->create()->fresh();
+    $generation = ImageGeneration::factory()->failed(MediaGenerationFailureReason::HoldExpired)->create()->fresh();
 
-    expect($generation->failure_reason)->toBe(ImageGenerationFailureReason::HoldExpired)
+    expect($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
         ->and($generation->failure_reason->label())->toBe('Генерация не завершилась за отведённое время');
 });
 

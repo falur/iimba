@@ -7,9 +7,11 @@ namespace App\Filament\Widgets;
 use App\Enums\ChatMessageRole;
 use App\Filament\Resources\Chats\ChatResource;
 use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
+use App\Filament\Resources\VideoGenerations\VideoGenerationResource;
 use App\Models\Chat;
 use App\Models\ChatMessage;
 use App\Models\ImageGeneration;
+use App\Models\VideoGeneration;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -27,7 +29,7 @@ final class GenerationStats extends StatsOverviewWidget
 
     public static function canView(): bool
     {
-        return ChatResource::canViewAny() || ImageGenerationResource::canViewAny();
+        return ChatResource::canViewAny() || ImageGenerationResource::canViewAny() || VideoGenerationResource::canViewAny();
     }
 
     protected function getStats(): array
@@ -38,6 +40,12 @@ final class GenerationStats extends StatsOverviewWidget
 
         if (ImageGenerationResource::canViewAny()) {
             $stats[] = Stat::make(label: 'Генерации изображений', value: ImageGeneration::withTrashed()
+                ->where(column: 'created_at', operator: '>=', value: $from)
+                ->where(column: 'created_at', operator: '<', value: $until)->count());
+        }
+
+        if (VideoGenerationResource::canViewAny()) {
+            $stats[] = Stat::make(label: 'Генерации видео', value: VideoGeneration::withTrashed()
                 ->where(column: 'created_at', operator: '>=', value: $from)
                 ->where(column: 'created_at', operator: '<', value: $until)->count());
         }

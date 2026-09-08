@@ -11,6 +11,8 @@ use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
 use App\Filament\Resources\ImageModels\ImageModelResource;
 use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Resources\VideoGenerations\VideoGenerationResource;
+use App\Filament\Resources\VideoModels\VideoModelResource;
 use App\Http\Middleware\AuthenticatePanel;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -50,6 +52,10 @@ class AdminPanelProvider extends PanelProvider
                     NavigationGroup::make('Изображения')->items(self::resourceNavigationItems([
                         ImageModelResource::class,
                         ImageGenerationResource::class,
+                    ])),
+                    NavigationGroup::make('Видео')->items(self::resourceNavigationItems([
+                        VideoModelResource::class,
+                        VideoGenerationResource::class,
                     ])),
                     NavigationGroup::make()->items(self::resourceNavigationItems([
                         BalanceOperationResource::class,

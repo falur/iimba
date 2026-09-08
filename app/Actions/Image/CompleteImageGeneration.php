@@ -5,17 +5,19 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Actions\Billing\SettleHold;
+use App\Data\Billing\BillingUnitsData;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImagePriceRuleData;
 use App\Data\Image\ImageSizeData;
-use App\Data\Provider\MediaImageData;
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
+use App\Data\Provider\MediaFileData;
 use App\Enums\MediaFailureReason;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
+use App\Support\MediaPricing;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Psr\Log\LoggerInterface;
@@ -62,7 +64,7 @@ final class CompleteImageGeneration
             return;
         }
 
-        $result = $this->mediaProvider->imageRequestResult(
+        $result = $this->mediaProvider->requestResult(
             modelCode: $generation->imageModel->model_code,
             requestId: $generation->provider_request_id,
         );
@@ -76,12 +78,12 @@ final class CompleteImageGeneration
             return;
         }
 
-        $contents = $this->download($result->images);
+        $contents = $this->download($result->files);
 
         if ($contents === null) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
-                reason: ImageGenerationFailureReason::DownloadFailed,
+                reason: MediaGenerationFailureReason::DownloadFailed,
             );
 
             return;
@@ -92,13 +94,13 @@ final class CompleteImageGeneration
         if ($sizes === null) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
-                reason: ImageGenerationFailureReason::ProviderError,
+                reason: MediaGenerationFailureReason::ProviderError,
             );
 
             return;
         }
 
-        $this->storeImages(generation: $generation, images: $result->images, sizes: $sizes, contents: $contents);
+        $this->storeImages(generation: $generation, images: $result->files, sizes: $sizes, contents: $contents);
         $this->settle(generation: $generation, sizes: $sizes);
     }
 
@@ -173,7 +175,7 @@ final class CompleteImageGeneration
      * Содержимое всех изображений результата или `null`, если хотя бы одно
      * не скачалось: платить за половину результата пользователь не должен.
      *
-     * @param  array<int, MediaImageData>  $images
+     * @param  array<int, MediaFileData>  $images
      * @return array<int, string>|null
      */
     private function download(array $images): ?array
@@ -181,7 +183,7 @@ final class CompleteImageGeneration
         $contents = [];
 
         foreach ($images as $image) {
-            $downloaded = $this->mediaProvider->downloadImage($image->url);
+            $downloaded = $this->mediaProvider->downloadFile($image->url);
 
             if ($downloaded === null) {
                 return null;
@@ -194,7 +196,7 @@ final class CompleteImageGeneration
     }
 
     /**
-     * @param  array<int, MediaImageData>  $images
+     * @param  array<int, MediaFileData>  $images
      * @param  array<int, ImageSizeData>  $sizes
      * @param  array<int, string>  $contents
      */
@@ -212,7 +214,7 @@ final class CompleteImageGeneration
      * Имя файла результата. Имя провайдера не переносится: наружу оно и так
      * не уходит, а путь в хранилище строится по идентификатору записи медиатеки.
      */
-    private function fileName(int $index, MediaImageData $image): string
+    private function fileName(int $index, MediaFileData $image): string
     {
         $path = parse_url(url: $image->url, component: PHP_URL_PATH);
         $extension = is_string($path) ? pathinfo(path: $path, flags: PATHINFO_EXTENSION) : '';
@@ -235,10 +237,9 @@ final class CompleteImageGeneration
         $rule = $generation->imageModel->price_rule;
         $unitPrice = $generation->imageModel->unitPrice();
 
-        $costThousandths = $rule instanceof ImagePriceRuleData && $unitPrice !== null
-            ? ImagePricing::costThousandths(
+        $units = $rule instanceof ImagePriceRuleData
+            ? ImagePricing::units(
                 rule: $rule,
-                unitPrice: $unitPrice,
                 images: $sizes,
                 parameters: $this->parametersOf($generation),
                 inputPixels: $generation->sourceImagePixels(),
@@ -246,17 +247,18 @@ final class CompleteImageGeneration
             )
             : null;
 
-        if ($costThousandths === null) {
+        if (! $units instanceof BillingUnitsData || $unitPrice === null) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
-                reason: ImageGenerationFailureReason::ProviderError,
+                reason: MediaGenerationFailureReason::ProviderError,
             );
 
             return;
         }
 
-        $providerCost = ImagePricing::providerCost($costThousandths);
-        $chargedAmount = ImagePricing::amount(
+        $costThousandths = MediaPricing::costThousandths(units: $units, unitPrice: $unitPrice);
+        $providerCost = MediaPricing::providerCost($costThousandths);
+        $chargedAmount = MediaPricing::amount(
             costThousandths: $costThousandths,
             markupPercent: $generation->markup_percent,
         );
@@ -271,7 +273,7 @@ final class CompleteImageGeneration
                 return;
             }
 
-            $locked->status = ImageGenerationStatus::Succeeded;
+            $locked->status = MediaGenerationStatus::Succeeded;
             $locked->provider_cost = $providerCost;
             $locked->charged_amount = $chargedAmount;
             $locked->finished_at = now();
@@ -307,12 +309,12 @@ final class CompleteImageGeneration
     /**
      * Причина отказа провайдера в терминах генерации.
      */
-    private function failureReason(?MediaFailureReason $reason): ImageGenerationFailureReason
+    private function failureReason(?MediaFailureReason $reason): MediaGenerationFailureReason
     {
         return match ($reason) {
-            MediaFailureReason::ProxyUnavailable => ImageGenerationFailureReason::ProxyUnavailable,
-            MediaFailureReason::Timeout => ImageGenerationFailureReason::Timeout,
-            default => ImageGenerationFailureReason::ProviderError,
+            MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
+            MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            default => MediaGenerationFailureReason::ProviderError,
         };
     }
 }

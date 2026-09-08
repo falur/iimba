@@ -11,7 +11,7 @@ use App\Data\Image\ImagePriceStepData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\ImagePriceFormula;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
@@ -116,7 +116,7 @@ class ImageModelFactory extends Factory
     {
         return $this->state(fn (array $attributes): array => [
             'mode' => ImageGenerationMode::ImageEdit,
-            'source_image_field' => MediaSourceImageField::Multiple,
+            'source_image_field' => MediaSourceFileField::ImageUrls,
         ]);
     }
 

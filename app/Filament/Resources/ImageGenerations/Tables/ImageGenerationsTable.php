@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\ImageGenerations\Tables;
 
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
 use App\Support\Money;
 use Filament\Actions\ViewAction;
@@ -41,10 +41,10 @@ final class ImageGenerationsTable
                     ->badge()
                     ->formatStateUsing(fn (ImageGeneration $record): string => $record->status->label())
                     ->color(fn (ImageGeneration $record): string => match ($record->status) {
-                        ImageGenerationStatus::Succeeded => 'success',
-                        ImageGenerationStatus::Queued, ImageGenerationStatus::Running => 'warning',
-                        ImageGenerationStatus::Failed => 'danger',
-                        ImageGenerationStatus::Cancelled => 'gray',
+                        MediaGenerationStatus::Succeeded => 'success',
+                        MediaGenerationStatus::Queued, MediaGenerationStatus::Running => 'warning',
+                        MediaGenerationStatus::Failed => 'danger',
+                        MediaGenerationStatus::Cancelled => 'gray',
                     }),
 
                 TextColumn::make('provider_cost')
@@ -97,8 +97,8 @@ final class ImageGenerationsTable
                 SelectFilter::make('status')
                     ->label('Статус')
                     ->options(fn (): array => array_reduce(
-                        array: ImageGenerationStatus::cases(),
-                        callback: static function (array $options, ImageGenerationStatus $status): array {
+                        array: MediaGenerationStatus::cases(),
+                        callback: static function (array $options, MediaGenerationStatus $status): array {
                             $options[$status->value] = $status->label();
 
                             return $options;
@@ -113,7 +113,7 @@ final class ImageGenerationsTable
                         ->whereNotNull('provider_actual_cost')
                         ->whereNotNull('charged_amount')
                         // Цена от факта тем же целочисленным округлением вверх,
-                        // что и `ImagePricing::amount()`: расхождение считается
+                        // что и `MediaPricing::amount()`: расхождение считается
                         // так же, как его считает сверка.
                         ->whereRaw('(provider_actual_cost * (100 + markup_percent) + 99) / 100 <> charged_amount')),
 

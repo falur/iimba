@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationStatus;
 use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
 use App\Models\ImageGeneration;
 use App\Support\Money;
@@ -50,10 +50,10 @@ class ImageGenerationsRelationManager extends RelationManager
                     ->badge()
                     ->formatStateUsing(fn (ImageGeneration $record): string => $record->status->label())
                     ->color(fn (ImageGeneration $record): string => match ($record->status) {
-                        ImageGenerationStatus::Succeeded => 'success',
-                        ImageGenerationStatus::Queued, ImageGenerationStatus::Running => 'warning',
-                        ImageGenerationStatus::Failed => 'danger',
-                        ImageGenerationStatus::Cancelled => 'gray',
+                        MediaGenerationStatus::Succeeded => 'success',
+                        MediaGenerationStatus::Queued, MediaGenerationStatus::Running => 'warning',
+                        MediaGenerationStatus::Failed => 'danger',
+                        MediaGenerationStatus::Cancelled => 'gray',
                     }),
 
                 TextColumn::make('prompt')

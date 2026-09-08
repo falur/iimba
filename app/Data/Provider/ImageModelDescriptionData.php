@@ -7,7 +7,7 @@ namespace App\Data\Provider;
 use App\Data\Image\ImageModelParameterData;
 use App\Data\Image\ImageSizeLimitsData;
 use App\Enums\ImageGenerationMode;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\LaravelData\Attributes\Validation\ArrayType;
 use Spatie\LaravelData\Attributes\Validation\BooleanType;
@@ -53,7 +53,7 @@ final class ImageModelDescriptionData extends Data
         public string $billingUnit,
         #[Required, IntegerType, Min(0)]
         public int $unitPrice,
-        public ?MediaSourceImageField $sourceImageField = null,
+        public ?MediaSourceFileField $sourceImageField = null,
         public ?ImageSizeLimitsData $sizeLimits = null,
     ) {}
 

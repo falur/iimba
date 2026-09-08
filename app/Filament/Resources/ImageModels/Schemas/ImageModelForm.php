@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\ImageModels\Schemas;
 
 use App\Data\Image\ImageModelParameterData;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Models\ImageModel;
 use App\Support\ImagePriceRuleSummary;
 use App\Support\Money;
@@ -58,7 +58,7 @@ final class ImageModelForm
 
                         TextInput::make('source_image_field')
                             ->label('Поле исходного изображения')
-                            ->formatStateUsing(fn (ImageModel $record): string => $record->source_image_field instanceof MediaSourceImageField ? $record->source_image_field->value : '—')
+                            ->formatStateUsing(fn (ImageModel $record): string => $record->source_image_field instanceof MediaSourceFileField ? $record->source_image_field->value : '—')
                             ->disabled(),
 
                         Textarea::make('price_rule')

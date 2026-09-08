@@ -10,6 +10,7 @@ use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaResultData;
 use App\Data\Provider\MediaStatusData;
 use App\Data\Provider\MediaSubmissionData;
+use App\Data\Provider\VideoModelCatalogData;
 use Carbon\CarbonImmutable;
 
 /**
@@ -17,6 +18,10 @@ use Carbon\CarbonImmutable;
  * запроса, разбор ответа, обработка ошибок и приведение единиц провайдера
  * к внутренним. Ошибки транспорта наружу исключением не выходят: каждая
  * операция возвращает результат с причиной, чтобы удержание можно было вернуть.
+ *
+ * Контракт нейтрален к виду носителя: отдельно запрашиваются только описания
+ * моделей — их поля у изображений и видео различаются, — а очередь, статус,
+ * результат, скачивание файла и счёт за период одни на оба домена.
  */
 interface MediaProvider
 {
@@ -30,24 +35,33 @@ interface MediaProvider
     public function imageModelDescriptions(array $modelCodes): ImageModelCatalogData;
 
     /**
+     * Описания моделей видео перечня приложения. Отбор тот же, что у моделей
+     * изображений, но поля описания свои: у видео нет ни числа файлов
+     * за генерацию, ни ограничений размера результата.
+     *
+     * @param  array<int, string>  $modelCodes  коды эндпоинтов перечня приложения
+     */
+    public function videoModelDescriptions(array $modelCodes): VideoModelCatalogData;
+
+    /**
      * Поставить генерацию в очередь провайдера.
      */
-    public function submitImageGeneration(MediaGenerationRequestData $request): MediaSubmissionData;
+    public function submitGeneration(MediaGenerationRequestData $request): MediaSubmissionData;
 
     /**
      * Состояние запроса в очереди провайдера.
      */
-    public function imageRequestStatus(string $modelCode, string $requestId): MediaStatusData;
+    public function requestStatus(string $modelCode, string $requestId): MediaStatusData;
 
     /**
      * Результат выполненного запроса.
      */
-    public function imageRequestResult(string $modelCode, string $requestId): MediaResultData;
+    public function requestResult(string $modelCode, string $requestId): MediaResultData;
 
     /**
      * Содержимое файла результата или `null`, если скачать его не удалось.
      */
-    public function downloadImage(string $url): ?string;
+    public function downloadFile(string $url): ?string;
 
     /**
      * Фактический счёт провайдера за период: стоимость каждого запроса,

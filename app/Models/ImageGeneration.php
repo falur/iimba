@@ -7,10 +7,10 @@ namespace App\Models;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
-use App\Enums\ImageGenerationFailureReason;
 use App\Enums\ImageGenerationMode;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\ImageGenerationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -36,7 +36,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property int $user_id
  * @property int $image_model_id
  * @property ImageGenerationMode $mode
- * @property ImageGenerationStatus $status
+ * @property MediaGenerationStatus $status
  * @property string $prompt
  * @property DataCollection<int, ImageGenerationParameterData> $parameters
  * @property int $images_count
@@ -46,7 +46,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property int|null $provider_actual_cost
  * @property int|null $charged_amount
  * @property string|null $provider_request_id
- * @property ImageGenerationFailureReason|null $failure_reason
+ * @property MediaGenerationFailureReason|null $failure_reason
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
  * @property CarbonImmutable|null $reconciled_at
@@ -81,12 +81,6 @@ final class ImageGeneration extends Model implements HasMedia
     /** @use HasFactory<ImageGenerationFactory> */
     use HasFactory, InteractsWithMedia, SoftDeletes;
 
-    /**
-     * Сколько незавершённых генераций может быть у пользователя одновременно.
-     * Предел общий для всех разделов генерации.
-     */
-    public const int MAX_PENDING_PER_USER = 3;
-
     /** Исходное изображение режима изменения. */
     public const string SOURCE_COLLECTION = 'source';
 
@@ -105,7 +99,7 @@ final class ImageGeneration extends Model implements HasMedia
     {
         return [
             'mode' => ImageGenerationMode::class,
-            'status' => ImageGenerationStatus::class,
+            'status' => MediaGenerationStatus::class,
             'parameters' => DataCollection::class.':'.ImageGenerationParameterData::class.',default',
             'images_count' => 'integer',
             'held_amount' => 'integer',
@@ -113,7 +107,7 @@ final class ImageGeneration extends Model implements HasMedia
             'provider_cost' => 'integer',
             'provider_actual_cost' => 'integer',
             'charged_amount' => 'integer',
-            'failure_reason' => ImageGenerationFailureReason::class,
+            'failure_reason' => MediaGenerationFailureReason::class,
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
             'reconciled_at' => 'datetime',
@@ -172,6 +166,16 @@ final class ImageGeneration extends Model implements HasMedia
     }
 
     /**
+     * Ключ идемпотентности уточнения по этой генерации: общая сверка
+     * различает домены только им, а повторный прогон по тому же ключу
+     * денег уже не двигает.
+     */
+    public function reconciliationIdempotencyKey(): string
+    {
+        return 'image-generation:'.$this->id.':reconcile';
+    }
+
+    /**
      * Принадлежит ли генерация этому аккаунту.
      */
     public function belongsToUser(User $user): bool
@@ -201,7 +205,7 @@ final class ImageGeneration extends Model implements HasMedia
      */
     public function isReusableAsSource(): bool
     {
-        return $this->status === ImageGenerationStatus::Succeeded
+        return $this->status === MediaGenerationStatus::Succeeded
             && $this->resultImages()->isNotEmpty();
     }
 

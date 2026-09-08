@@ -159,7 +159,7 @@
                                     <img src="{{ $preview->getUrl() }}" alt="Превью генерации" loading="lazy" class="size-full object-cover transition duration-300 motion-safe:group-hover:scale-105">
                                 @else
                                     <span class="flex h-full flex-col items-center justify-center gap-3 text-zinc-400 dark:text-zinc-500">
-                                        <x-icon :name="$generation->isPending() ? 'sparkles' : ($generation->status === \App\Enums\ImageGenerationStatus::Failed ? 'exclamation-triangle' : 'photo')" class="size-9" />
+                                        <x-icon :name="$generation->isPending() ? 'sparkles' : ($generation->status === \App\Enums\MediaGenerationStatus::Failed ? 'exclamation-triangle' : 'photo')" class="size-9" />
                                         <span class="text-xs">{{ $generation->isPending() ? 'Воплощаем вашу идею…' : $generation->status->label() }}</span>
                                     </span>
                                 @endif
@@ -207,7 +207,7 @@
             @php($generation = $this->selectedGeneration)
             <div class="space-y-5">
                         <div class="flex flex-wrap items-center gap-2">
-                            <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\ImageGenerationStatus::Failed ? 'red' : 'indigo'" light round />
+                            <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\MediaGenerationStatus::Failed ? 'red' : 'indigo'" light round />
                             <span class="text-sm text-slate-600 dark:text-zinc-400">
                                 {{ $generation->charged_amount === null ? 'Удержано '.\App\Support\Money::format($generation->held_amount) : 'Списано '.\App\Support\Money::format($generation->charged_amount) }}
                             </span>
@@ -259,6 +259,7 @@
                     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с изображением">
                         @if ($generation->isReusableAsSource())
                             <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                            <x-button wire:click="sendToVideo({{ $generation->id }})" text="Сделать видео" icon="film" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                         @endif
                         @foreach ($generation->resultImages() as $image)
                             <x-button wire:key="download-{{ $image->getKey() }}" :href="$image->getUrl()" download target="_blank" :text="$generation->resultImages()->count() > 1 ? 'Скачать '.$loop->iteration : 'Скачать'" icon="arrow-down-tray" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />

@@ -34,6 +34,13 @@ enum Permission: string
     case ImageGenerationsViewAny = 'image_generations.view_any';
     case ImageGenerationsView = 'image_generations.view';
 
+    case VideoModelsViewAny = 'video_models.view_any';
+    case VideoModelsView = 'video_models.view';
+    case VideoModelsUpdate = 'video_models.update';
+
+    case VideoGenerationsViewAny = 'video_generations.view_any';
+    case VideoGenerationsView = 'video_generations.view';
+
     case BalanceOperationsViewAny = 'balance_operations.view_any';
     case BalanceOperationsView = 'balance_operations.view';
 
@@ -83,6 +90,11 @@ enum Permission: string
             self::ImageModelsUpdate => 'Модели изображений: изменение',
             self::ImageGenerationsViewAny => 'Генерации изображений: список',
             self::ImageGenerationsView => 'Генерации изображений: карточка',
+            self::VideoModelsViewAny => 'Модели видео: список',
+            self::VideoModelsView => 'Модели видео: карточка',
+            self::VideoModelsUpdate => 'Модели видео: изменение',
+            self::VideoGenerationsViewAny => 'Генерации видео: список',
+            self::VideoGenerationsView => 'Генерации видео: карточка',
             self::BalanceOperationsViewAny => 'Денежные операции: список',
             self::BalanceOperationsView => 'Денежные операции: карточка',
             self::RolesViewAny => 'Роли: список',

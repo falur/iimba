@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Actions\Billing\ReleaseHold;
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use Illuminate\Database\ConnectionInterface;
@@ -40,7 +40,7 @@ final class CancelImageGeneration
                 return false;
             }
 
-            $locked->status = ImageGenerationStatus::Cancelled;
+            $locked->status = MediaGenerationStatus::Cancelled;
             $locked->finished_at = now();
             $locked->save();
 

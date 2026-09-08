@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Data\Image;
 
-use App\Enums\ImageGenerationRefusalReason;
+use App\Enums\MediaGenerationRefusalReason;
 use Spatie\LaravelData\Data;
 
 /**
@@ -17,7 +17,7 @@ final class ImageGenerationStartResultData extends Data
         public bool $isStarted,
         public ?int $generationId = null,
         public int $heldAmount = 0,
-        public ?ImageGenerationRefusalReason $refusalReason = null,
+        public ?MediaGenerationRefusalReason $refusalReason = null,
         public int $shortfallAmount = 0,
         public int $pendingCount = 0,
     ) {}
@@ -29,28 +29,28 @@ final class ImageGenerationStartResultData extends Data
 
     public static function modelUnavailable(): self
     {
-        return new self(isStarted: false, refusalReason: ImageGenerationRefusalReason::ModelUnavailable);
+        return new self(isStarted: false, refusalReason: MediaGenerationRefusalReason::ModelUnavailable);
     }
 
     public static function concurrencyLimit(int $pendingCount): self
     {
         return new self(
             isStarted: false,
-            refusalReason: ImageGenerationRefusalReason::ConcurrencyLimit,
+            refusalReason: MediaGenerationRefusalReason::ConcurrencyLimit,
             pendingCount: $pendingCount,
         );
     }
 
     public static function sourceImageMissing(): self
     {
-        return new self(isStarted: false, refusalReason: ImageGenerationRefusalReason::SourceImageMissing);
+        return new self(isStarted: false, refusalReason: MediaGenerationRefusalReason::SourceFileMissing);
     }
 
     public static function insufficientFunds(int $shortfallAmount): self
     {
         return new self(
             isStarted: false,
-            refusalReason: ImageGenerationRefusalReason::InsufficientFunds,
+            refusalReason: MediaGenerationRefusalReason::InsufficientFunds,
             shortfallAmount: $shortfallAmount,
         );
     }

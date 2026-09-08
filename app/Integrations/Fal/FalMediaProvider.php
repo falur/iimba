@@ -4,24 +4,26 @@ declare(strict_types=1);
 
 namespace App\Integrations\Fal;
 
-use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Data\Provider\MediaBillingEventsData;
+use App\Data\Provider\MediaFileData;
 use App\Data\Provider\MediaGenerationRequestData;
-use App\Data\Provider\MediaImageData;
 use App\Data\Provider\MediaModelPriceData;
+use App\Data\Provider\MediaParameterData;
 use App\Data\Provider\MediaResultData;
 use App\Data\Provider\MediaStatusData;
 use App\Data\Provider\MediaSubmissionData;
-use App\Enums\ImageParameter;
+use App\Data\Provider\VideoModelCatalogData;
 use App\Enums\MediaFailureReason;
+use App\Enums\MediaParameterForm;
 use App\Enums\MediaRequestStatus;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Integrations\Contracts\MediaProvider;
 use App\Support\UsdPrice;
 use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository as Config;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
@@ -51,8 +53,10 @@ final class FalMediaProvider implements MediaProvider
     public function __construct(
         private readonly HttpFactory $http,
         private readonly Config $config,
+        private readonly Application $application,
         private readonly LoggerInterface $logger,
-        private readonly FalImageModelCatalog $catalog,
+        private readonly FalImageModelCatalog $imageCatalog,
+        private readonly FalVideoModelCatalog $videoCatalog,
         private readonly UsdPrice $usdPrice,
     ) {}
 
@@ -60,8 +64,8 @@ final class FalMediaProvider implements MediaProvider
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
-            $this->logger->error(message: 'Каталог моделей изображений не запрошен: прокси к провайдеру не задан.', context: [
+        if ($proxy === null && $this->isProxyRequired()) {
+            $this->logger->error(message: 'Каталог моделей не запрошен: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
 
@@ -72,31 +76,25 @@ final class FalMediaProvider implements MediaProvider
         $missingModelCodes = [];
         $unsupportedModelCodes = [];
 
-        foreach (array_chunk(array: $modelCodes, length: max(1, $this->config->integer('fal.catalog_batch_size'))) as $batch) {
-            $items = $this->fetchModels(proxy: $proxy, modelCodes: $batch);
+        foreach ($this->batchesOf($modelCodes) as $modelCodesBatch) {
+            $batch = $this->fetchBatch(proxy: $proxy, modelCodes: $modelCodesBatch);
 
-            if ($items === null) {
+            if (! $batch instanceof FalCatalogBatch) {
                 return ImageModelCatalogData::unavailable();
             }
 
-            $prices = $this->fetchPrices(proxy: $proxy, modelCodes: $batch);
-
-            if ($prices === null) {
-                return ImageModelCatalogData::unavailable();
-            }
-
-            $batchCatalog = $this->catalog->fromItems(items: $items, prices: $prices, modelCodes: $batch);
+            $batchCatalog = $this->imageCatalog->fromItems(
+                items: $batch->items,
+                prices: $batch->prices,
+                modelCodes: $modelCodesBatch,
+            );
 
             $descriptions = array_merge($descriptions, $batchCatalog->descriptions);
             $missingModelCodes = array_merge($missingModelCodes, $batchCatalog->missingModelCodes);
             $unsupportedModelCodes = array_merge($unsupportedModelCodes, $batchCatalog->unsupportedModelCodes);
         }
 
-        if ($unsupportedModelCodes !== []) {
-            $this->logger->error(message: 'Модели перечня не поддерживаются приложением и в каталог не импортированы.', context: [
-                'model_codes' => $unsupportedModelCodes,
-            ]);
-        }
+        $this->reportUnsupported($unsupportedModelCodes);
 
         return ImageModelCatalogData::available(
             descriptions: $descriptions,
@@ -105,11 +103,102 @@ final class FalMediaProvider implements MediaProvider
         );
     }
 
-    public function submitImageGeneration(MediaGenerationRequestData $request): MediaSubmissionData
+    public function videoModelDescriptions(array $modelCodes): VideoModelCatalogData
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
+            $this->logger->error(message: 'Каталог моделей не запрошен: прокси к провайдеру не задан.', context: [
+                'reason' => MediaFailureReason::ProxyUnavailable->value,
+            ]);
+
+            return VideoModelCatalogData::unavailable();
+        }
+
+        $descriptions = [];
+        $missingModelCodes = [];
+        $unsupportedModelCodes = [];
+
+        foreach ($this->batchesOf($modelCodes) as $modelCodesBatch) {
+            $batch = $this->fetchBatch(proxy: $proxy, modelCodes: $modelCodesBatch);
+
+            if (! $batch instanceof FalCatalogBatch) {
+                return VideoModelCatalogData::unavailable();
+            }
+
+            $batchCatalog = $this->videoCatalog->fromItems(
+                items: $batch->items,
+                prices: $batch->prices,
+                modelCodes: $modelCodesBatch,
+            );
+
+            $descriptions = array_merge($descriptions, $batchCatalog->descriptions);
+            $missingModelCodes = array_merge($missingModelCodes, $batchCatalog->missingModelCodes);
+            $unsupportedModelCodes = array_merge($unsupportedModelCodes, $batchCatalog->unsupportedModelCodes);
+        }
+
+        $this->reportUnsupported($unsupportedModelCodes);
+
+        return VideoModelCatalogData::available(
+            descriptions: $descriptions,
+            missingModelCodes: $missingModelCodes,
+            unsupportedModelCodes: $unsupportedModelCodes,
+        );
+    }
+
+    /**
+     * Коды перечня порциями: за один запрос метаданных и цен провайдер
+     * принимает ограниченное их число.
+     *
+     * @param  array<int, string>  $modelCodes
+     * @return array<int, array<int, string>>
+     */
+    private function batchesOf(array $modelCodes): array
+    {
+        return array_chunk(array: $modelCodes, length: max(1, $this->config->integer('fal.catalog_batch_size')));
+    }
+
+    /**
+     * Метаданные и цены одной порции кодов. `null` — провайдер недоступен:
+     * каталог остаётся на прежних данных.
+     *
+     * @param  array<int, string>  $modelCodes
+     */
+    private function fetchBatch(?string $proxy, array $modelCodes): ?FalCatalogBatch
+    {
+        $items = $this->fetchModels(proxy: $proxy, modelCodes: $modelCodes);
+
+        if ($items === null) {
+            return null;
+        }
+
+        $prices = $this->fetchPrices(proxy: $proxy, modelCodes: $modelCodes);
+
+        return $prices === null ? null : new FalCatalogBatch(items: $items, prices: $prices);
+    }
+
+    /**
+     * Коды перечня, которые приложение считать не умеет: запись по ним
+     * не создаётся, и об этом нужно знать.
+     *
+     * @param  array<int, string>  $modelCodes
+     */
+    private function reportUnsupported(array $modelCodes): void
+    {
+        if ($modelCodes === []) {
+            return;
+        }
+
+        $this->logger->error(message: 'Модели перечня не поддерживаются приложением и в каталог не импортированы.', context: [
+            'model_codes' => $modelCodes,
+        ]);
+    }
+
+    public function submitGeneration(MediaGenerationRequestData $request): MediaSubmissionData
+    {
+        $proxy = $this->proxy();
+
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Генерация не поставлена в очередь: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
@@ -152,11 +241,11 @@ final class FalMediaProvider implements MediaProvider
         return MediaSubmissionData::submitted($requestId);
     }
 
-    public function imageRequestStatus(string $modelCode, string $requestId): MediaStatusData
+    public function requestStatus(string $modelCode, string $requestId): MediaStatusData
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Статус генерации не запрошен: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
@@ -199,11 +288,11 @@ final class FalMediaProvider implements MediaProvider
         return MediaStatusData::of($status);
     }
 
-    public function imageRequestResult(string $modelCode, string $requestId): MediaResultData
+    public function requestResult(string $modelCode, string $requestId): MediaResultData
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Результат генерации не запрошен: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
@@ -233,38 +322,37 @@ final class FalMediaProvider implements MediaProvider
             return MediaResultData::failed(MediaFailureReason::ProviderError);
         }
 
-        $images = $this->imagesOf($response->json());
+        $files = $this->filesOf($response->json());
 
-        if ($images === []) {
-            $this->logger->error(message: 'Провайдер вернул результат генерации без изображений.', context: [
+        if ($files === []) {
+            $this->logger->error(message: 'Провайдер вернул результат генерации без файлов.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
             ]);
 
             return MediaResultData::failed(MediaFailureReason::ProviderError);
         }
 
-        return MediaResultData::completed($images);
+        return MediaResultData::completed($files);
     }
 
-    public function downloadImage(string $url): ?string
+    public function downloadFile(string $url): ?string
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
-            $this->logger->error(message: 'Изображение результата не скачано: прокси к провайдеру не задан.', context: [
+        if ($proxy === null && $this->isProxyRequired()) {
+            $this->logger->error(message: 'Файл результата не скачан: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
 
             return null;
         }
 
+        $request = $this->http->timeout($this->config->integer('fal.timeouts.download'));
+
         try {
-            $response = $this->http
-                ->timeout($this->config->integer('fal.timeouts.download'))
-                ->withOptions(['proxy' => $proxy])
-                ->get($url);
+            $response = ($proxy === null ? $request : $request->withOptions(['proxy' => $proxy]))->get($url);
         } catch (ConnectionException $exception) {
-            $this->logger->error(message: 'Изображение результата не скачано.', context: [
+            $this->logger->error(message: 'Файл результата не скачан.', context: [
                 'reason' => $this->connectionFailureReason($exception)->value,
             ]);
 
@@ -272,7 +360,7 @@ final class FalMediaProvider implements MediaProvider
         }
 
         if ($response->failed()) {
-            $this->logger->error(message: 'Хранилище провайдера ответило ошибкой на скачивание изображения.', context: [
+            $this->logger->error(message: 'Хранилище провайдера ответило ошибкой на скачивание файла.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
                 'status' => $response->status(),
             ]);
@@ -283,7 +371,7 @@ final class FalMediaProvider implements MediaProvider
         $contents = $response->body();
 
         if ($contents === '') {
-            $this->logger->error(message: 'Скачанное изображение результата оказалось пустым.', context: [
+            $this->logger->error(message: 'Скачанный файл результата оказался пустым.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
             ]);
 
@@ -297,7 +385,7 @@ final class FalMediaProvider implements MediaProvider
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Счёт провайдера не запрошен: прокси к провайдеру не задан.', context: [
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
@@ -347,7 +435,7 @@ final class FalMediaProvider implements MediaProvider
      * страница. Исчерпанные попытки означают недоступность: пропустить
      * страницу нельзя, иначе часть запросов осталась бы без счёта.
      */
-    private function requestBillingEventsPage(string $proxy, string $adminKey, string $endpoint): Response|MediaFailureReason
+    private function requestBillingEventsPage(?string $proxy, string $adminKey, string $endpoint): Response|MediaFailureReason
     {
         for ($attempt = 1; $attempt <= self::BILLING_EVENTS_ATTEMPTS; $attempt++) {
             try {
@@ -472,7 +560,7 @@ final class FalMediaProvider implements MediaProvider
      * @param  array<int, string>  $modelCodes
      * @return array<string, array<array-key, mixed>>|null
      */
-    private function fetchModels(string $proxy, array $modelCodes): ?array
+    private function fetchModels(?string $proxy, array $modelCodes): ?array
     {
         $items = [];
         $cursor = null;
@@ -482,7 +570,7 @@ final class FalMediaProvider implements MediaProvider
                 $response = $this->request(proxy: $proxy, timeout: 'catalog')
                     ->get($this->platformEndpoint(modelCodes: $modelCodes, cursor: $cursor));
             } catch (ConnectionException $exception) {
-                $this->logger->error(message: 'Каталог моделей изображений не получен.', context: [
+                $this->logger->error(message: 'Каталог моделей не получен.', context: [
                     'reason' => $this->connectionFailureReason($exception)->value,
                 ]);
 
@@ -490,7 +578,7 @@ final class FalMediaProvider implements MediaProvider
             }
 
             if ($response->failed()) {
-                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос каталога моделей изображений.', context: [
+                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос каталога моделей.', context: [
                     'reason' => MediaFailureReason::ProviderError->value,
                     'status' => $response->status(),
                 ]);
@@ -524,7 +612,7 @@ final class FalMediaProvider implements MediaProvider
      * @param  array<int, string>  $modelCodes
      * @return array<string, MediaModelPriceData>|null
      */
-    private function fetchPrices(string $proxy, array $modelCodes): ?array
+    private function fetchPrices(?string $proxy, array $modelCodes): ?array
     {
         $prices = [];
         $cursor = null;
@@ -534,7 +622,7 @@ final class FalMediaProvider implements MediaProvider
                 $response = $this->request(proxy: $proxy, timeout: 'catalog')
                     ->get($this->pricingEndpoint(modelCodes: $modelCodes, cursor: $cursor));
             } catch (ConnectionException $exception) {
-                $this->logger->error(message: 'Цены моделей изображений не получены.', context: [
+                $this->logger->error(message: 'Цены моделей не получены.', context: [
                     'reason' => $this->connectionFailureReason($exception)->value,
                 ]);
 
@@ -542,7 +630,7 @@ final class FalMediaProvider implements MediaProvider
             }
 
             if ($response->failed()) {
-                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос цен моделей изображений.', context: [
+                $this->logger->error(message: 'Провайдер ответил ошибкой на запрос цен моделей.', context: [
                     'reason' => MediaFailureReason::ProviderError->value,
                     'status' => $response->status(),
                 ]);
@@ -627,53 +715,67 @@ final class FalMediaProvider implements MediaProvider
         $body = ['prompt' => $request->prompt];
 
         foreach ($request->parameters as $parameter) {
-            $body[$parameter->name->value] = $this->parameterValue(parameter: $parameter);
+            $body[$parameter->name] = $this->parameterValue($parameter);
         }
 
-        if ($request->imagesCount > 1) {
-            $body[ImageParameter::NumImages->value] = $request->imagesCount;
-        }
-
-        if ($request->sourceImage !== null) {
+        if ($request->sourceFile !== null) {
             $dataUri = sprintf(
                 'data:%s;base64,%s',
-                $request->sourceImage->mimeType,
-                base64_encode($request->sourceImage->contents),
+                $request->sourceFile->mimeType,
+                base64_encode($request->sourceFile->contents),
             );
 
-            $field = $request->sourceImageField ?? MediaSourceImageField::Single;
+            $field = $request->sourceFileField ?? MediaSourceFileField::ImageUrl;
 
-            $body[$field->value] = $field === MediaSourceImageField::Multiple ? [$dataUri] : $dataUri;
+            $body[$field->value] = $field->isList() ? [$dataUri] : $dataUri;
         }
 
         return $body;
     }
 
     /**
-     * Значение параметра в форме провайдера. Явную пару сторон он принимает
-     * объектом, а не строкой.
+     * Значение параметра в форме провайдера. Схема входа ждёт собственного
+     * типа: пару сторон — объектом, признак — булевым, число — числом.
+     * Названную домном форму реализация применяет как есть, а `Auto` выводит
+     * из самого значения.
      */
-    private function parameterValue(ImageGenerationParameterData $parameter): mixed
+    private function parameterValue(MediaParameterData $parameter): mixed
     {
-        if ($parameter->name !== ImageParameter::ImageSize) {
-            return $parameter->value;
-        }
-
-        if (preg_match(pattern: '/^(\d+)\s*[x×]\s*(\d+)$/i', subject: $parameter->value, matches: $sides) !== 1) {
-            return $parameter->value;
-        }
-
-        return ['width' => (int) $sides[1], 'height' => (int) $sides[2]];
+        return match ($parameter->form) {
+            MediaParameterForm::Text => $parameter->value,
+            MediaParameterForm::Number => (int) $parameter->value,
+            MediaParameterForm::Flag => $parameter->value === 'true',
+            MediaParameterForm::Auto => $this->guessedParameterValue($parameter->value),
+        };
     }
 
     /**
-     * Изображения результата. Размер провайдера не переносится: он приходит
-     * не от каждой модели и не обязан совпадать с заказанным, поэтому
-     * фактический размер читается из скачанного файла.
-     *
-     * @return array<int, MediaImageData>
+     * Форма значения, выведенная из самого значения: домен её не назвал.
      */
-    private function imagesOf(mixed $payload): array
+    private function guessedParameterValue(string $value): mixed
+    {
+        if (preg_match(pattern: '/^(\d+)\s*[x×]\s*(\d+)$/i', subject: $value, matches: $sides) === 1) {
+            return ['width' => (int) $sides[1], 'height' => (int) $sides[2]];
+        }
+
+        return match (true) {
+            $value === 'true' => true,
+            $value === 'false' => false,
+            ctype_digit($value) => (int) $value,
+            default => $value,
+        };
+    }
+
+    /**
+     * Файлы результата. Размера и длительности провайдера здесь нет: он отдаёт
+     * их не от каждой модели и не обязан совпадать с заказанным, поэтому
+     * величины, входящие в цену, домен берёт сам. Модели изображений отдают
+     * список под ключом `images`, модели видео — единственный ролик под ключом
+     * `video`, поэтому читаются оба.
+     *
+     * @return array<int, MediaFileData>
+     */
+    private function filesOf(mixed $payload): array
     {
         if (! is_array($payload)) {
             return [];
@@ -682,10 +784,11 @@ final class FalMediaProvider implements MediaProvider
         $items = $payload['images'] ?? null;
 
         if (! is_array($items)) {
-            return [];
+            $single = $payload['video'] ?? null;
+            $items = is_array($single) ? [$single] : [];
         }
 
-        $images = [];
+        $files = [];
 
         foreach ($items as $item) {
             if (! is_array($item)) {
@@ -698,10 +801,10 @@ final class FalMediaProvider implements MediaProvider
                 continue;
             }
 
-            $images[] = new MediaImageData($url);
+            $files[] = new MediaFileData($url);
         }
 
-        return $images;
+        return $files;
     }
 
     /**
@@ -725,18 +828,29 @@ final class FalMediaProvider implements MediaProvider
      * Запрос к провайдеру. Без явного ключа идёт ключ генерации: платформенное
      * API счёта требует отдельного ключа с правами Admin.
      */
-    private function request(string $proxy, string $timeout, ?string $key = null): PendingRequest
+    private function request(?string $proxy, string $timeout, ?string $key = null): PendingRequest
     {
-        return $this->http
+        $request = $this->http
             ->withHeaders(['Authorization' => 'Key '.($key ?? $this->config->string('fal.key'))])
             ->acceptJson()
-            ->timeout($this->config->integer('fal.timeouts.'.$timeout))
-            ->withOptions(['proxy' => $proxy]);
+            ->timeout($this->config->integer('fal.timeouts.'.$timeout));
+
+        return $proxy === null ? $request : $request->withOptions(['proxy' => $proxy]);
     }
 
     /**
-     * Адрес прокси или `null`, если он не задан: прямые обращения к провайдеру
-     * запрещены, поэтому без прокси запрос не уходит вовсе.
+     * Обязателен ли прокси. Прямые обращения допускает только локальная
+     * разработка: в остальных окружениях запрос без прокси уйдёт с адреса
+     * приложения, а такие обращения к провайдеру запрещены.
+     */
+    private function isProxyRequired(): bool
+    {
+        return ! $this->application->environment('local');
+    }
+
+    /**
+     * Адрес прокси или `null`, если он не задан: в рабочем окружении без него
+     * запрос не уходит вовсе, в локальной разработке идёт напрямую.
      */
     private function proxy(): ?string
     {

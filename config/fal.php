@@ -503,6 +503,450 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Перечень моделей видео
+    |--------------------------------------------------------------------------
+    |
+    | Состав каталога задаётся приложением и меняется только выпуском новой
+    | версии. Создание по тексту, оживление изображения и изменение видео —
+    | разные эндпоинты, поэтому в каталоге это разные записи. Коды и фактические
+    | цены сняты живьём и записаны
+    | в `docs/artifacts/researches/2026-09-07_22-16_fal-video-prices-live.md`.
+    |
+    | Модели `fal-ai/wan/v2.2-a14b` в перечень не входят: длину результата они
+    | задают числом кадров, а не секундами, и пересчёта кадров приложение
+    | не делает.
+    |
+    */
+
+    'video_models' => [
+        'fal-ai/veo3.1',
+        'fal-ai/veo3.1/fast',
+        'fal-ai/veo3.1/lite',
+        'fal-ai/kling-video/v3/pro/text-to-video',
+        'fal-ai/kling-video/v3/standard/text-to-video',
+        'fal-ai/kling-video/v2.5-turbo/pro/text-to-video',
+        'bytedance/seedance-2.0/text-to-video',
+        'bytedance/seedance-2.0/mini/text-to-video',
+        'alibaba/wan-3.0/text-to-video',
+        'fal-ai/wan/v2.7/text-to-video',
+        'xai/grok-imagine-video/text-to-video',
+        'google/gemini-omni-flash/v1.1/text-to-video',
+        'fal-ai/minimax/hailuo-02/standard/text-to-video',
+        'minimax/h3-max/text-to-video',
+        'minimax/h3-max-turbo/text-to-video',
+        'fal-ai/pixverse/v6/text-to-video',
+        'fal-ai/veo3.1/image-to-video',
+        'fal-ai/veo3.1/fast/image-to-video',
+        'fal-ai/veo3.1/lite/image-to-video',
+        'fal-ai/kling-video/v3/pro/image-to-video',
+        'fal-ai/kling-video/v3/standard/image-to-video',
+        'fal-ai/kling-video/v2.5-turbo/pro/image-to-video',
+        'bytedance/seedance-2.0/image-to-video',
+        'bytedance/seedance-2.0/mini/image-to-video',
+        'alibaba/wan-3.0/image-to-video',
+        'fal-ai/wan/v2.7/image-to-video',
+        'xai/grok-imagine-video/image-to-video',
+        'google/gemini-omni-flash/v1.1/image-to-video',
+        'fal-ai/minimax/hailuo-02/standard/image-to-video',
+        'minimax/h3-max/image-to-video',
+        'minimax/h3-max-turbo/image-to-video',
+        'fal-ai/pixverse/v6/image-to-video',
+        'fal-ai/kling-video/o3/pro/video-to-video/edit',
+        'fal-ai/kling-video/o3/standard/video-to-video/edit',
+        'fal-ai/wan/v2.7/edit-video',
+        'alibaba/happy-horse/video-edit',
+        'xai/grok-imagine-video/edit-video',
+        'google/gemini-omni-flash/v1.1/edit',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Формулы количества единиц тарификации видео
+    |--------------------------------------------------------------------------
+    |
+    | Устроено так же, как у изображений: цену за единицу и её название даёт
+    | платформенное API цен, а количество единиц считает формула отсюда.
+    |
+    | `formula` выбирает вид расчёта: `per_second` — по числу секунд заказанной
+    | длительности, `per_video` — одна единица за ролик, `per_kilotoken` —
+    | по тысячам токенов результата, которые провайдер выводит из ширины,
+    | высоты, длительности и частоты кадров.
+    |
+    | Множители заданы в тысячных долях и считаются **от цены платформенного
+    | API**, а не от цены со страницы модели: замер 2026-09-07 показал, что они
+    | совпадают далеко не всегда и по разным правилам. `multipliers` привязаны
+    | к значению одного параметра, `combinations` — к сочетанию значений,
+    | `factor` — постоянный множитель там, где расхождение ни от чего не зависит.
+    | Сочетание, которого в списке нет, цену не меняет, поэтому базовая
+    | настройка в него не заносится. `values` оставляют пользователю только те
+    | значения, цену которых приложение знает.
+    |
+    | `expected_unit` и `expected_price` — снимок ответа платформенного API
+    | от 2026-09-07, и нужны они одной лишь сверке пришедшего с объявленным.
+    |
+    */
+
+    'video_pricing' => [
+
+        'fal-ai/veo3.1' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.40',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 500],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'false'], 'factor' => 500],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'false'], 'factor' => 1000],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'true'], 'factor' => 1500],
+            ],
+        ],
+
+        'fal-ai/veo3.1/fast' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.15',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 667],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'false'], 'factor' => 667],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'false'], 'factor' => 2000],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'true'], 'factor' => 2334],
+            ],
+        ],
+
+        'fal-ai/veo3.1/lite' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 600],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'true'], 'factor' => 1600],
+            ],
+        ],
+
+        'fal-ai/kling-video/v3/pro/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'multipliers' => [
+                'generate_audio' => ['false' => 800, 'true' => 1200],
+            ],
+        ],
+
+        'fal-ai/kling-video/v3/standard/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'multipliers' => [
+                'generate_audio' => ['false' => 600, 'true' => 900],
+            ],
+        ],
+
+        'fal-ai/kling-video/v2.5-turbo/pro/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.07',
+        ],
+
+        'bytedance/seedance-2.0/text-to-video' => [
+            'formula' => 'per_kilotoken',
+            'expected_unit' => '1000 tokens',
+            'expected_price' => '0.014',
+            'frames_per_second' => 24,
+            'multipliers' => [
+                'resolution' => ['4k' => 572],
+            ],
+            'values' => [
+                'aspect_ratio' => ['16:9', '9:16', '1:1', '21:9'],
+            ],
+        ],
+
+        'bytedance/seedance-2.0/mini/text-to-video' => [
+            'formula' => 'per_kilotoken',
+            'expected_unit' => '1000 tokens',
+            'expected_price' => '0.007',
+            'frames_per_second' => 24,
+            'values' => [
+                'aspect_ratio' => ['16:9', '9:16', '1:1', '21:9'],
+            ],
+        ],
+
+        'alibaba/wan-3.0/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'multipliers' => [
+                'resolution' => ['480p' => 1000, '720p' => 2000, '1080p' => 4000],
+            ],
+        ],
+
+        'fal-ai/wan/v2.7/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.10',
+            'multipliers' => [
+                'resolution' => ['720p' => 1000, '1080p' => 1500],
+            ],
+        ],
+
+        'xai/grok-imagine-video/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'multipliers' => [
+                'resolution' => ['480p' => 1000, '720p' => 1400],
+            ],
+        ],
+
+        'google/gemini-omni-flash/v1.1/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.03',
+            'multipliers' => [
+                'resolution' => ['360p' => 1000, '720p' => 3334, '1080p' => 5000, '4k' => 10000],
+            ],
+        ],
+
+        'fal-ai/minimax/hailuo-02/standard/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.045',
+        ],
+
+        'minimax/h3-max/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0125',
+            'multipliers' => [
+                'resolution' => ['480P' => 1000, '768P' => 1600],
+            ],
+        ],
+
+        'minimax/h3-max-turbo/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.00625',
+            'multipliers' => [
+                'resolution' => ['480P' => 1000, '768P' => 1600],
+            ],
+        ],
+
+        'fal-ai/pixverse/v6/text-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.005',
+            'multipliers' => [
+                'resolution' => ['360p' => 7000, '540p' => 9000, '720p' => 12000, '1080p' => 23000],
+            ],
+        ],
+
+        // Оживление изображения тарифицируется как создание по тексту той же линейки:
+        // цена платформенного API у пары кодов совпадает.
+        'fal-ai/veo3.1/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.40',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 500],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'false'], 'factor' => 500],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'false'], 'factor' => 1000],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'true'], 'factor' => 1500],
+            ],
+        ],
+
+        'fal-ai/veo3.1/fast/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.15',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 667],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'false'], 'factor' => 667],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'false'], 'factor' => 2000],
+                ['when' => ['resolution' => '4k', 'generate_audio' => 'true'], 'factor' => 2334],
+            ],
+        ],
+
+        'fal-ai/veo3.1/lite/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'combinations' => [
+                ['when' => ['resolution' => '720p', 'generate_audio' => 'false'], 'factor' => 600],
+                ['when' => ['resolution' => '1080p', 'generate_audio' => 'true'], 'factor' => 1600],
+            ],
+        ],
+
+        'fal-ai/kling-video/v3/pro/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'multipliers' => [
+                'generate_audio' => ['false' => 800, 'true' => 1200],
+            ],
+        ],
+
+        'fal-ai/kling-video/v3/standard/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'multipliers' => [
+                'generate_audio' => ['false' => 600, 'true' => 900],
+            ],
+        ],
+
+        'fal-ai/kling-video/v2.5-turbo/pro/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.07',
+        ],
+
+        'bytedance/seedance-2.0/image-to-video' => [
+            'formula' => 'per_kilotoken',
+            'expected_unit' => '1000 tokens',
+            'expected_price' => '0.014',
+            'frames_per_second' => 24,
+            'multipliers' => [
+                'resolution' => ['4k' => 572],
+            ],
+            'values' => [
+                'aspect_ratio' => ['16:9', '9:16', '1:1', '21:9'],
+            ],
+        ],
+
+        'bytedance/seedance-2.0/mini/image-to-video' => [
+            'formula' => 'per_kilotoken',
+            'expected_unit' => '1000 tokens',
+            'expected_price' => '0.007',
+            'frames_per_second' => 24,
+            'values' => [
+                'aspect_ratio' => ['16:9', '9:16', '1:1', '21:9'],
+            ],
+        ],
+
+        'alibaba/wan-3.0/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'multipliers' => [
+                'resolution' => ['480p' => 1000, '720p' => 2000, '1080p' => 4000],
+            ],
+        ],
+
+        'fal-ai/wan/v2.7/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.10',
+            'multipliers' => [
+                'resolution' => ['720p' => 1000, '1080p' => 1500],
+            ],
+        ],
+
+        'xai/grok-imagine-video/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'multipliers' => [
+                'resolution' => ['480p' => 1000, '720p' => 1400],
+            ],
+        ],
+
+        'google/gemini-omni-flash/v1.1/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.03',
+            'multipliers' => [
+                'resolution' => ['360p' => 1000, '720p' => 3334, '1080p' => 5000, '4k' => 10000],
+            ],
+        ],
+
+        'fal-ai/minimax/hailuo-02/standard/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.045',
+        ],
+
+        'minimax/h3-max/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0125',
+            'multipliers' => [
+                'resolution' => ['480P' => 1000, '768P' => 1600],
+            ],
+        ],
+
+        'minimax/h3-max-turbo/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.00625',
+            'multipliers' => [
+                'resolution' => ['480P' => 1000, '768P' => 1600],
+            ],
+        ],
+
+        'fal-ai/pixverse/v6/image-to-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.005',
+            'multipliers' => [
+                'resolution' => ['360p' => 7000, '540p' => 9000, '720p' => 12000, '1080p' => 23000],
+            ],
+        ],
+
+        'fal-ai/kling-video/o3/pro/video-to-video/edit' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'factor' => 1200,
+        ],
+
+        'fal-ai/kling-video/o3/standard/video-to-video/edit' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.14',
+            'factor' => 900,
+        ],
+
+        'fal-ai/wan/v2.7/edit-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.10',
+            'multipliers' => [
+                'resolution' => ['720p' => 1000, '1080p' => 1500],
+            ],
+        ],
+
+        'alibaba/happy-horse/video-edit' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'units',
+            'expected_price' => '0.14',
+            'multipliers' => [
+                'resolution' => ['720p' => 2000, '1080p' => 4000],
+            ],
+        ],
+
+        'xai/grok-imagine-video/edit-video' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.05',
+            'multipliers' => [
+                'resolution' => ['480p' => 1200, '720p' => 1600],
+            ],
+            'values' => [
+                'resolution' => ['480p', '720p'],
+            ],
+        ],
+
+        'google/gemini-omni-flash/v1.1/edit' => [
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.03',
+            'multipliers' => [
+                'resolution' => ['360p' => 1000, '720p' => 3334, '1080p' => 5000, '4k' => 10000],
+            ],
+        ],
+
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Прокси
     |--------------------------------------------------------------------------
     |

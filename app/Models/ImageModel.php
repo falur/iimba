@@ -9,7 +9,7 @@ use App\Data\Image\ImagePriceRuleData;
 use App\Data\Image\ImageSizeLimitsData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use Carbon\CarbonImmutable;
@@ -43,7 +43,7 @@ use Spatie\LaravelData\DataCollection;
  * @property string|null $provider_billing_unit
  * @property int|null $provider_unit_price
  * @property ImageSizeLimitsData|null $size_limits
- * @property MediaSourceImageField|null $source_image_field
+ * @property MediaSourceFileField|null $source_image_field
  * @property int $max_images
  * @property DataCollection<int, ImageModelParameterData> $parameters
  * @property CarbonImmutable|null $synced_at
@@ -98,7 +98,7 @@ final class ImageModel extends Model
             'price_rule' => ImagePriceRuleData::class,
             'provider_unit_price' => 'integer',
             'size_limits' => ImageSizeLimitsData::class,
-            'source_image_field' => MediaSourceImageField::class,
+            'source_image_field' => MediaSourceFileField::class,
             'max_images' => 'integer',
             'parameters' => DataCollection::class.':'.ImageModelParameterData::class.',default',
             'synced_at' => 'datetime',
@@ -116,7 +116,7 @@ final class ImageModel extends Model
             && $this->provider_status->isUsable()
             && $this->price_rule instanceof ImagePriceRuleData
             && $this->provider_unit_price !== null
-            && ($this->mode !== ImageGenerationMode::ImageEdit || $this->source_image_field instanceof MediaSourceImageField);
+            && ($this->mode !== ImageGenerationMode::ImageEdit || $this->source_image_field instanceof MediaSourceFileField);
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Enums\ChatCompletionFailureReason;
 use App\Integrations\Contracts\ChatProvider;
 use Closure;
 use Illuminate\Config\Repository as Config;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
@@ -29,6 +30,7 @@ final class OpenRouterChatProvider implements ChatProvider
     public function __construct(
         private readonly HttpFactory $http,
         private readonly Config $config,
+        private readonly Application $application,
         private readonly LoggerInterface $logger,
         private readonly OpenRouterChatModelCatalog $catalog,
         private readonly OpenRouterCompletionStreamReader $streamReader,
@@ -38,7 +40,7 @@ final class OpenRouterChatProvider implements ChatProvider
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Каталог моделей не запрошен: прокси к провайдеру не задан.', context: [
                 'reason' => ChatCompletionFailureReason::ProxyUnavailable->value,
             ]);
@@ -72,7 +74,7 @@ final class OpenRouterChatProvider implements ChatProvider
     {
         $proxy = $this->proxy();
 
-        if ($proxy === null) {
+        if ($proxy === null && $this->isProxyRequired()) {
             $this->logger->error(message: 'Запрос к провайдеру не отправлен: прокси не задан.', context: [
                 'reason' => ChatCompletionFailureReason::ProxyUnavailable->value,
             ]);
@@ -128,18 +130,29 @@ final class OpenRouterChatProvider implements ChatProvider
         ];
     }
 
-    private function request(string $proxy, string $timeout): PendingRequest
+    private function request(?string $proxy, string $timeout): PendingRequest
     {
-        return $this->http
+        $request = $this->http
             ->withToken($this->config->string('openrouter.key'))
             ->acceptJson()
-            ->timeout($this->config->integer('openrouter.timeouts.'.$timeout))
-            ->withOptions(['proxy' => $proxy]);
+            ->timeout($this->config->integer('openrouter.timeouts.'.$timeout));
+
+        return $proxy === null ? $request : $request->withOptions(['proxy' => $proxy]);
     }
 
     /**
-     * Адрес прокси или `null`, если он не задан: прямые обращения к провайдеру
-     * запрещены, поэтому без прокси запрос не уходит вовсе.
+     * Обязателен ли прокси. Прямые обращения допускает только локальная
+     * разработка: в остальных окружениях запрос без прокси уйдёт с адреса
+     * приложения, а такие обращения к провайдеру запрещены.
+     */
+    private function isProxyRequired(): bool
+    {
+        return ! $this->application->environment('local');
+    }
+
+    /**
+     * Адрес прокси или `null`, если он не задан: в рабочем окружении без него
+     * запрос не уходит вовсе, в локальной разработке идёт напрямую.
      */
     private function proxy(): ?string
     {

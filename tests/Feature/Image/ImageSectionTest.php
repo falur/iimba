@@ -5,8 +5,8 @@ declare(strict_types=1);
 use App\Actions\Image\CompleteImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Enums\ImageGenerationMode;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationStatus;
 use App\Livewire\Image\Images;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
@@ -105,7 +105,7 @@ test('режим создания проходится от выбора мод�
 
     $generation = ImageGeneration::query()->firstOrFail();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Queued)
+    expect($generation->status)->toBe(MediaGenerationStatus::Queued)
         ->and($generation->mode)->toBe(ImageGenerationMode::TextToImage);
 
     $component->assertSee('В очереди')
@@ -148,7 +148,7 @@ test('режим изменения принимает загруженный ф
     $ready = completeGeneration(ImageGeneration::factory()->create([
         'user_id' => $user->id,
         'image_model_id' => $textToImage->id,
-        'status' => ImageGenerationStatus::Queued,
+        'status' => MediaGenerationStatus::Queued,
     ]));
 
     $component->call('reuseGeneration', $ready->id)
@@ -200,8 +200,8 @@ test('генерация в очереди отменяется из разде�
         ->call('cancelGeneration', $queued->id)
         ->call('cancelGeneration', $running->id);
 
-    expect($queued->refresh()->status)->toBe(ImageGenerationStatus::Cancelled)
-        ->and($running->refresh()->status)->toBe(ImageGenerationStatus::Running);
+    expect($queued->refresh()->status)->toBe(MediaGenerationStatus::Cancelled)
+        ->and($running->refresh()->status)->toBe(MediaGenerationStatus::Running);
 });
 
 test('удаление убирает генерацию из истории вместе с файлами', function (): void {

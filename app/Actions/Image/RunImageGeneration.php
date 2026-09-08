@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Data\Provider\MediaGenerationRequestData;
-use App\Data\Provider\MediaSourceImageData;
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
+use App\Data\Provider\MediaParameterData;
+use App\Data\Provider\MediaSourceFileData;
+use App\Enums\ImageParameter;
 use App\Enums\MediaFailureReason;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
@@ -43,7 +45,7 @@ final class RunImageGeneration
             return;
         }
 
-        $submission = $this->mediaProvider->submitImageGeneration($this->providerRequest($generation));
+        $submission = $this->mediaProvider->submitGeneration($this->providerRequest($generation));
 
         if (! $submission->isSubmitted || $submission->requestId === null) {
             $this->failImageGeneration->handle(
@@ -73,11 +75,11 @@ final class RunImageGeneration
                 ->lockForUpdate()
                 ->first();
 
-            if (! $locked instanceof ImageGeneration || $locked->status !== ImageGenerationStatus::Queued) {
+            if (! $locked instanceof ImageGeneration || $locked->status !== MediaGenerationStatus::Queued) {
                 return null;
             }
 
-            $locked->status = ImageGenerationStatus::Running;
+            $locked->status = MediaGenerationStatus::Running;
             $locked->started_at = now();
             $locked->save();
 
@@ -91,27 +93,45 @@ final class RunImageGeneration
      */
     private function providerRequest(ImageGeneration $generation): MediaGenerationRequestData
     {
-        $parameters = [];
-
-        foreach ($generation->parameters as $parameter) {
-            $parameters[] = $parameter;
-        }
-
         return new MediaGenerationRequestData(
             modelCode: $generation->imageModel->model_code,
             prompt: $generation->prompt,
-            parameters: $parameters,
-            imagesCount: $generation->images_count,
-            sourceImage: $this->sourceImage($generation),
-            sourceImageField: $generation->imageModel->source_image_field,
+            parameters: $this->providerParameters($generation),
+            sourceFile: $this->sourceImage($generation),
+            sourceFileField: $generation->imageModel->source_image_field,
         );
+    }
+
+    /**
+     * Значения параметров в терминах провайдера. Число изображений — такой же
+     * параметр его схемы входа, как остальные, и одно изображение в запрос
+     * не добавляется: провайдер применяет своё значение по умолчанию.
+     *
+     * @return array<int, MediaParameterData>
+     */
+    private function providerParameters(ImageGeneration $generation): array
+    {
+        $parameters = [];
+
+        foreach ($generation->parameters as $parameter) {
+            $parameters[] = new MediaParameterData(name: $parameter->name->value, value: $parameter->value);
+        }
+
+        if ($generation->images_count > 1) {
+            $parameters[] = new MediaParameterData(
+                name: ImageParameter::NumImages->value,
+                value: (string) $generation->images_count,
+            );
+        }
+
+        return $parameters;
     }
 
     /**
      * Исходное изображение режима изменения: тип и содержимое файла
      * из объектного хранилища.
      */
-    private function sourceImage(ImageGeneration $generation): ?MediaSourceImageData
+    private function sourceImage(ImageGeneration $generation): ?MediaSourceFileData
     {
         $media = $generation->sourceImage();
 
@@ -125,18 +145,18 @@ final class RunImageGeneration
             return null;
         }
 
-        return new MediaSourceImageData(mimeType: $media->mime_type ?? 'image/jpeg', contents: $contents);
+        return new MediaSourceFileData(mimeType: $media->mime_type ?? 'image/jpeg', contents: $contents);
     }
 
     /**
      * Причина отказа провайдера в терминах генерации.
      */
-    private function failureReason(?MediaFailureReason $reason): ImageGenerationFailureReason
+    private function failureReason(?MediaFailureReason $reason): MediaGenerationFailureReason
     {
         return match ($reason) {
-            MediaFailureReason::ProxyUnavailable => ImageGenerationFailureReason::ProxyUnavailable,
-            MediaFailureReason::Timeout => ImageGenerationFailureReason::Timeout,
-            default => ImageGenerationFailureReason::ProviderError,
+            MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
+            MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            default => MediaGenerationFailureReason::ProviderError,
         };
     }
 

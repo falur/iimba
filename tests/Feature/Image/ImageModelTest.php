@@ -5,7 +5,7 @@ declare(strict_types=1);
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\ImagePriceFormula;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
@@ -48,7 +48,7 @@ test('режим, единица тарификации и провайдер ч
         ->and($imageModel->billingUnit())->toBe('megapixels')
         ->and($imageModel->unitPrice())->toBe(300_000)
         ->and($imageModel->requiresImageSize())->toBeTrue()
-        ->and($imageModel->source_image_field)->toBe(MediaSourceImageField::Multiple);
+        ->and($imageModel->source_image_field)->toBe(MediaSourceFileField::ImageUrls);
 });
 
 test('модель без формулы расчёта для новых запросов недоступна', function (): void {

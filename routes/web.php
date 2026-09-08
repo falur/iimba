@@ -13,6 +13,7 @@ use App\Livewire\Home;
 use App\Livewire\Image\Images;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
+use App\Livewire\Video\Videos;
 use Illuminate\Support\Facades\Route;
 
 Route::get(uri: '/', action: Home::class)->name('home');
@@ -33,5 +34,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show');
     Route::get(uri: '/images', action: Images::class)->name('images.index');
     Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show');
+    Route::get(uri: '/video', action: Videos::class)->name('videos.index');
+    Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show');
     Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
 });

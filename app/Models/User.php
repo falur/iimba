@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
+use App\Enums\MediaGenerationStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\HasName;
@@ -34,6 +35,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, BalanceOperation> $balanceOperations
  * @property-read Collection<int, ImageGeneration> $imageGenerations
+ * @property-read Collection<int, VideoGeneration> $videoGenerations
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -41,6 +43,13 @@ class User extends Authenticatable implements HasName
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable;
+
+    /**
+     * Сколько незавершённых генераций может быть у аккаунта одновременно.
+     * Предел общий для всех разделов генерации, поэтому живёт на аккаунте,
+     * а не в отдельном домене.
+     */
+    public const int MAX_PENDING_GENERATIONS = 3;
 
     /**
      * Get the attributes that should be cast.
@@ -77,6 +86,28 @@ class User extends Authenticatable implements HasName
     public function imageGenerations(): HasMany
     {
         return $this->hasMany(ImageGeneration::class);
+    }
+
+    /**
+     * Генерации видео аккаунта.
+     *
+     * @return HasMany<VideoGeneration, $this>
+     */
+    public function videoGenerations(): HasMany
+    {
+        return $this->hasMany(VideoGeneration::class);
+    }
+
+    /**
+     * Число незавершённых генераций аккаунта: они занимают места в общем
+     * пределе одновременных генераций, и изображения с видео делят его вместе.
+     */
+    public function pendingGenerationsCount(): int
+    {
+        $pending = [MediaGenerationStatus::Queued, MediaGenerationStatus::Running];
+
+        return $this->imageGenerations()->whereIn(column: 'status', values: $pending)->count()
+            + $this->videoGenerations()->whereIn(column: 'status', values: $pending)->count();
     }
 
     /**

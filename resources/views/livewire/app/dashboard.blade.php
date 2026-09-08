@@ -5,7 +5,7 @@
             Здравствуйте, {{ auth()->user()?->name }}
         </h1>
         <p class="text-lg leading-relaxed text-slate-500 dark:text-zinc-400">
-            Кабинет готов к работе. Разделы генерации появятся здесь по мере готовности.
+            Кабинет готов к работе. Все разделы генерации открыты.
         </p>
     </section>
 
@@ -13,7 +13,7 @@
         @foreach ([
             ['chat-bubble-left-right', 'Чаты', 'Место, где рождаются идеи.', 'Переписка с языковыми моделями и настройка глубины контекста.', 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400', route('chats.index')],
             ['photo', 'Изображения', 'От слов — к визуальному образу.', 'Создание нового изображения и изменение существующего по промпту.', 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-400', route('images.index')],
-            ['film', 'Видео', 'Ваши идеи в движении.', 'Генерация видео по той же механике, что и изображения.', 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400', null],
+            ['film', 'Видео', 'Ваши идеи в движении.', 'Создание ролика по тексту, оживление изображения и изменение видео.', 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400', route('videos.index')],
         ] as [$icon, $section, $tagline, $description, $accent, $link])
             <div wire:key="section-{{ $icon }}" class="flex">
                 <x-card round="2xl" bordered shadowless paddingless>

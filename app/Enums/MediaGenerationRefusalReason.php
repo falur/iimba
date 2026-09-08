@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * Почему генерация не запустилась. Отказ виден пользователю: он объясняет
- * причину и её меру — недостающую сумму либо число занятых мест.
+ * Почему генерация медиа не запустилась. Отказ виден пользователю: он объясняет
+ * причину и её меру — недостающую сумму либо число занятых мест. Предусловия
+ * запуска у изображений и видео одни и те же, поэтому перечисление общее.
  */
-enum ImageGenerationRefusalReason: string
+enum MediaGenerationRefusalReason: string
 {
     /** Модель больше не принимает новые запросы. */
     case ModelUnavailable = 'model_unavailable';
@@ -19,8 +20,8 @@ enum ImageGenerationRefusalReason: string
     /** Доступного баланса не хватает на удержание. */
     case InsufficientFunds = 'insufficient_funds';
 
-    /** Режиму изменения не передано исходное изображение. */
-    case SourceImageMissing = 'source_image_missing';
+    /** Режиму, которому нужен исходный файл, он не передан. */
+    case SourceFileMissing = 'source_file_missing';
 
     /**
      * Формулировка причины для пользователя.
@@ -31,7 +32,7 @@ enum ImageGenerationRefusalReason: string
             self::ModelUnavailable => 'Модель недоступна — выберите другую',
             self::ConcurrencyLimit => 'Дождитесь окончания начатых генераций',
             self::InsufficientFunds => 'Недостаточно средств на балансе',
-            self::SourceImageMissing => 'Добавьте исходное изображение',
+            self::SourceFileMissing => 'Добавьте исходный файл',
         };
     }
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Integrations\Contracts\MediaProvider;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
@@ -162,7 +162,7 @@ test('ограничения размера приходят из расшире
         ->and($catalog->unsupportedModelCodes)->toBeEmpty();
 });
 
-test('модель изменения приходит с полем, которым принимает исходное изображение', function (array $properties, MediaSourceImageField $field): void {
+test('модель изменения приходит с полем, которым принимает исходное изображение', function (array $properties, MediaSourceFileField $field): void {
     fakeImageCatalog([falModel(endpointId: 'fal-ai/model/edit', category: 'image-to-image', properties: $properties)]);
 
     $catalog = app(MediaProvider::class)->imageModelDescriptions(['fal-ai/model/edit']);
@@ -170,8 +170,8 @@ test('модель изменения приходит с полем, котор
     expect($catalog->descriptions[0]->mode)->toBe(ImageGenerationMode::ImageEdit)
         ->and($catalog->descriptions[0]->sourceImageField)->toBe($field);
 })->with([
-    'списком адресов' => [['image_urls' => ['type' => 'array'], 'image_size' => ['enum' => ['square_hd']]], MediaSourceImageField::Multiple],
-    'одним адресом' => [['image_url' => ['type' => 'string'], 'image_size' => ['enum' => ['square_hd']]], MediaSourceImageField::Single],
+    'списком адресов' => [['image_urls' => ['type' => 'array'], 'image_size' => ['enum' => ['square_hd']]], MediaSourceFileField::ImageUrls],
+    'одним адресом' => [['image_url' => ['type' => 'string'], 'image_size' => ['enum' => ['square_hd']]], MediaSourceFileField::ImageUrl],
 ]);
 
 test('модель изменения без поля исходного изображения не поддерживается', function (): void {

@@ -15,7 +15,7 @@ use App\Data\Image\ImageGenerationStartResultData;
 use App\Data\Image\ImageModelOptionData;
 use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationMode;
-use App\Enums\ImageGenerationRefusalReason;
+use App\Enums\MediaGenerationRefusalReason;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
@@ -343,6 +343,23 @@ final class Images extends Component
     }
 
     /**
+     * Отправка готового изображения на оживление: раздел видео открывается
+     * в режиме оживления с подставленным результатом.
+     */
+    public function sendToVideo(int $generationId): void
+    {
+        $generation = $this->requireGeneration($generationId);
+
+        if (! $generation->isReusableAsSource()) {
+            $this->addError(name: 'sourceGenerationId', message: 'Эту генерацию нельзя отправить на оживление.');
+
+            return;
+        }
+
+        $this->redirect(url: route(name: 'videos.index', parameters: ['source' => $generation->id]), navigate: true);
+    }
+
+    /**
      * Открыть детали генерации.
      */
     public function openGeneration(int $generationId): void
@@ -395,16 +412,16 @@ final class Images extends Component
     private function refusalMessage(ImageGenerationStartResultData $result): string
     {
         return match ($result->refusalReason) {
-            ImageGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
-            ImageGenerationRefusalReason::ConcurrencyLimit => sprintf(
+            MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
                 'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
                 $result->pendingCount,
             ),
-            ImageGenerationRefusalReason::InsufficientFunds => sprintf(
+            MediaGenerationRefusalReason::InsufficientFunds => sprintf(
                 'Не хватает %s на балансе. Пополните баланс и повторите запуск.',
                 Money::format($result->shortfallAmount),
             ),
-            ImageGenerationRefusalReason::SourceImageMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            MediaGenerationRefusalReason::SourceFileMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

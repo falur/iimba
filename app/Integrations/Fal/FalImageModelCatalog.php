@@ -8,7 +8,7 @@ use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\ImageModelDescriptionData;
 use App\Data\Provider\MediaModelPriceData;
 use App\Enums\ImageGenerationMode;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 
 /**
  * Сборка описаний моделей изображений из метаданных, схемы входа и цен
@@ -89,7 +89,7 @@ final class FalImageModelCatalog
         $schema = $this->schemaOf($item);
         $sourceImageField = $this->inputSchema->sourceImageFieldOf($schema);
 
-        if ($mode->requiresSourceImage() && ! $sourceImageField instanceof MediaSourceImageField) {
+        if ($mode->requiresSourceImage() && ! $sourceImageField instanceof MediaSourceFileField) {
             return null;
         }
 

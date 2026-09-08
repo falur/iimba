@@ -9,8 +9,8 @@ use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
 use App\Data\Image\ImageGenerationStartResultData;
 use App\Data\Image\ImageSizeData;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
@@ -65,9 +65,9 @@ final class StartImageGeneration
             return ImageGenerationStartResultData::sourceImageMissing();
         }
 
-        $pendingCount = $this->pendingGenerationsCount($user);
+        $pendingCount = $user->pendingGenerationsCount();
 
-        if ($pendingCount >= ImageGeneration::MAX_PENDING_PER_USER) {
+        if ($pendingCount >= User::MAX_PENDING_GENERATIONS) {
             $this->logger->warning(message: 'Генерация не запущена: исчерпан предел одновременных генераций.', context: [
                 'user_id' => $user->id,
                 'pending_count' => $pendingCount,
@@ -161,7 +161,7 @@ final class StartImageGeneration
                 user: $user,
                 amount: $amount,
                 idempotencyKey: 'image-generation:hold:'.Str::uuid()->toString(),
-                expiresAt: now()->addMinutes($this->config->integer('billing.image_hold_lifetime_minutes')),
+                expiresAt: now()->addMinutes($this->config->integer('billing.media_hold_lifetime_minutes')),
             );
 
             if (! $holdResult->isHeld) {
@@ -172,7 +172,7 @@ final class StartImageGeneration
             $generation->user_id = $user->id;
             $generation->image_model_id = $imageModel->id;
             $generation->mode = $imageModel->mode;
-            $generation->status = ImageGenerationStatus::Queued;
+            $generation->status = MediaGenerationStatus::Queued;
             $generation->prompt = $request->prompt;
             $generation->parameters = new DataCollection(
                 dataClass: ImageGenerationParameterData::class,
@@ -192,17 +192,6 @@ final class StartImageGeneration
 
             return ImageGenerationStartResultData::started(generationId: $generation->id, heldAmount: $amount);
         });
-    }
-
-    /**
-     * Число незавершённых генераций аккаунта: они занимают места в пределе
-     * одновременных генераций.
-     */
-    private function pendingGenerationsCount(User $user): int
-    {
-        return $user->imageGenerations()
-            ->whereIn(column: 'status', values: [ImageGenerationStatus::Queued, ImageGenerationStatus::Running])
-            ->count();
     }
 
     /**

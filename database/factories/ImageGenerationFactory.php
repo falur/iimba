@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Data\Image\ImageGenerationParameterData;
-use App\Enums\ImageGenerationFailureReason;
 use App\Enums\ImageGenerationMode;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
@@ -34,7 +34,7 @@ class ImageGenerationFactory extends Factory
             'user_id' => User::factory(),
             'image_model_id' => ImageModel::factory(),
             'mode' => ImageGenerationMode::TextToImage,
-            'status' => ImageGenerationStatus::Queued,
+            'status' => MediaGenerationStatus::Queued,
             'prompt' => fake()->sentence(),
             'parameters' => [
                 new ImageGenerationParameterData(
@@ -62,7 +62,7 @@ class ImageGenerationFactory extends Factory
     public function running(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'status' => ImageGenerationStatus::Running,
+            'status' => MediaGenerationStatus::Running,
             'provider_request_id' => fake()->uuid(),
             'started_at' => now(),
         ]);
@@ -74,7 +74,7 @@ class ImageGenerationFactory extends Factory
     public function succeeded(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'status' => ImageGenerationStatus::Succeeded,
+            'status' => MediaGenerationStatus::Succeeded,
             'provider_request_id' => fake()->uuid(),
             'provider_cost' => 400,
             'charged_amount' => 800,
@@ -97,10 +97,10 @@ class ImageGenerationFactory extends Factory
     /**
      * Генерация, завершившаяся отказом: удержание возвращено, списания нет.
      */
-    public function failed(ImageGenerationFailureReason $reason = ImageGenerationFailureReason::ProviderError): static
+    public function failed(MediaGenerationFailureReason $reason = MediaGenerationFailureReason::ProviderError): static
     {
         return $this->state(fn (array $attributes): array => [
-            'status' => ImageGenerationStatus::Failed,
+            'status' => MediaGenerationStatus::Failed,
             'failure_reason' => $reason,
             'started_at' => now()->subMinute(),
             'finished_at' => now(),
@@ -113,7 +113,7 @@ class ImageGenerationFactory extends Factory
     public function cancelled(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'status' => ImageGenerationStatus::Cancelled,
+            'status' => MediaGenerationStatus::Cancelled,
             'finished_at' => now(),
         ]);
     }

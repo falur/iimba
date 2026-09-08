@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Image;
 
+use App\Data\Billing\BillingUnitsData;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImagePriceRuleData;
 use App\Data\Image\ImageSizeData;
@@ -11,6 +12,7 @@ use App\Models\ImageModel;
 use App\Support\ApplicationSettings;
 use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
+use App\Support\MediaPricing;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -56,21 +58,20 @@ final class EstimateImageGenerationPrice
             return null;
         }
 
-        $costThousandths = ImagePricing::costThousandths(
+        $units = ImagePricing::units(
             rule: $rule,
-            unitPrice: $unitPrice,
             images: array_fill(start_index: 0, count: max(1, $imagesCount), value: $size),
             parameters: $parameters,
             inputPixels: $inputPixels,
             prompt: $prompt,
         );
 
-        if ($costThousandths === null) {
+        if (! $units instanceof BillingUnitsData) {
             return null;
         }
 
-        return ImagePricing::amount(
-            costThousandths: $costThousandths,
+        return MediaPricing::amount(
+            costThousandths: MediaPricing::costThousandths(units: $units, unitPrice: $unitPrice),
             markupPercent: $imageModel->markupPercent($this->settings->defaultMarkupPercent()),
         );
     }

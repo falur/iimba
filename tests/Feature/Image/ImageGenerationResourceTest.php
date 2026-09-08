@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationStatus;
 use App\Enums\Permission;
 use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
 use App\Filament\Resources\ImageGenerations\Pages\ListImageGenerations;
@@ -106,7 +106,7 @@ test('список фильтруется по пользователю, мод�
         ->assertCanSeeTableRecords([$wanted])
         ->assertCanNotSeeTableRecords([$other])
         ->resetTableFilters()
-        ->filterTable('status', ImageGenerationStatus::Failed->value)
+        ->filterTable('status', MediaGenerationStatus::Failed->value)
         ->assertCanSeeTableRecords([$other])
         ->assertCanNotSeeTableRecords([$wanted]);
 });

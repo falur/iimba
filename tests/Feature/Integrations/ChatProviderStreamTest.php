@@ -242,6 +242,24 @@ test('без заданного прокси запрос дополнения �
     Http::assertNothingSent();
 });
 
+test('в локальной разработке запрос дополнения уходит и без прокси', function (): void {
+    app()->detectEnvironment(fn (): string => 'local');
+    Config::set('openrouter.proxy', '');
+    fakeStream(streamBody([
+        textEvent('Ответ'),
+        usageEvent(promptTokens: 12, completionTokens: 34),
+        'data: [DONE]',
+    ]));
+
+    $result = app(ChatProvider::class)->streamChatCompletion(
+        completionRequest(),
+        fn (ChatCompletionChunkData $chunk): bool => true,
+    );
+
+    expect($result->status)->toBe(ChatMessageStatus::Completed)
+        ->and($result->failureReason)->toBeNull();
+});
+
 test('в запрос уходят только модель, роли и текст сообщений', function (): void {
     fakeStream(streamBody([textEvent('Ответ'), 'data: [DONE]']));
 

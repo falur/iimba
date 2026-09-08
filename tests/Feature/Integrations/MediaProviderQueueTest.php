@@ -2,10 +2,9 @@
 
 declare(strict_types=1);
 
-use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Provider\MediaGenerationRequestData;
-use App\Data\Provider\MediaSourceImageData;
-use App\Enums\ImageParameter;
+use App\Data\Provider\MediaParameterData;
+use App\Data\Provider\MediaSourceFileData;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaRequestStatus;
 use App\Integrations\Contracts\MediaProvider;
@@ -24,19 +23,25 @@ beforeEach(function (): void {
 });
 
 /**
- * Запрос генерации к провайдеру.
+ * Запрос генерации к провайдеру. Число изображений — такой же параметр
+ * его схемы входа, как остальные.
  */
-function imageGenerationRequest(int $imagesCount = 1, ?MediaSourceImageData $sourceImage = null): MediaGenerationRequestData
+function imageGenerationRequest(int $imagesCount = 1, ?MediaSourceFileData $sourceFile = null): MediaGenerationRequestData
 {
+    $parameters = [
+        new MediaParameterData(name: 'image_size', value: 'square_hd'),
+        new MediaParameterData(name: 'output_format', value: 'png'),
+    ];
+
+    if ($imagesCount > 1) {
+        $parameters[] = new MediaParameterData(name: 'num_images', value: (string) $imagesCount);
+    }
+
     return new MediaGenerationRequestData(
         modelCode: 'fal-ai/nano-banana-2',
         prompt: 'Кот в скафандре',
-        parameters: [
-            new ImageGenerationParameterData(name: ImageParameter::ImageSize, value: 'square_hd'),
-            new ImageGenerationParameterData(name: ImageParameter::OutputFormat, value: 'png'),
-        ],
-        imagesCount: $imagesCount,
-        sourceImage: $sourceImage,
+        parameters: $parameters,
+        sourceFile: $sourceFile,
     );
 }
 
@@ -45,7 +50,7 @@ test('постановка в очередь отправляет промпт �
         'queue.fal.test/fal-ai/nano-banana-2' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
     ]);
 
-    $submission = app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest(imagesCount: 3));
+    $submission = app(MediaProvider::class)->submitGeneration(imageGenerationRequest(imagesCount: 3));
 
     expect($submission->isSubmitted)->toBeTrue()
         ->and($submission->requestId)->toBe('req-42')
@@ -66,7 +71,7 @@ test('одно изображение не добавляет в запрос и
         'queue.fal.test/*' => Http::response(['request_id' => 'req-1']),
     ]);
 
-    app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest());
+    app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
 
     Http::assertSent(fn (Request $request): bool => ! array_key_exists(key: 'num_images', array: (array) $request->data()));
 });
@@ -76,14 +81,14 @@ test('исходное изображение уходит содержимым 
         'queue.fal.test/*' => Http::response(['request_id' => 'req-7']),
     ]);
 
-    $sourceImage = new MediaSourceImageData(mimeType: 'image/png', contents: 'двоичное-содержимое');
+    $sourceFile = new MediaSourceFileData(mimeType: 'image/png', contents: 'двоичное-содержимое');
 
-    app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest(sourceImage: $sourceImage));
+    app(MediaProvider::class)->submitGeneration(imageGenerationRequest(sourceFile: $sourceFile));
 
-    Http::assertSent(function (Request $request) use ($sourceImage): bool {
+    Http::assertSent(function (Request $request) use ($sourceFile): bool {
         $body = (string) $request->body();
 
-        return $request['image_url'] === 'data:image/png;base64,'.base64_encode($sourceImage->contents)
+        return $request['image_url'] === 'data:image/png;base64,'.base64_encode($sourceFile->contents)
             && ! str_contains(haystack: $body, needle: 'user')
             && ! str_contains(haystack: $body, needle: 'generation_id');
     });
@@ -92,14 +97,13 @@ test('исходное изображение уходит содержимым 
 test('явный размер уходит объектом, как его принимает схема входа', function (): void {
     Http::fake(['queue.fal.test/*' => Http::response(['request_id' => 'req-9'])]);
 
-    app(MediaProvider::class)->submitImageGeneration(new MediaGenerationRequestData(
+    app(MediaProvider::class)->submitGeneration(new MediaGenerationRequestData(
         modelCode: 'openai/gpt-image-2',
         prompt: 'Кот в скафандре',
         parameters: [
-            new ImageGenerationParameterData(name: ImageParameter::ImageSize, value: '1024x1536'),
-            new ImageGenerationParameterData(name: ImageParameter::Quality, value: 'high'),
+            new MediaParameterData(name: 'image_size', value: '1024x1536'),
+            new MediaParameterData(name: 'quality', value: 'high'),
         ],
-        imagesCount: 1,
     ));
 
     Http::assertSent(function (Request $request): bool {
@@ -111,7 +115,7 @@ test('явный размер уходит объектом, как его пр�
 test('пресет размера уходит строкой', function (): void {
     Http::fake(['queue.fal.test/*' => Http::response(['request_id' => 'req-10'])]);
 
-    app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest());
+    app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
 
     Http::assertSent(fn (Request $request): bool => $request['image_size'] === 'square_hd');
 });
@@ -121,7 +125,7 @@ test('отказ провайдера при постановке в очере�
         'queue.fal.test/*' => Http::response(['detail' => 'bad request'], 422),
     ]);
 
-    $submission = app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest());
+    $submission = app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
 
     expect($submission->isSubmitted)->toBeFalse()
         ->and($submission->requestId)->toBeNull()
@@ -133,7 +137,7 @@ test('ответ без идентификатора запроса считае
         'queue.fal.test/*' => Http::response(['status' => 'IN_QUEUE']),
     ]);
 
-    $submission = app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest());
+    $submission = app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
 
     expect($submission->isSubmitted)->toBeFalse()
         ->and($submission->failureReason)->toBe(MediaFailureReason::ProviderError);
@@ -142,7 +146,7 @@ test('ответ без идентификатора запроса считае
 test('истёкший срок ожидания и недоступный прокси различаются причиной', function (string $message, MediaFailureReason $reason): void {
     Http::fake(['queue.fal.test/*' => fn () => throw new ConnectionException($message)]);
 
-    expect(app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest())->failureReason)->toBe($reason);
+    expect(app(MediaProvider::class)->submitGeneration(imageGenerationRequest())->failureReason)->toBe($reason);
 })->with([
     ['cURL error 28: Operation timed out', MediaFailureReason::Timeout],
     ['cURL error 7: Failed to connect to proxy', MediaFailureReason::ProxyUnavailable],
@@ -152,7 +156,7 @@ test('без заданного прокси генерация в очеред�
     Config::set('fal.proxy', '');
     Http::fake();
 
-    $submission = app(MediaProvider::class)->submitImageGeneration(imageGenerationRequest());
+    $submission = app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
 
     expect($submission->isSubmitted)->toBeFalse()
         ->and($submission->failureReason)->toBe(MediaFailureReason::ProxyUnavailable);
@@ -160,12 +164,25 @@ test('без заданного прокси генерация в очеред�
     Http::assertNothingSent();
 });
 
+test('в локальной разработке генерация уходит и без прокси', function (): void {
+    app()->detectEnvironment(fn (): string => 'local');
+    Config::set('fal.proxy', '');
+    Http::fake([
+        'queue.fal.test/fal-ai/nano-banana-2' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+    ]);
+
+    $submission = app(MediaProvider::class)->submitGeneration(imageGenerationRequest());
+
+    expect($submission->isSubmitted)->toBeTrue()
+        ->and($submission->requestId)->toBe('req-42');
+});
+
 test('состояния провайдера приводятся к состояниям приложения', function (string $providerStatus, MediaRequestStatus $status): void {
     Http::fake([
         'queue.fal.test/fal-ai/nano-banana-2/requests/req-42/status' => Http::response(['status' => $providerStatus]),
     ]);
 
-    $result = app(MediaProvider::class)->imageRequestStatus(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
+    $result = app(MediaProvider::class)->requestStatus(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
 
     expect($result->isKnown)->toBeTrue()
         ->and($result->status)->toBe($status);
@@ -180,7 +197,7 @@ test('неизвестное состояние запроса считаетс�
         'queue.fal.test/*' => Http::response(['status' => 'НЕПОНЯТНО']),
     ]);
 
-    $result = app(MediaProvider::class)->imageRequestStatus(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
+    $result = app(MediaProvider::class)->requestStatus(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
 
     expect($result->isKnown)->toBeFalse()
         ->and($result->failureReason)->toBe(MediaFailureReason::ProviderError);
@@ -194,12 +211,12 @@ test('результат приходит адресами изображени�
         ]]),
     ]);
 
-    $result = app(MediaProvider::class)->imageRequestResult(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
+    $result = app(MediaProvider::class)->requestResult(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
 
     expect($result->isCompleted)->toBeTrue()
-        ->and($result->images)->toHaveCount(2)
-        ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.png')
-        ->and($result->images[1]->url)->toBe('https://storage.fal.test/second.png');
+        ->and($result->files)->toHaveCount(2)
+        ->and($result->files[0]->url)->toBe('https://storage.fal.test/first.png')
+        ->and($result->files[1]->url)->toBe('https://storage.fal.test/second.png');
 });
 
 test('состояние и результат запроса читаются по владельцу и приложению', function (string $method, string $suffix): void {
@@ -214,8 +231,8 @@ test('состояние и результат запроса читаются �
 
     Http::assertSent(fn (Request $request): bool => $request->url() === 'https://queue.fal.test/fal-ai/flux-1/requests/req-42'.$suffix);
 })->with([
-    ['imageRequestStatus', '/status'],
-    ['imageRequestResult', ''],
+    ['requestStatus', '/status'],
+    ['requestResult', ''],
 ]);
 
 test('изображение без размеров остаётся в результате', function (): void {
@@ -225,11 +242,11 @@ test('изображение без размеров остаётся в рез�
         ]]),
     ]);
 
-    $result = app(MediaProvider::class)->imageRequestResult(modelCode: 'openai/gpt-image-2', requestId: 'req-42');
+    $result = app(MediaProvider::class)->requestResult(modelCode: 'openai/gpt-image-2', requestId: 'req-42');
 
     expect($result->isCompleted)->toBeTrue()
-        ->and($result->images)->toHaveCount(1)
-        ->and($result->images[0]->url)->toBe('https://storage.fal.test/first.jpg');
+        ->and($result->files)->toHaveCount(1)
+        ->and($result->files[0]->url)->toBe('https://storage.fal.test/first.jpg');
 });
 
 test('результат без изображений считается отказом провайдера', function (): void {
@@ -237,10 +254,10 @@ test('результат без изображений считается отк
         'queue.fal.test/*' => Http::response(['images' => []]),
     ]);
 
-    $result = app(MediaProvider::class)->imageRequestResult(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
+    $result = app(MediaProvider::class)->requestResult(modelCode: 'fal-ai/nano-banana-2', requestId: 'req-42');
 
     expect($result->isCompleted)->toBeFalse()
-        ->and($result->images)->toBeEmpty()
+        ->and($result->files)->toBeEmpty()
         ->and($result->failureReason)->toBe(MediaFailureReason::ProviderError);
 });
 
@@ -249,7 +266,7 @@ test('изображение результата скачивается чер�
         'storage.fal.test/*' => Http::response('содержимое-файла'),
     ]);
 
-    $contents = app(MediaProvider::class)->downloadImage('https://storage.fal.test/first.png');
+    $contents = app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png');
 
     expect($contents)->toBe('содержимое-файла');
 });
@@ -257,9 +274,9 @@ test('изображение результата скачивается чер�
 test('несостоявшееся скачивание возвращает пустой результат, а не исключение', function (): void {
     Http::fake(['storage.fal.test/*' => Http::response('', 404)]);
 
-    expect(app(MediaProvider::class)->downloadImage('https://storage.fal.test/first.png'))->toBeNull();
+    expect(app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png'))->toBeNull();
 
     Http::fake(['storage.fal.test/*' => Http::failedConnection()]);
 
-    expect(app(MediaProvider::class)->downloadImage('https://storage.fal.test/first.png'))->toBeNull();
+    expect(app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png'))->toBeNull();
 });

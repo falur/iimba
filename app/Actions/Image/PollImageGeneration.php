@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actions\Image;
 
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\MediaFailureReason;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use Illuminate\Config\Repository as Config;
@@ -38,20 +38,20 @@ final class PollImageGeneration
             return;
         }
 
-        if ($generation->status !== ImageGenerationStatus::Running || $generation->provider_request_id === null) {
+        if ($generation->status !== MediaGenerationStatus::Running || $generation->provider_request_id === null) {
             return;
         }
 
         if ($this->isHoldExpired($generation)) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
-                reason: ImageGenerationFailureReason::HoldExpired,
+                reason: MediaGenerationFailureReason::HoldExpired,
             );
 
             return;
         }
 
-        $status = $this->mediaProvider->imageRequestStatus(
+        $status = $this->mediaProvider->requestStatus(
             modelCode: $generation->imageModel->model_code,
             requestId: $generation->provider_request_id,
         );
@@ -79,7 +79,7 @@ final class PollImageGeneration
      */
     private function isHoldExpired(ImageGeneration $generation): bool
     {
-        $lifetimeMinutes = $this->config->integer('billing.image_hold_lifetime_minutes');
+        $lifetimeMinutes = $this->config->integer('billing.media_hold_lifetime_minutes');
 
         return $generation->created_at !== null
             && $generation->created_at->addMinutes($lifetimeMinutes)->isPast();
@@ -104,12 +104,12 @@ final class PollImageGeneration
     /**
      * Причина отказа провайдера в терминах генерации.
      */
-    private function failureReason(?MediaFailureReason $reason): ImageGenerationFailureReason
+    private function failureReason(?MediaFailureReason $reason): MediaGenerationFailureReason
     {
         return match ($reason) {
-            MediaFailureReason::ProxyUnavailable => ImageGenerationFailureReason::ProxyUnavailable,
-            MediaFailureReason::Timeout => ImageGenerationFailureReason::Timeout,
-            default => ImageGenerationFailureReason::ProviderError,
+            MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
+            MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            default => MediaGenerationFailureReason::ProviderError,
         };
     }
 

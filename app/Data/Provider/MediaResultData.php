@@ -9,32 +9,32 @@ use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\LaravelData\Data;
 
 /**
- * Итог получения результата запроса: изображения с их размерами
- * либо причина отказа. Пустой список изображений — тоже отказ:
- * платить не за что.
+ * Итог получения результата запроса: файлы результата либо причина отказа.
+ * У изображений файлов бывает несколько, у видео — один; пустой список
+ * в обоих случаях тоже отказ: платить не за что.
  */
 final class MediaResultData extends Data
 {
     /**
-     * @param  array<int, MediaImageData>  $images  изображения результата
+     * @param  array<int, MediaFileData>  $files  файлы результата
      */
     public function __construct(
         public bool $isCompleted,
-        #[DataCollectionOf(MediaImageData::class)]
-        public array $images = [],
+        #[DataCollectionOf(MediaFileData::class)]
+        public array $files = [],
         public ?MediaFailureReason $failureReason = null,
     ) {}
 
     /**
-     * @param  array<int, MediaImageData>  $images
+     * @param  array<int, MediaFileData>  $files
      */
-    public static function completed(array $images): self
+    public static function completed(array $files): self
     {
-        return new self(isCompleted: true, images: $images);
+        return new self(isCompleted: true, files: $files);
     }
 
     public static function failed(MediaFailureReason $reason): self
     {
-        return new self(isCompleted: false, images: [], failureReason: $reason);
+        return new self(isCompleted: false, files: [], failureReason: $reason);
     }
 }

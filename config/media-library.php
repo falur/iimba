@@ -50,8 +50,11 @@ return [
     /*
      * The maximum file size of an item in bytes.
      * Adding a larger file will result in an exception.
+     *
+     * Предел поднят до 100 МБ ради исходных роликов раздела видео: изображения
+     * ограничены 20 МБ правилами формы, а ролик такого запаса требует.
      */
-    'max_file_size' => 1024 * 1024 * 20, // 20MB
+    'max_file_size' => 1024 * 1024 * 100, // 100MB
 
     /*
      * Uploads whose file name contains any of these extensions will be rejected.

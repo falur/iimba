@@ -3,7 +3,7 @@ title: Перечень видео-моделей fal и их цены по ре
 date: 2026-09-07 20:45
 mode: normal
 decision_mode: recommend_and_ask
-status: approved
+status: superseded
 reviewer: none
 sources:
   rules: docs/rules.md
@@ -13,6 +13,10 @@ sources:
 ---
 
 # Перечень видео-моделей fal и их цены по режимам
+
+> **Заменён.** Цены здесь разошлись с фактическими: живой замер
+> `2026-09-07_22-16_fal-video-prices-live.md` от 2026-09-07 снял их запросами к платформенному
+> API fal и со страниц моделей. Перечень кодов остался верным, цены — нет.
 
 ## Суть
 

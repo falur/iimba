@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Data\Billing\BillingUnitsData;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImagePriceRuleData;
 use App\Data\Image\ImageSizeData;
 use App\Enums\ImageParameter;
 use App\Support\ImagePriceRules;
 use App\Support\ImagePricing;
+use App\Support\MediaPricing;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -40,14 +42,17 @@ function providerCostThousandths(
         return null;
     }
 
-    return ImagePricing::costThousandths(
+    $units = ImagePricing::units(
         rule: $rule,
-        unitPrice: $rule->expectedUnitPrice,
         images: $images,
         parameters: $parameters,
         inputPixels: $inputPixels,
         prompt: $prompt,
     );
+
+    return $units instanceof BillingUnitsData
+        ? MediaPricing::costThousandths(units: $units, unitPrice: $rule->expectedUnitPrice)
+        : null;
 }
 
 /**

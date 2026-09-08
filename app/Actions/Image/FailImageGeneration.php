@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Actions\Billing\ReleaseHold;
-use App\Enums\ImageGenerationFailureReason;
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use Illuminate\Database\ConnectionInterface;
@@ -29,7 +29,7 @@ final class FailImageGeneration
     /**
      * Возвращает `true`, если генерация переведена в отказ этим вызовом.
      */
-    public function handle(int $generationId, ImageGenerationFailureReason $reason): bool
+    public function handle(int $generationId, MediaGenerationFailureReason $reason): bool
     {
         return $this->connection->transaction(function () use ($generationId, $reason): bool {
             $locked = ImageGeneration::query()
@@ -41,7 +41,7 @@ final class FailImageGeneration
                 return false;
             }
 
-            $locked->status = ImageGenerationStatus::Failed;
+            $locked->status = MediaGenerationStatus::Failed;
             $locked->failure_reason = $reason;
             $locked->finished_at = now();
             $locked->save();

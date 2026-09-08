@@ -2,14 +2,15 @@
 
 declare(strict_types=1);
 
-use App\Actions\Billing\ReconcileImageCharges;
+use App\Actions\Billing\ReconcileMediaCharges;
 use App\Enums\BalanceOperationDirection;
 use App\Enums\BalanceOperationType;
-use App\Enums\ImageGenerationStatus;
+use App\Enums\MediaGenerationStatus;
 use App\Livewire\App\Transactions;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\User;
+use App\Models\VideoGeneration;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -20,7 +21,7 @@ beforeEach(function (): void {
     Config::set('fal.platform_url', 'https://fal.test');
     Config::set('fal.proxy', 'http://proxy.test:4888');
     Config::set('billing.usd_rate_kopecks', 10000);
-    Config::set('billing.image_hold_lifetime_minutes', 120);
+    Config::set('billing.media_hold_lifetime_minutes', 120);
     Config::set('billing.reconcile_lag_hours', 24);
     Config::set('billing.reconcile_max_age_days', 7);
     Config::set('billing.reconcile_threshold_kopecks', 100);
@@ -93,7 +94,7 @@ test('недостача дописывается, переплата возвр
 
     $generation = reconcilableGeneration();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
     $reconciliation = reconciliationOf($generation);
@@ -121,7 +122,7 @@ test('расхождение меньше порога оставляет отм
 
     $generation = reconcilableGeneration();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -143,7 +144,7 @@ test('стоимость нескольких событий одного зап
 
     $generation = reconcilableGeneration();
 
-    app(ReconcileImageCharges::class)->handle();
+    app(ReconcileMediaCharges::class)->handle();
 
     expect($generation->refresh()->provider_actual_cost)->toBe(800)
         ->and(reconciliationOf($generation)?->amount)->toBe(800);
@@ -154,7 +155,7 @@ test('событие чужого запроса отбрасывается', fu
 
     $generation = reconcilableGeneration();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -169,7 +170,7 @@ test('отсутствие события у генерации ничего н�
 
     $generation = reconcilableGeneration();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -182,7 +183,7 @@ test('отсутствие события у генерации ничего н�
 test('отсутствие кандидатов не даёт запроса к провайдеру', function (): void {
     fakeBillingEvents([billingEvent(requestId: 'req-1', nanoUsd: 80_000_000)]);
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     expect($result->isProviderAvailable)->toBeTrue()
         ->and($result->reconciledCount)->toBe(0);
@@ -195,7 +196,7 @@ test('генерация свежее лага и старше предельн�
 
     $generation = reconcilableGeneration(finishedAt: $finishedAt);
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     expect($result->reconciledCount)->toBe(0)
         ->and($generation->refresh()->reconciled_at)->toBeNull();
@@ -211,8 +212,8 @@ test('повторный прогон второй операции не соз�
 
     $generation = reconcilableGeneration();
 
-    app(ReconcileImageCharges::class)->handle();
-    $secondRun = app(ReconcileImageCharges::class)->handle();
+    app(ReconcileMediaCharges::class)->handle();
+    $secondRun = app(ReconcileMediaCharges::class)->handle();
 
     expect($secondRun->reconciledCount)->toBe(0)
         ->and($generation->balanceOperations()->where(column: 'type', operator: '=', value: BalanceOperationType::Reconciliation)->count())->toBe(1)
@@ -223,10 +224,10 @@ test('генерация без списания получает только �
     fakeBillingEvents([billingEvent(requestId: 'req-1', nanoUsd: 80_000_000)]);
 
     $generation = reconcilableGeneration(chargedAmount: null);
-    $generation->status = ImageGenerationStatus::Failed;
+    $generation->status = MediaGenerationStatus::Failed;
     $generation->save();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -245,7 +246,7 @@ test('мягко удалённая пользователем генераци�
     $generation = reconcilableGeneration();
     $generation->delete();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -261,7 +262,7 @@ test('уточнение уводит баланс в минус', function (): 
 
     $generation = reconcilableGeneration(balance: 100);
 
-    app(ReconcileImageCharges::class)->handle();
+    app(ReconcileMediaCharges::class)->handle();
 
     expect($generation->user->refresh()->balance)->toBe(-700);
 });
@@ -271,7 +272,7 @@ test('недоступность провайдера не помечает св
 
     $generation = reconcilableGeneration();
 
-    $result = app(ReconcileImageCharges::class)->handle();
+    $result = app(ReconcileMediaCharges::class)->handle();
 
     $generation->refresh();
 
@@ -288,7 +289,7 @@ test('уточнение видно пользователю в истории �
 
     $generation = reconcilableGeneration();
 
-    app(ReconcileImageCharges::class)->handle();
+    app(ReconcileMediaCharges::class)->handle();
 
     $this->actingAs($generation->user);
 
@@ -296,4 +297,70 @@ test('уточнение видно пользователю в истории �
         ->assertSeeText('Уточнение')
         ->assertSeeText('−8,00 ₽')
         ->assertSee(route('images.show', ['generation' => $generation->id]));
+});
+
+test('сверка уточняет списание за генерацию видео наравне с изображением', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    $image = ImageGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-image',
+        'markup_percent' => 100,
+        'charged_amount' => 800,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    $video = VideoGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-video',
+        'markup_percent' => 100,
+        'charged_amount' => 10_000,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    // Провайдер выставил вдвое больше нашей оценки по обоим запросам:
+    // курс 10 000 копеек за доллар, значит 0,08 $ — это 800 копеек, а 1 $ — 10 000.
+    fakeBillingEvents([
+        billingEvent(requestId: 'req-image', nanoUsd: 80_000_000),
+        billingEvent(requestId: 'req-video', nanoUsd: 1_000_000_000),
+    ]);
+
+    $result = app(ReconcileMediaCharges::class)->handle();
+
+    $video->refresh();
+    $image->refresh();
+
+    expect($result->isProviderAvailable)->toBeTrue()
+        ->and($result->reconciledCount)->toBe(2)
+        ->and($result->refinedCount)->toBe(2)
+        ->and($image->reconciled_at)->not->toBeNull()
+        ->and($video->reconciled_at)->not->toBeNull()
+        ->and($video->provider_actual_cost)->toBe(10_000);
+
+    $refinement = $user->balanceOperations()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Reconciliation)
+        ->where(column: 'subject_type', operator: '=', value: $video->getMorphClass())
+        ->first();
+
+    expect($refinement)->not->toBeNull()
+        ->and($refinement?->direction)->toBe(BalanceOperationDirection::Minus)
+        ->and($refinement?->amount)->toBe(10_000);
+});
+
+test('счёт провайдера запрашивается одним проходом на оба домена', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    ImageGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-image',
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    VideoGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-video',
+        'finished_at' => now()->subDays(3),
+    ]);
+
+    fakeBillingEvents([]);
+
+    app(ReconcileMediaCharges::class)->handle();
+
+    Http::assertSentCount(1);
 });

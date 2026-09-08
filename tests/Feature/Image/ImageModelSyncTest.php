@@ -6,7 +6,7 @@ use App\Actions\Image\SyncImageModels;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\ImagePriceFormula;
-use App\Enums\MediaSourceImageField;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
@@ -149,7 +149,7 @@ test('модель изменения сохраняет поле, которы�
     $imageModel = ImageModel::query()->where('model_code', 'fal-ai/nano-banana-2/edit')->firstOrFail();
 
     expect($imageModel->mode)->toBe(ImageGenerationMode::ImageEdit)
-        ->and($imageModel->source_image_field)->toBe(MediaSourceImageField::Multiple)
+        ->and($imageModel->source_image_field)->toBe(MediaSourceFileField::ImageUrls)
         ->and($imageModel->isAvailableForNewRequests())->toBeFalse();
 });
 

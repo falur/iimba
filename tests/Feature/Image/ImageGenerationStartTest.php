@@ -9,9 +9,9 @@ use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
-use App\Enums\ImageGenerationRefusalReason;
-use App\Enums\ImageGenerationStatus;
 use App\Enums\ImageParameter;
+use App\Enums\MediaGenerationRefusalReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
@@ -79,7 +79,7 @@ test('удержание равно примерной цене, показан�
         ->and($estimatedPrice)->toBe(1600)
         ->and($result->heldAmount)->toBe($estimatedPrice)
         ->and($generation->held_amount)->toBe($estimatedPrice)
-        ->and($generation->status)->toBe(ImageGenerationStatus::Queued)
+        ->and($generation->status)->toBe(MediaGenerationStatus::Queued)
         ->and($generation->images_count)->toBe(2)
         ->and($generation->prompt)->toBe('Кот в скафандре')
         // Пресет заменён явной парой сторон: от неё идут и запрос провайдеру,
@@ -113,7 +113,7 @@ test('недоступная модель отказывает и не оста�
     $result = app(StartImageGeneration::class)->handle(user: $user, request: startRequest($imageModel));
 
     expect($result->isStarted)->toBeFalse()
-        ->and($result->refusalReason)->toBe(ImageGenerationRefusalReason::ModelUnavailable)
+        ->and($result->refusalReason)->toBe(MediaGenerationRefusalReason::ModelUnavailable)
         ->and(ImageGeneration::query()->count())->toBe(0)
         ->and(BalanceOperation::query()->count())->toBe(0);
 })->with([
@@ -133,8 +133,8 @@ test('исчерпанный предел одновременных генер�
     $result = app(StartImageGeneration::class)->handle(user: $user, request: startRequest($imageModel));
 
     expect($result->isStarted)->toBeFalse()
-        ->and($result->refusalReason)->toBe(ImageGenerationRefusalReason::ConcurrencyLimit)
-        ->and($result->pendingCount)->toBe(ImageGeneration::MAX_PENDING_PER_USER)
+        ->and($result->refusalReason)->toBe(MediaGenerationRefusalReason::ConcurrencyLimit)
+        ->and($result->pendingCount)->toBe(User::MAX_PENDING_GENERATIONS)
         ->and(ImageGeneration::query()->count())->toBe(4);
 });
 
@@ -145,7 +145,7 @@ test('нехватка баланса отказывает с недостающ
     $result = app(StartImageGeneration::class)->handle(user: $user, request: startRequest($imageModel));
 
     expect($result->isStarted)->toBeFalse()
-        ->and($result->refusalReason)->toBe(ImageGenerationRefusalReason::InsufficientFunds)
+        ->and($result->refusalReason)->toBe(MediaGenerationRefusalReason::InsufficientFunds)
         ->and($result->shortfallAmount)->toBe(300)
         ->and(ImageGeneration::query()->count())->toBe(0)
         ->and(BalanceOperation::query()->count())->toBe(0)
@@ -171,7 +171,7 @@ test('режим изменения без исходного изображен
     $result = app(StartImageGeneration::class)->handle(user: $user, request: startRequest($imageModel));
 
     expect($result->isStarted)->toBeFalse()
-        ->and($result->refusalReason)->toBe(ImageGenerationRefusalReason::SourceImageMissing)
+        ->and($result->refusalReason)->toBe(MediaGenerationRefusalReason::SourceFileMissing)
         ->and(ImageGeneration::query()->count())->toBe(0)
         ->and(BalanceOperation::query()->count())->toBe(0);
 });
@@ -229,7 +229,7 @@ test('чужая генерация исходным изображением н
     );
 
     expect($result->isStarted)->toBeFalse()
-        ->and($result->refusalReason)->toBe(ImageGenerationRefusalReason::SourceImageMissing);
+        ->and($result->refusalReason)->toBe(MediaGenerationRefusalReason::SourceFileMissing);
 });
 
 test('отмена генерации в очереди возвращает удержание целиком', function (): void {
@@ -244,7 +244,7 @@ test('отмена генерации в очереди возвращает у�
     $generation->refresh();
     $user->refresh();
 
-    expect($generation->status)->toBe(ImageGenerationStatus::Cancelled)
+    expect($generation->status)->toBe(MediaGenerationStatus::Cancelled)
         ->and($generation->finished_at)->not->toBeNull()
         ->and($generation->activeHold())->toBeNull()
         ->and($user->availableBalance())->toBe(100_000)
@@ -260,7 +260,7 @@ test('начатая генерация уже не отменяется', funct
     $generation = ImageGeneration::factory()->running()->create();
 
     expect(app(CancelImageGeneration::class)->handle($generation->id))->toBeFalse()
-        ->and($generation->refresh()->status)->toBe(ImageGenerationStatus::Running);
+        ->and($generation->refresh()->status)->toBe(MediaGenerationStatus::Running);
 });
 
 test('повторная отмена ничего не меняет и второго возврата не создаёт', function (): void {

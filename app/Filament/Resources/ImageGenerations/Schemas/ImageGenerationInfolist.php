@@ -8,7 +8,7 @@ use App\Enums\BalanceOperationType;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
-use App\Support\ImagePricing;
+use App\Support\MediaPricing;
 use App\Support\Money;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -152,7 +152,7 @@ final class ImageGenerationInfolist
             return '—';
         }
 
-        $difference = ImagePricing::reconciliationDifference(
+        $difference = MediaPricing::reconciliationDifference(
             providerActualCost: $record->provider_actual_cost,
             markupPercent: $record->markup_percent,
             chargedAmount: $record->charged_amount,

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Data\Image;
+namespace App\Data\Billing;
 
 use Spatie\LaravelData\Data;
 
@@ -12,7 +12,7 @@ use Spatie\LaravelData\Data;
  * а денежный расчёт обязан оставаться целочисленным, поэтому числитель
  * и знаменатель до самой стоимости не сокращаются в промежуточное значение.
  */
-final class ImageBillingUnitsData extends Data
+final class BillingUnitsData extends Data
 {
     public function __construct(
         public int $numerator,
