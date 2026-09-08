@@ -22,6 +22,10 @@ PostgreSQL, Redis с Horizon, медиа в S3-совместимом храни
 Локальная разработка идёт только в Docker: ни PHP, ни Composer, ни Node, ни PostgreSQL
 на хосте не нужны. Единственный вход — `Makefile`, `make help` показывает все цели.
 
+Локальный стек целиком описан каталогом `docker/dev`; на рабочем сервере он не используется.
+Адрес `docker/dev/compose.yaml` задан переменной `COMPOSE_FILE` в `.env`, поэтому
+`docker compose …` работает из корня проекта без флага `-f`.
+
 Стек: nginx с приложением, PostgreSQL, Redis, Horizon, Node с Vite и перехватчик почты mailpit.
 Наружу письма не уходят: всё отправленное приложением видно в веб-интерфейсе перехватчика
 на `http://localhost:${MAILPIT_UI_PORT}` (по умолчанию `8025`, в этом окружении `7825`).
@@ -29,8 +33,7 @@ PostgreSQL, Redis с Horizon, медиа в S3-совместимом храни
 - `make init` — поднять проект с нуля: образ, сервисы, зависимости, база, ассеты.
 - `make up` / `make down` — запустить и остановить стек; данные PostgreSQL и Redis живут в томах.
 - `make dev` — Vite dev-сервер в контейнере Node.
-- `make test` — Pint, PHPStan и Pest внутри контейнера.
-- `make check` — то же плюс `composer validate --strict` и `composer audit --locked`.
+- `make qa` — все обязательные проверки внутри контейнера: Pint, PHPStan, Pest, `composer validate --strict` и `composer audit --locked`. Тот же набор выполняет CI.
 - `make artisan ARGS="…"`, `make composer ARGS="…"`, `make npm ARGS="…"` — произвольная команда.
 - `make fresh` — пересоздать базу вместе со справочными данными.
 - `make logs`, `make shell`, `make psql`, `make redis` — логи и консоли.
@@ -225,8 +228,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Running Tests
 
-- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact` или цель `make test`.
+- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact`; весь набор проверок — цель `make qa`.
 - Во время работы прогоняй узкий набор: путь к файлу или `--filter=<имя>`. После изменения теста прогоняй его заново.
-- Перед завершением изменения сам запусти `composer test` целиком — она включает Pint, PHPStan и Pest. Не перекладывай полный прогон на пользователя.
+- Перед завершением изменения сам запусти `composer qa` целиком — она включает Pint, PHPStan, Pest, `composer validate --strict` и `composer audit --locked`. Не перекладывай полный прогон на пользователя.
 
 </laravel-boost-guidelines>

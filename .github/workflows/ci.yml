@@ -1,4 +1,4 @@
-name: tests
+name: ci
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  qa:
     runs-on: ubuntu-latest
 
     services:
@@ -71,5 +71,5 @@ jobs:
       - name: Setup Application
         run: composer setup
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Run QA checks
+        run: composer qa

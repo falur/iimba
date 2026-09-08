@@ -1,10 +1,12 @@
-DC := docker compose
+# Описание локального стека живёт в `docker/dev`, а переменные подставляются
+# из корневого `.env`: без `--env-file` compose искал бы его рядом с файлом стека.
+DC := docker compose -f docker/dev/compose.yaml --env-file .env
 RUN := $(DC) run --rm
 EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev test check artisan composer npm fresh logs shell psql redis
+.PHONY: help init up down build dev qa artisan composer npm fresh logs shell psql redis
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -33,12 +35,8 @@ build: ## Пересобрать образ приложения
 dev: ## Запустить Vite dev-сервер в контейнере Node
 	$(EXEC) node npm run dev
 
-test: ## Прогнать Pint, PHPStan и Pest
-	$(RUN) app composer test
-
-check: test ## Прогнать полный набор обязательных проверок
-	$(RUN) app composer validate --strict
-	$(RUN) app composer audit --locked
+qa: ## Прогнать все обязательные проверки: Pint, PHPStan, Pest, validate, audit
+	$(RUN) app composer qa
 
 artisan: ## Выполнить artisan-команду: make artisan ARGS="migrate:status"
 	$(RUN) app php artisan $(ARGS)

@@ -184,8 +184,8 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Running Tests
 
-- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact` или цель `make test`.
+- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact`; весь набор проверок — цель `make qa`.
 - Во время работы прогоняй узкий набор: путь к файлу или `--filter=<имя>`. После изменения теста прогоняй его заново.
-- Перед завершением изменения сам запусти `composer test` целиком — она включает Pint, PHPStan и Pest. Не перекладывай полный прогон на пользователя.
+- Перед завершением изменения сам запусти `composer qa` целиком — она включает Pint, PHPStan, Pest, `composer validate --strict` и `composer audit --locked`. Не перекладывай полный прогон на пользователя.
 
 </laravel-boost-guidelines>

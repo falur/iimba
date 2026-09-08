@@ -66,20 +66,17 @@
         "lint:check": [
             "pint --parallel --test"
         ],
-        "ci:check": [
-            "Composer\\Config::disableProcessTimeout",
-            "@test",
-            "@composer validate --strict",
-            "@composer audit --locked"
-        ],
         "types:check": [
             "phpstan analyse"
         ],
-        "test": [
+        "qa": [
+            "Composer\\Config::disableProcessTimeout",
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
-            "@php artisan test"
+            "@php artisan test",
+            "@composer validate --strict",
+            "@composer audit --locked"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",

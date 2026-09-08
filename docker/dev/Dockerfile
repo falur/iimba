@@ -57,9 +57,9 @@ RUN set -eux; \
     fi; \
     install -d -m 0777 /tmp/composer
 
-COPY docker/php.ini /etc/php85/conf.d/99-app.ini
-COPY docker/php-fpm.conf /etc/php85/php-fpm.conf
-COPY docker/php-fpm-pool.conf /etc/php85/php-fpm.d/www.conf
+COPY docker/dev/php.ini /etc/php85/conf.d/99-app.ini
+COPY docker/dev/php-fpm.conf /etc/php85/php-fpm.conf
+COPY docker/dev/php-fpm-pool.conf /etc/php85/php-fpm.d/www.conf
 
 ENV COMPOSER_HOME=/tmp/composer \
     COMPOSER_ALLOW_SUPERUSER=1

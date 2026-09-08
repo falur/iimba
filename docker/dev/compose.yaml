@@ -1,10 +1,13 @@
+# Окружение разработки: каталог `docker/dev` целиком описывает локальный стек
+# и на рабочем сервере не используется. Пути внутри файла отсчитываются от этого
+# каталога, а переменные подставляются из корневого `.env` — его адрес задан `COMPOSE_FILE`.
 name: iimba
 
 services:
     app:
         build:
-            context: .
-            dockerfile: docker/Dockerfile
+            context: ../..
+            dockerfile: docker/dev/Dockerfile
             args:
                 WWWUID: '${WWWUID:-1000}'
                 WWWGID: '${WWWGID:-1000}'
@@ -13,7 +16,7 @@ services:
         environment:
             TZ: '${APP_TIMEZONE:-Europe/Moscow}'
         volumes:
-            - .:/var/www/html
+            - ../..:/var/www/html
         depends_on:
             pgsql:
                 condition: service_healthy
@@ -29,8 +32,8 @@ services:
         environment:
             TZ: '${APP_TIMEZONE:-Europe/Moscow}'
         volumes:
-            - .:/var/www/html
-            - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+            - ../..:/var/www/html
+            - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
         depends_on:
             - app
 
@@ -43,7 +46,7 @@ services:
         environment:
             TZ: '${APP_TIMEZONE:-Europe/Moscow}'
         volumes:
-            - .:/var/www/html
+            - ../..:/var/www/html
         depends_on:
             app:
                 condition: service_started
@@ -69,7 +72,7 @@ services:
             - '${FORWARD_DB_PORT:-5432}:5432'
         volumes:
             - pgsql-data:/var/lib/postgresql
-            - ./docker/pgsql/create-test-database.sql:/docker-entrypoint-initdb.d/10-create-test-database.sql:ro
+            - ./pgsql/create-test-database.sql:/docker-entrypoint-initdb.d/10-create-test-database.sql:ro
         healthcheck:
             test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
             interval: 5s
@@ -116,7 +119,7 @@ services:
         ports:
             - '${VITE_PORT:-5173}:5173'
         volumes:
-            - .:/var/www/html
+            - ../..:/var/www/html
 
 volumes:
     pgsql-data:

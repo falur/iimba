@@ -2,13 +2,12 @@
 
 ## Обязательные проверки
 
-- Перед завершением изменения запусти `composer test`; она должна пройти целиком.
+- Перед завершением изменения запусти `composer qa`; она должна пройти целиком. В неё входят Pint, PHPStan, Pest, `composer validate --strict` и `composer audit --locked`; тот же набор выполняет CI, отдельной команды проверки для него нет.
 - После изменения любого PHP-файла запусти `vendor/bin/pint --dirty --format agent`.
 - Запускай статический анализ командой `composer types:check`. Уровень PHPStan — `max`; понижать его или сокращать список `paths` в `phpstan.neon` нельзя.
 - Не подавляй ошибки PHPStan: запрещены `@phpstan-ignore`, `@phpstan-ignore-next-line`, записи в baseline, `assert()` и inline `@var` ради прохождения анализа. Исправляй причину.
 - Не отключай правила Pint комментариями и не добавляй исключения в `pint.json` без согласования.
-- Перед коммитом запусти `composer validate --strict`.
-- Перед коммитом запусти `composer audit --locked`; найденная уязвимость уровня high и выше блокирует изменение.
+- Найденная `composer audit --locked` уязвимость уровня high и выше блокирует изменение.
 - Во время работы запускай узкий набор тестов: `vendor/bin/pest --filter=<имя>` или `vendor/bin/pest <путь-к-файлу>`. Полный прогон — `php artisan test --compact`.
 - После изменения теста прогоняй его заново.
 
