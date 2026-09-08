@@ -15,18 +15,32 @@ use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
 use App\Enums\ImageParameter;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\ImagePriceRules;
+use App\Support\MediaGenerationLock;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+
+/**
+ * Сколько временных файлов скачивания лежит во временном каталоге: после
+ * завершения генерации — успешного или отказавшего — их не должно прибавиться.
+ */
+function temporaryMediaFilesCount(): int
+{
+    $files = glob(sys_get_temp_dir().'/fal-media-*');
+
+    return $files === false ? 0 : count($files);
+}
 
 beforeEach(function (): void {
     Storage::fake('s3');
@@ -258,6 +272,64 @@ test('истёкший срок удержания прекращает опро
         ->and(balanceMatchesJournal($generation->user))->toBeTrue();
 });
 
+test('результат прикрепляется из скачанного файла и временных файлов после себя не оставляет', function (): void {
+    fakeQueueResponses();
+
+    $before = temporaryMediaFilesCount();
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
+        ->and($generation->resultImages())->toHaveCount(1)
+        ->and($generation->resultImages()[0]->size)->toBeGreaterThan(0)
+        ->and(temporaryMediaFilesCount())->toBe($before);
+});
+
+test('причина отказа скачивания доходит до генерации и временного файла не оставляет', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['images' => [['url' => 'https://storage.fal.test/result.png']]]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => fn (): never => throw new ConnectionException('cURL error 28: Operation timed out'),
+    ]);
+
+    $before = temporaryMediaFilesCount();
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::Timeout)
+        ->and($generation->resultImages())->toBeEmpty()
+        ->and($generation->user->refresh()->balance)->toBe(100_000)
+        ->and(temporaryMediaFilesCount())->toBe($before)
+        ->and(balanceMatchesJournal($generation->user))->toBeTrue();
+});
+
+test('выполняющаяся генерация без подтверждённого запроса завершается отказом с полным возвратом', function (): void {
+    $generation = queuedGeneration();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->started_at = now();
+    $generation->save();
+
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::ProviderError)
+        ->and($generation->activeHold())->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(100_000)
+        ->and(balanceMatchesJournal($generation->user))->toBeTrue();
+});
+
 test('несостоявшееся скачивание результата возвращает удержание целиком', function (): void {
     fakeQueueResponses(storageFails: true);
 
@@ -268,7 +340,7 @@ test('несостоявшееся скачивание результата в�
     $generation->refresh();
 
     expect($generation->status)->toBe(MediaGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::ProviderError)
         ->and($generation->resultImages())->toBeEmpty()
         ->and($generation->activeHold())->toBeNull()
         ->and($generation->user->refresh()->balance)->toBe(100_000)
@@ -289,6 +361,30 @@ test('повторная доставка задачи завершения не
     expect($generation->user->refresh()->balance)->toBe($balanceAfterFirst)
         ->and(BalanceOperation::query()->where('type', BalanceOperationType::Charge)->count())->toBe(1)
         ->and($generation->refresh()->resultImages())->toHaveCount(1);
+});
+
+test('занятая блокировка завершения заставляет опрос выйти, не обращаясь к провайдеру', function (): void {
+    fakeQueueResponses();
+
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+
+    $lock = app(MediaGenerationLock::class)->completion(
+        kind: MediaGenerationKind::Image,
+        generationId: $generation->id,
+    );
+
+    expect($lock->get())->toBeTrue();
+
+    Http::fake(['*' => fn (): never => throw new RuntimeException('Провайдера трогать нельзя.')]);
+
+    app(CompleteImageGeneration::class)->handle($generation->id);
+
+    $lock->release();
+
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Running)
+        ->and($generation->resultImages())->toBeEmpty();
 });
 
 test('результат после автоматического возврата удержания списывается без нового удержания', function (): void {

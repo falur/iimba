@@ -13,6 +13,7 @@ use App\Data\Video\VideoGenerationRequestData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationRefusalReason;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\VideoParameter;
@@ -21,6 +22,8 @@ use App\Models\ImageGeneration;
 use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
+use App\Support\MediaGenerationLock;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
@@ -44,6 +47,17 @@ beforeEach(function (): void {
 
     Http::preventStrayRequests();
 });
+
+/**
+ * Сколько временных файлов скачивания лежит во временном каталоге: после
+ * завершения генерации — успешного или отказавшего — их не должно прибавиться.
+ */
+function temporaryVideoFilesCount(): int
+{
+    $files = glob(sys_get_temp_dir().'/fal-media-*');
+
+    return $files === false ? 0 : count($files);
+}
 
 /**
  * Ответ провайдера по очереди генерации видео. Результат приходит одиночным
@@ -298,6 +312,46 @@ test('нечитаемая длительность исходного роли�
         ->and(VideoGeneration::query()->count())->toBe(0);
 });
 
+test('ролик прикрепляется из скачанного файла и временных файлов после себя не оставляет', function (): void {
+    fakeVideoQueueResponses();
+
+    $before = temporaryVideoFilesCount();
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+    app(PollVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
+        ->and($generation->resultVideo()?->size)->toBeGreaterThan(0)
+        ->and(temporaryVideoFilesCount())->toBe($before);
+});
+
+test('причина отказа скачивания доходит до генерации и временного файла не оставляет', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => fn (): never => throw new ConnectionException('cURL error 28: Operation timed out'),
+    ]);
+
+    $before = temporaryVideoFilesCount();
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+    app(PollVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::Timeout)
+        ->and($generation->resultVideo())->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(1_000_000)
+        ->and(temporaryVideoFilesCount())->toBe($before)
+        ->and(videoBalanceMatchesJournal($generation->user))->toBeTrue();
+});
+
 test('отказ провайдера возвращает удержание целиком и списания не делает', function (
     string $case,
     MediaGenerationFailureReason $reason,
@@ -329,8 +383,25 @@ test('отказ провайдера возвращает удержание ц
 })->with([
     'провайдер отказал в постановке' => ['постановка', MediaGenerationFailureReason::ProviderError],
     'провайдер ответил ошибкой на опрос' => ['опрос', MediaGenerationFailureReason::ProviderError],
-    'ролик не скачался' => ['скачивание', MediaGenerationFailureReason::DownloadFailed],
+    'ролик не скачался' => ['скачивание', MediaGenerationFailureReason::ProviderError],
 ]);
+
+test('выполняющаяся генерация без подтверждённого запроса завершается отказом с полным возвратом', function (): void {
+    $generation = queuedVideoGeneration();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->started_at = now();
+    $generation->save();
+
+    app(PollVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::ProviderError)
+        ->and($generation->activeHold())->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(1_000_000)
+        ->and(videoBalanceMatchesJournal($generation->user))->toBeTrue();
+});
 
 test('недоступность прокси возвращает удержание целиком', function (): void {
     Config::set('fal.proxy', '');
@@ -421,5 +492,30 @@ test('повторное завершение дважды не списывае
         ->count();
 
     expect($charges)->toBe(1)
+        ->and($generation->refresh()->getMedia(VideoGeneration::RESULT_COLLECTION))->toHaveCount(1)
         ->and(videoBalanceMatchesJournal($user))->toBeTrue();
+});
+
+test('занятая блокировка завершения заставляет опрос выйти, не обращаясь к провайдеру', function (): void {
+    fakeVideoQueueResponses();
+
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+
+    $lock = app(MediaGenerationLock::class)->completion(
+        kind: MediaGenerationKind::Video,
+        generationId: $generation->id,
+    );
+
+    expect($lock->get())->toBeTrue();
+
+    Http::fake(['*' => fn (): never => throw new RuntimeException('Провайдера трогать нельзя.')]);
+
+    app(CompleteVideoGeneration::class)->handle($generation->id);
+
+    $lock->release();
+
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Running)
+        ->and($generation->getMedia(VideoGeneration::RESULT_COLLECTION))->toBeEmpty();
 });

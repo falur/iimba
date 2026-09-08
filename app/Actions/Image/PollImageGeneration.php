@@ -6,9 +6,11 @@ namespace App\Actions\Image;
 
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
+use App\Support\MediaGenerationWatch;
 use Illuminate\Config\Repository as Config;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -18,16 +20,27 @@ use Lorisleiva\Actions\Decorators\JobDecorator;
  * пока запрос не завершится. Первое время опрос частый, дальше редкий.
  * По истечении срока удержания опрос прекращается, и генерация переходит
  * в ошибку: дольше держать средства пользователя нельзя.
+ *
+ * Каждый следующий опрос ставится вместе с отметкой присмотра на срок этого
+ * шага, а перед завершением отметка продлевается на срок самой задачи:
+ * скачивание файла — самая долгая её часть.
  */
 final class PollImageGeneration
 {
     use AsAction;
+
+    /**
+     * Срок задачи: длиннее суммы таймаутов запросов внутри неё — статуса,
+     * результата и скачивания файла. Секунды.
+     */
+    public const int JOB_TIMEOUT_SECONDS = 240;
 
     public function __construct(
         private readonly MediaProvider $mediaProvider,
         private readonly Config $config,
         private readonly CompleteImageGeneration $completeImageGeneration,
         private readonly FailImageGeneration $failImageGeneration,
+        private readonly MediaGenerationWatch $watch,
     ) {}
 
     public function handle(int $generationId): void
@@ -38,7 +51,16 @@ final class PollImageGeneration
             return;
         }
 
-        if ($generation->status !== MediaGenerationStatus::Running || $generation->provider_request_id === null) {
+        if ($generation->status !== MediaGenerationStatus::Running) {
+            return;
+        }
+
+        if ($generation->provider_request_id === null) {
+            $this->failImageGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::ProviderError,
+            );
+
             return;
         }
 
@@ -66,6 +88,12 @@ final class PollImageGeneration
         }
 
         if ($status->status?->isCompleted() === true) {
+            $this->watch->mark(
+                kind: MediaGenerationKind::Image,
+                generationId: $generation->id,
+                seconds: self::JOB_TIMEOUT_SECONDS + $this->config->integer('fal.watch.grace'),
+            );
+
             $this->completeImageGeneration->handle($generation->id);
 
             return;
@@ -114,11 +142,21 @@ final class PollImageGeneration
     }
 
     /**
-     * Поставить следующий опрос с задержкой.
+     * Поставить следующий опрос с задержкой и присмотреть за генерацией
+     * до него: не состоявшись, опрос даст отметке протухнуть, и сторож
+     * поставит задачу заново.
      */
     public function dispatchJob(ImageGeneration $generation): void
     {
-        self::dispatch($generation->id)->delay($this->delaySeconds($generation));
+        $delaySeconds = $this->delaySeconds($generation);
+
+        $this->watch->mark(
+            kind: MediaGenerationKind::Image,
+            generationId: $generation->id,
+            seconds: $delaySeconds + $this->config->integer('fal.watch.grace'),
+        );
+
+        self::dispatch($generation->id)->delay($delaySeconds);
     }
 
     /**
@@ -127,7 +165,7 @@ final class PollImageGeneration
      */
     public function configureJob(JobDecorator $job): void
     {
-        $job->setTries(1)->setTimeout(60);
+        $job->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
     }
 
     public function asJob(int $generationId): void

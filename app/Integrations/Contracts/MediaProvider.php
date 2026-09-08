@@ -6,6 +6,7 @@ namespace App\Integrations\Contracts;
 
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventsData;
+use App\Data\Provider\MediaDownloadData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaResultData;
 use App\Data\Provider\MediaStatusData;
@@ -59,9 +60,11 @@ interface MediaProvider
     public function requestResult(string $modelCode, string $requestId): MediaResultData;
 
     /**
-     * Содержимое файла результата или `null`, если скачать его не удалось.
+     * Скачать файл результата во временный файл и вернуть путь к нему либо
+     * причину отказа. В память файл не читается: результат бывает в десятки
+     * мегабайт. Убрать временный файл обязан вызывающий.
      */
-    public function downloadFile(string $url): ?string;
+    public function downloadFile(string $url): MediaDownloadData;
 
     /**
      * Фактический счёт провайдера за период: стоимость каждого запроса,

@@ -7,6 +7,7 @@ namespace App\Integrations\Fal;
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Data\Provider\MediaBillingEventsData;
+use App\Data\Provider\MediaDownloadData;
 use App\Data\Provider\MediaFileData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaModelPriceData;
@@ -335,7 +336,7 @@ final class FalMediaProvider implements MediaProvider
         return MediaResultData::completed($files);
     }
 
-    public function downloadFile(string $url): ?string
+    public function downloadFile(string $url): MediaDownloadData
     {
         $proxy = $this->proxy();
 
@@ -344,19 +345,27 @@ final class FalMediaProvider implements MediaProvider
                 'reason' => MediaFailureReason::ProxyUnavailable->value,
             ]);
 
-            return null;
+            return MediaDownloadData::failed(MediaFailureReason::ProxyUnavailable);
         }
 
-        $request = $this->http->timeout($this->config->integer('fal.timeouts.download'));
+        $path = $this->temporaryPath();
+
+        if ($path === null) {
+            return MediaDownloadData::failed(MediaFailureReason::ProviderError);
+        }
+
+        $request = $this->http->timeout($this->config->integer('fal.timeouts.download'))->sink($path);
 
         try {
             $response = ($proxy === null ? $request : $request->withOptions(['proxy' => $proxy]))->get($url);
         } catch (ConnectionException $exception) {
+            $reason = $this->connectionFailureReason($exception);
+
             $this->logger->error(message: 'Файл результата не скачан.', context: [
-                'reason' => $this->connectionFailureReason($exception)->value,
+                'reason' => $reason->value,
             ]);
 
-            return null;
+            return $this->discard(path: $path, reason: $reason);
         }
 
         if ($response->failed()) {
@@ -365,20 +374,51 @@ final class FalMediaProvider implements MediaProvider
                 'status' => $response->status(),
             ]);
 
-            return null;
+            return $this->discard(path: $path, reason: MediaFailureReason::ProviderError);
         }
 
-        $contents = $response->body();
+        clearstatcache(clear_realpath_cache: false, filename: $path);
+        $size = filesize($path);
 
-        if ($contents === '') {
+        if ($size === false || $size === 0) {
             $this->logger->error(message: 'Скачанный файл результата оказался пустым.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+            ]);
+
+            return $this->discard(path: $path, reason: MediaFailureReason::ProviderError);
+        }
+
+        return MediaDownloadData::downloaded($path);
+    }
+
+    /**
+     * Пустой временный файл под скачиваемый результат или `null`, если завести
+     * его не удалось.
+     */
+    private function temporaryPath(): ?string
+    {
+        $path = tempnam(directory: sys_get_temp_dir(), prefix: 'fal-media-');
+
+        if ($path === false) {
+            $this->logger->error(message: 'Файл результата не скачан: временный файл не создан.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
             ]);
 
             return null;
         }
 
-        return $contents;
+        return $path;
+    }
+
+    /**
+     * Убрать недоскачанный временный файл: наружу уходит только причина отказа,
+     * и обрывок ответа никому не нужен.
+     */
+    private function discard(string $path, MediaFailureReason $reason): MediaDownloadData
+    {
+        @unlink($path);
+
+        return MediaDownloadData::failed($reason);
     }
 
     public function billingEvents(CarbonImmutable $start, CarbonImmutable $end): MediaBillingEventsData

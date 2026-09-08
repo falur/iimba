@@ -13,6 +13,19 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 
+/**
+ * Временные файлы, оставленные скачиванием результата: их не должно
+ * прибавляться после отказа.
+ *
+ * @return array<int, string>
+ */
+function temporaryMediaFiles(): array
+{
+    $files = glob(sys_get_temp_dir().'/fal-media-*');
+
+    return $files === false ? [] : $files;
+}
+
 beforeEach(function (): void {
     Config::set('fal.key', 'test-key');
     Config::set('fal.platform_url', 'https://fal.test');
@@ -261,22 +274,50 @@ test('результат без изображений считается отк
         ->and($result->failureReason)->toBe(MediaFailureReason::ProviderError);
 });
 
-test('изображение результата скачивается через прокси', function (): void {
+test('изображение результата скачивается через прокси во временный файл', function (): void {
     Http::fake([
         'storage.fal.test/*' => Http::response('содержимое-файла'),
     ]);
 
-    $contents = app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png');
+    $download = app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png');
 
-    expect($contents)->toBe('содержимое-файла');
+    expect($download->isDownloaded)->toBeTrue()
+        ->and($download->path)->toBeString()
+        ->and($download->failureReason)->toBeNull();
+
+    $path = $download->path ?? '';
+
+    expect(file_get_contents($path))->toBe('содержимое-файла');
+
+    unlink($path);
 });
 
-test('несостоявшееся скачивание возвращает пустой результат, а не исключение', function (): void {
-    Http::fake(['storage.fal.test/*' => Http::response('', 404)]);
+test('несостоявшееся скачивание возвращает причину отказа и временного файла не оставляет', function (
+    callable $stub,
+    MediaFailureReason $reason,
+): void {
+    Http::fake(['storage.fal.test/*' => $stub()]);
 
-    expect(app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png'))->toBeNull();
+    $before = temporaryMediaFiles();
 
-    Http::fake(['storage.fal.test/*' => Http::failedConnection()]);
+    $download = app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png');
 
-    expect(app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png'))->toBeNull();
+    expect($download->isDownloaded)->toBeFalse()
+        ->and($download->path)->toBeNull()
+        ->and($download->failureReason)->toBe($reason)
+        ->and(temporaryMediaFiles())->toBe($before);
+})->with([
+    'хранилище ответило ошибкой' => [fn (): callable => fn () => Http::response('', 404), MediaFailureReason::ProviderError],
+    'соединение не установлено' => [fn (): callable => fn () => Http::failedConnection(), MediaFailureReason::ProxyUnavailable],
+    'ответ не пришёл вовремя' => [fn (): callable => fn () => throw new ConnectionException('cURL error 28: Operation timed out'), MediaFailureReason::Timeout],
+    'пустой файл' => [fn (): callable => fn () => Http::response(''), MediaFailureReason::ProviderError],
+]);
+
+test('скачивание без заданного прокси отказывает недоступностью прокси', function (): void {
+    Config::set('fal.proxy', '');
+
+    $download = app(MediaProvider::class)->downloadFile('https://storage.fal.test/first.png');
+
+    expect($download->isDownloaded)->toBeFalse()
+        ->and($download->failureReason)->toBe(MediaFailureReason::ProxyUnavailable);
 });

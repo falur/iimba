@@ -11,6 +11,8 @@ use App\Integrations\OpenRouter\OpenRouterChatProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->registerStatefulGuard();
+        $this->registerLockProvider();
         $this->registerProviders();
     }
 
@@ -64,6 +67,24 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return $guard;
+        });
+    }
+
+    /**
+     * Хранилище именованных блокировок для внедрения зависимостью: контейнер
+     * такой контракт сам не разрешает, а блокировка нужна там, где одну запись
+     * могут одновременно завершать две задачи очереди.
+     */
+    protected function registerLockProvider(): void
+    {
+        $this->app->bind(abstract: LockProvider::class, concrete: static function (Application $app): LockProvider {
+            $store = $app->make(CacheFactory::class)->store()->getStore();
+
+            if (! $store instanceof LockProvider) {
+                throw new RuntimeException('Хранилище кэша по умолчанию не поддерживает именованные блокировки.');
+            }
+
+            return $store;
         });
     }
 

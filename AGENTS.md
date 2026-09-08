@@ -13,6 +13,7 @@ PostgreSQL, Redis с Horizon, медиа в S3-совместимом храни
 - [docs/arch.md](docs/arch.md) — устройство проекта: слои, ответственность, направления зависимостей,
   ключевые потоки и владение данными.
 - [docs/references.md](docs/references.md) — индекс эталонов кода.
+- [docs/deploy.md](docs/deploy.md) — шаги выката и ручные действия с окружением по версиям.
 - [docs/artifacts/project-starts/2026-09-03_13-13_iimba-ai-aggregator.md](docs/artifacts/project-starts/2026-09-03_13-13_iimba-ai-aggregator.md)
   — стартовый бриф: требования, границы, подтверждённый стек и открытые вопросы.
 

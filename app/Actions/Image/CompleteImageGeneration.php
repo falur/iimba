@@ -12,22 +12,25 @@ use App\Data\Image\ImageSizeData;
 use App\Data\Provider\MediaFileData;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
+use App\Support\MediaGenerationLock;
 use App\Support\MediaPricing;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * Завершение генерации: результат скачивается, сохраняется в собственную
  * коллекцию, и в одной транзакции удержание закрывается, а списывается
  * фактическая стоимость — по фактическому числу изображений и их размерам.
  *
- * Размер читается из самих скачанных байтов, а не из ответа провайдера
+ * Размер читается из самого скачанного файла, а не из ответа провайдера
  * и не из выбранных параметров: провайдер вправе молча вернуть другой размер,
  * и платить нужно за то, что действительно пришло. Нечитаемый файл генерацию
  * не отменяет — размер берётся объявленный, а деградация уходит в журнал.
@@ -36,6 +39,12 @@ use Psr\Log\LoggerInterface;
  * не создаётся: списывается только фактическая стоимость.
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
+ *
+ * Всё завершение идёт под именованной блокировкой на эту генерацию: файлы
+ * результата прикрепляются до транзакции со списанием, поэтому два
+ * одновременных завершения успели бы прикрепить две копии результата прежде,
+ * чем блокировка внутри транзакции отсекла бы двойное списание. Не получивший
+ * блокировку опрос выходит молча, не обращаясь к провайдеру.
  */
 final class CompleteImageGeneration
 {
@@ -50,9 +59,31 @@ final class CompleteImageGeneration
         private readonly FailImageGeneration $failImageGeneration,
         private readonly ConnectionInterface $connection,
         private readonly LoggerInterface $logger,
+        private readonly MediaGenerationLock $generationLock,
     ) {}
 
     public function handle(int $generationId): void
+    {
+        $lock = $this->generationLock->completion(
+            kind: MediaGenerationKind::Image,
+            generationId: $generationId,
+        );
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $this->complete($generationId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Завершение генерации под уже взятой блокировкой.
+     */
+    private function complete(int $generationId): void
     {
         $generation = ImageGeneration::query()->find($generationId);
 
@@ -78,20 +109,22 @@ final class CompleteImageGeneration
             return;
         }
 
-        $contents = $this->download($result->files);
+        $paths = $this->download($result->files);
 
-        if ($contents === null) {
+        if ($paths instanceof MediaFailureReason) {
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
-                reason: MediaGenerationFailureReason::DownloadFailed,
+                reason: $this->failureReason($paths),
             );
 
             return;
         }
 
-        $sizes = $this->sizesOf(generation: $generation, contents: $contents);
+        $sizes = $this->sizesOf(generation: $generation, paths: $paths);
 
         if ($sizes === null) {
+            $this->discard($paths);
+
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
                 reason: MediaGenerationFailureReason::ProviderError,
@@ -100,7 +133,7 @@ final class CompleteImageGeneration
             return;
         }
 
-        $this->storeImages(generation: $generation, images: $result->files, sizes: $sizes, contents: $contents);
+        $this->storeImages(generation: $generation, images: $result->files, sizes: $sizes, paths: $paths);
         $this->settle(generation: $generation, sizes: $sizes);
     }
 
@@ -112,10 +145,10 @@ final class CompleteImageGeneration
      * `null` — размер нужен, но неизвестен: фактическую стоимость посчитать
      * нечем.
      *
-     * @param  array<int, string>  $contents
+     * @param  array<int, string>  $paths  пути к скачанным файлам результата
      * @return array<int, ImageSizeData>|null
      */
-    private function sizesOf(ImageGeneration $generation, array $contents): ?array
+    private function sizesOf(ImageGeneration $generation, array $paths): ?array
     {
         $declared = ImageSizeCalculator::resolve(
             parameters: $this->parametersOf($generation),
@@ -129,8 +162,8 @@ final class CompleteImageGeneration
         $sizes = [];
         $unreadable = false;
 
-        foreach ($contents as $content) {
-            $size = $this->sizeOfFile($content);
+        foreach ($paths as $path) {
+            $size = $this->sizeOfFile($path);
 
             if ($size instanceof ImageSizeData) {
                 $sizes[] = $size;
@@ -157,12 +190,12 @@ final class CompleteImageGeneration
     }
 
     /**
-     * Размер изображения из его байтов или `null`, если формат файла средствами
-     * PHP не читается.
+     * Размер изображения из скачанного файла или `null`, если его формат
+     * средствами PHP не читается.
      */
-    private function sizeOfFile(string $contents): ?ImageSizeData
+    private function sizeOfFile(string $path): ?ImageSizeData
     {
-        $size = @getimagesizefromstring($contents);
+        $size = @getimagesize($path);
 
         if (! is_array($size) || $size[0] < 1 || $size[1] < 1) {
             return null;
@@ -172,41 +205,66 @@ final class CompleteImageGeneration
     }
 
     /**
-     * Содержимое всех изображений результата или `null`, если хотя бы одно
-     * не скачалось: платить за половину результата пользователь не должен.
+     * Пути к скачанным файлам всех изображений результата или причина отказа,
+     * если хотя бы одно не скачалось: платить за половину результата
+     * пользователь не должен. Уже скачанные файлы такого результата убираются.
      *
      * @param  array<int, MediaFileData>  $images
-     * @return array<int, string>|null
+     * @return array<int, string>|MediaFailureReason
      */
-    private function download(array $images): ?array
+    private function download(array $images): array|MediaFailureReason
     {
-        $contents = [];
+        $paths = [];
 
         foreach ($images as $image) {
-            $downloaded = $this->mediaProvider->downloadFile($image->url);
+            $download = $this->mediaProvider->downloadFile($image->url);
 
-            if ($downloaded === null) {
-                return null;
+            if (! $download->isDownloaded || $download->path === null) {
+                $this->discard($paths);
+
+                return $download->failureReason ?? MediaFailureReason::ProviderError;
             }
 
-            $contents[] = $downloaded;
+            $paths[] = $download->path;
         }
 
-        return $contents;
+        return $paths;
     }
 
     /**
+     * Убрать временные файлы, которые в медиатеку не попали: иначе они остались
+     * бы во временном каталоге воркера навсегда.
+     *
+     * @param  array<int, string>  $paths
+     */
+    private function discard(array $paths): void
+    {
+        foreach ($paths as $path) {
+            @unlink($path);
+        }
+    }
+
+    /**
+     * Изображения результата в собственной коллекции генерации: скачанные
+     * временные файлы переносятся в медиатеку. Не прикрепившиеся убираются.
+     *
      * @param  array<int, MediaFileData>  $images
      * @param  array<int, ImageSizeData>  $sizes
-     * @param  array<int, string>  $contents
+     * @param  array<int, string>  $paths
      */
-    private function storeImages(ImageGeneration $generation, array $images, array $sizes, array $contents): void
+    private function storeImages(ImageGeneration $generation, array $images, array $sizes, array $paths): void
     {
-        foreach ($contents as $index => $content) {
-            $generation->addMediaFromString($content)
-                ->usingFileName($this->fileName(index: $index, image: $images[$index]))
-                ->withCustomProperties([ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels()])
-                ->toMediaCollection(ImageGeneration::RESULT_COLLECTION);
+        foreach ($paths as $index => $path) {
+            try {
+                $generation->addMedia($path)
+                    ->usingFileName($this->fileName(index: $index, image: $images[$index]))
+                    ->withCustomProperties([ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels()])
+                    ->toMediaCollection(ImageGeneration::RESULT_COLLECTION);
+            } catch (Throwable $exception) {
+                $this->discard(array_slice(array: $paths, offset: $index));
+
+                throw $exception;
+            }
         }
     }
 

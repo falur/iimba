@@ -63,7 +63,7 @@ return [
 
         'status' => (int) env(key: 'FAL_STATUS_TIMEOUT', default: 15),
 
-        'download' => (int) env(key: 'FAL_DOWNLOAD_TIMEOUT', default: 60),
+        'download' => (int) env(key: 'FAL_DOWNLOAD_TIMEOUT', default: 180),
 
         'billing' => (int) env(key: 'FAL_BILLING_TIMEOUT', default: 60),
 
@@ -87,6 +87,28 @@ return [
         'initial_period_minutes' => (int) env(key: 'FAL_POLL_INITIAL_PERIOD_MINUTES', default: 3),
 
         'interval' => (int) env(key: 'FAL_POLL_INTERVAL', default: 30),
+
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Присмотр за генерациями
+    |--------------------------------------------------------------------------
+    |
+    | Каждый шаг обработки оставляет отметку присмотра на срок, к которому шаг
+    | обязан завершиться, и сам её не продлевает: погибший шаг даёт ей
+    | протухнуть, и сторож возвращает генерацию в обработку. Запас поверх срока
+    | шага покрывает ожидание задачи в очереди. Генерация моложе порога
+    | брошенной не считается: между созданием записи и первой отметкой проходит
+    | короткое время. Значения в секундах.
+    |
+    */
+
+    'watch' => [
+
+        'grace' => (int) env(key: 'FAL_WATCH_GRACE', default: 30),
+
+        'abandoned_after' => (int) env(key: 'FAL_WATCH_ABANDONED_AFTER', default: 60),
 
     ],
 

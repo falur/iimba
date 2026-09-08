@@ -11,13 +11,16 @@ use App\Data\Video\VideoGenerationParameterData;
 use App\Data\Video\VideoPriceRuleData;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\VideoGeneration;
+use App\Support\MediaGenerationLock;
 use App\Support\MediaPricing;
 use App\Support\VideoPricing;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Throwable;
 
 /**
  * Завершение генерации: ролик скачивается, сохраняется в собственную коллекцию,
@@ -32,6 +35,12 @@ use Lorisleiva\Actions\Concerns\AsAction;
  * не создаётся: списывается только фактическая стоимость.
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
+ *
+ * Всё завершение идёт под именованной блокировкой на эту генерацию: файл
+ * результата прикрепляется до транзакции со списанием, поэтому два
+ * одновременных завершения успели бы прикрепить две копии ролика прежде, чем
+ * блокировка внутри транзакции отсекла бы двойное списание. Не получивший
+ * блокировку опрос выходит молча, не обращаясь к провайдеру.
  */
 final class CompleteVideoGeneration
 {
@@ -42,9 +51,31 @@ final class CompleteVideoGeneration
         private readonly SettleHold $settleHold,
         private readonly FailVideoGeneration $failVideoGeneration,
         private readonly ConnectionInterface $connection,
+        private readonly MediaGenerationLock $generationLock,
     ) {}
 
     public function handle(int $generationId): void
+    {
+        $lock = $this->generationLock->completion(
+            kind: MediaGenerationKind::Video,
+            generationId: $generationId,
+        );
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $this->complete($generationId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Завершение генерации под уже взятой блокировкой.
+     */
+    private function complete(int $generationId): void
     {
         $generation = VideoGeneration::query()->find($generationId);
 
@@ -71,35 +102,61 @@ final class CompleteVideoGeneration
         }
 
         $video = $result->files[0] ?? null;
-        $contents = $video instanceof MediaFileData ? $this->mediaProvider->downloadFile($video->url) : null;
 
-        if (! $video instanceof MediaFileData || $contents === null) {
+        if (! $video instanceof MediaFileData) {
             $this->failVideoGeneration->handle(
                 generationId: $generation->id,
-                reason: MediaGenerationFailureReason::DownloadFailed,
+                reason: MediaGenerationFailureReason::ProviderError,
             );
 
             return;
         }
 
-        $this->storeVideo(generation: $generation, video: $video, contents: $contents);
+        $download = $this->mediaProvider->downloadFile($video->url);
+
+        if (! $download->isDownloaded || $download->path === null) {
+            $this->failVideoGeneration->handle(
+                generationId: $generation->id,
+                reason: $this->failureReason($download->failureReason),
+            );
+
+            return;
+        }
+
+        $this->storeVideo(generation: $generation, video: $video, path: $download->path);
         $this->settle($generation);
     }
 
     /**
-     * Ролик результата в собственной коллекции генерации. Имя провайдера
-     * не переносится: наружу оно и так не уходит, а путь в хранилище строится
-     * по идентификатору записи медиатеки.
+     * Ролик результата в собственной коллекции генерации: скачанный временный
+     * файл переносится в медиатеку. Имя провайдера не переносится: наружу
+     * оно и так не уходит, а путь в хранилище строится по идентификатору
+     * записи медиатеки. Не прикрепившийся файл убирается — иначе он остался бы
+     * во временном каталоге воркера навсегда.
      */
-    private function storeVideo(VideoGeneration $generation, MediaFileData $video, string $contents): void
+    private function storeVideo(VideoGeneration $generation, MediaFileData $video, string $path): void
+    {
+        try {
+            $generation->addMedia($path)
+                ->usingFileName('result.'.$this->extensionOf($video))
+                ->withCustomProperties([VideoGeneration::DURATION_PROPERTY => $generation->duration_seconds])
+                ->toMediaCollection(VideoGeneration::RESULT_COLLECTION);
+        } catch (Throwable $exception) {
+            @unlink($path);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Расширение файла результата по адресу провайдера.
+     */
+    private function extensionOf(MediaFileData $video): string
     {
         $path = parse_url(url: $video->url, component: PHP_URL_PATH);
         $extension = is_string($path) ? pathinfo(path: $path, flags: PATHINFO_EXTENSION) : '';
 
-        $generation->addMediaFromString($contents)
-            ->usingFileName('result.'.($extension !== '' ? $extension : 'mp4'))
-            ->withCustomProperties([VideoGeneration::DURATION_PROPERTY => $generation->duration_seconds])
-            ->toMediaCollection(VideoGeneration::RESULT_COLLECTION);
+        return $extension !== '' ? $extension : 'mp4';
     }
 
     /**

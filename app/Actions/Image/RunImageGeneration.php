@@ -10,9 +10,12 @@ use App\Data\Provider\MediaSourceFileData;
 use App\Enums\ImageParameter;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
+use App\Support\MediaGenerationWatch;
+use Illuminate\Config\Repository as Config;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -29,12 +32,17 @@ final class RunImageGeneration
 {
     use AsAction;
 
+    /** Срок задачи: длиннее таймаута запроса к провайдеру. Секунды. */
+    public const int JOB_TIMEOUT_SECONDS = 120;
+
     public function __construct(
         private readonly MediaProvider $mediaProvider,
         private readonly ConnectionInterface $connection,
         private readonly FilesystemFactory $filesystem,
         private readonly PollImageGeneration $pollImageGeneration,
         private readonly FailImageGeneration $failImageGeneration,
+        private readonly MediaGenerationWatch $watch,
+        private readonly Config $config,
     ) {}
 
     public function handle(int $generationId): void
@@ -161,20 +169,28 @@ final class RunImageGeneration
     }
 
     /**
-     * Поставить выполнение генерации в очередь.
+     * Поставить выполнение генерации в очередь и присмотреть за ней на срок
+     * этой задачи: погибнув, она даст отметке протухнуть, и сторож поставит
+     * задачу заново.
      */
     public function dispatchJob(ImageGeneration $generation): void
     {
+        $this->watch->mark(
+            kind: MediaGenerationKind::Image,
+            generationId: $generation->id,
+            seconds: self::JOB_TIMEOUT_SECONDS + $this->config->integer('fal.watch.grace'),
+        );
+
         self::dispatch($generation->id);
     }
 
     /**
      * Повторных попыток нет: отказ провайдера — это исход генерации,
-     * а не сбой задачи. Срок задачи длиннее таймаута запроса к провайдеру.
+     * а не сбой задачи.
      */
     public function configureJob(JobDecorator $job): void
     {
-        $job->setTries(1)->setTimeout(120);
+        $job->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
     }
 
     public function asJob(int $generationId): void
