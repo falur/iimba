@@ -1,6 +1,6 @@
 @props(['title' => null, 'wide' => false])
 
-@php($landing = request()->routeIs('home'))
+@php($landing = request()->routeIs('home', 'prices', 'contacts', 'legal.*'))
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -22,22 +22,43 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body x-data="iimbaTheme()" class="flex min-h-full flex-col bg-linear-to-br from-slate-50 dark:from-zinc-950 via-indigo-50/50 dark:via-zinc-900 to-white dark:to-zinc-900 font-sans text-zinc-900 dark:text-zinc-100 antialiased">
-        <main class="flex flex-1 items-center justify-center px-4 py-10">
+    <body x-data="iimbaTheme()" @class([
+        'relative isolate flex min-h-full flex-col font-sans text-zinc-900 antialiased dark:text-zinc-100',
+        'bg-slate-50 dark:bg-[#080b1a]' => $landing,
+        'bg-linear-to-br from-slate-50 via-indigo-50/50 to-white dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-900' => ! $landing,
+    ])>
+        <main @class(['flex flex-1 justify-center px-4 py-10', 'items-start' => $landing, 'items-center' => ! $landing])>
             <div @class([
                 'w-full',
                 'max-w-md' => ! $wide && ! $landing,
-                'max-w-3xl' => $wide,
+                'max-w-3xl' => $wide && ! $landing,
                 'max-w-6xl' => $landing,
             ])>
-                <div class="mb-6 flex items-center justify-between gap-4">
-                <a href="{{ route('home') }}" class="block text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
-                    {{ config('app.name') }}
-                </a>
-                <x-theme-control />
-                </div>
+                <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <a href="{{ route('home') }}" class="block text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                        {{ config('app.name') }}
+                    </a>
+                    @if (request()->routeIs('home', 'prices', 'contacts', 'legal.*'))
+                        <nav aria-label="Основная навигация" class="order-3 flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto">
+                            @foreach (['home' => 'Главная', 'prices' => 'Цены', 'contacts' => 'Контакты'] as $page => $label)
+                                <a href="{{ route($page) }}" @if (request()->routeIs($page)) aria-current="page" @endif @class([
+                                    'rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500',
+                                    'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' => request()->routeIs($page),
+                                    'text-slate-600 hover:bg-white/40 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white' => ! request()->routeIs($page),
+                                ])>{{ $label }}</a>
+                            @endforeach
+                        </nav>
+                        <div class="ml-auto flex flex-wrap items-stretch justify-end gap-2 sm:ml-0">
+                            <x-button :href="route(auth()->check() ? 'app' : 'login')" :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" sm round="xl" class="min-h-0! py-0! border-0! bg-linear-to-br! from-indigo-500! to-violet-600! px-4! font-semibold text-white! shadow-none! ring-0! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 dark:text-white!" />
+                            <x-theme-control />
+                        </div>
+                    @else
+                        <x-theme-control />
+                    @endif
+                </header>
 
                 @if ($landing)
+                    <x-landing-background />
                     {{ $slot }}
                 @else
                     <x-card round="2xl" bordered shadowless paddingless>
@@ -48,6 +69,10 @@
         </main>
 
         <footer class="px-4 pb-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
+            <a href="{{ route('prices') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
+            <span class="mx-2">·</span>
+            <a href="{{ route('contacts') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
+            <span class="mx-2">·</span>
             <a href="{{ route('legal.personal-data') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
             <span class="mx-2">·</span>
             <a href="{{ route('legal.terms') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>

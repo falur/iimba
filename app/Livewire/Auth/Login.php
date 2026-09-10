@@ -113,7 +113,7 @@ final class Login extends Component
         $this->step = self::STEP_CODE;
         $this->code = '';
         $this->remainingAttempts = null;
-        $this->notice = 'Если адрес указан верно, код уже отправлен на него. Код действует 10 минут.';
+        $this->notice = 'Письмо уже в пути. Если его нет во входящих, проверьте папку «Спам».';
     }
 
     /**

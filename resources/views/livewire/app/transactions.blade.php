@@ -10,16 +10,20 @@
                 @php($message = $operation->subject)
                 <li wire:key="operation-{{ $operation->id }}" class="flex items-start justify-between gap-4 p-5 sm:p-6">
                     <div class="min-w-0 space-y-1">
-                        <p class="font-medium text-zinc-900 dark:text-zinc-100">{{ $operation->type->label() }}</p>
-                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $operation->created_at?->timezone('Europe/Moscow')->format('d.m.Y H:i') }} МСК</p>
                         @if ($operation->type->refersToGeneration())
                             @if ($message instanceof \App\Models\ChatMessage && $message->chat?->user_id === $accountId)
-                                <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" class="block truncate text-sm text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
+                                <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" class="block truncate font-medium text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
                             @elseif ($message instanceof \App\Models\ImageGeneration && $message->user_id === $accountId)
-                                <a href="{{ route('images.show', ['generation' => $message->id]) }}" class="block truncate text-sm text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
+                                <a href="{{ route('images.show', ['generation' => $message->id]) }}" class="block truncate font-medium text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
                             @else
-                                <p class="text-sm text-zinc-500 dark:text-zinc-400">Генерация недоступна</p>
+                                <p class="font-medium text-zinc-900 dark:text-zinc-100">Генерация недоступна</p>
                             @endif
+                        @else
+                            <p class="font-medium text-zinc-900 dark:text-zinc-100">{{ $operation->type->label() }}</p>
+                        @endif
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $operation->created_at?->timezone('Europe/Moscow')->format('d.m.Y H:i') }} МСК</p>
+                        @if ($operation->type->refersToGeneration())
+                            <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ $operation->type->label() }}</p>
                         @endif
                     </div>
                     <p @class(['shrink-0 text-sm font-semibold tabular-nums', 'text-emerald-700 dark:text-emerald-400' => $operation->direction === \App\Enums\BalanceOperationDirection::Plus, 'text-zinc-900 dark:text-zinc-100' => $operation->direction === \App\Enums\BalanceOperationDirection::Minus])>

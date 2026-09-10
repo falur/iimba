@@ -240,7 +240,7 @@ final class Videos extends Component
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->where(column: 'status', operator: '=', value: MediaGenerationStatus::Succeeded)
             ->orderByDesc('id')
-            ->limit(24)
+            ->limit(8)
             ->get();
 
         foreach ($generations as $generation) {
@@ -273,7 +273,7 @@ final class Videos extends Component
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->where(column: 'status', operator: '=', value: MediaGenerationStatus::Succeeded)
             ->orderByDesc('id')
-            ->limit(24)
+            ->limit(8)
             ->get();
 
         foreach ($generations as $generation) {

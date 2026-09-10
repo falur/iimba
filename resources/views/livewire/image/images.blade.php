@@ -17,9 +17,6 @@
                 </div>
             </div>
         </div>
-        <a href="#image-gallery" class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium transition hover:border-indigo-300 dark:border-zinc-700 dark:bg-zinc-900">
-            <x-icon name="squares-2x2" class="size-4" /> Мои изображения <span class="text-zinc-400">{{ $this->generations->count() }}</span>
-        </a>
     </div>
 
     <div class="grid items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">

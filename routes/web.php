@@ -9,10 +9,12 @@ use App\Livewire\App\Transactions;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
+use App\Livewire\Contacts;
 use App\Livewire\Home;
 use App\Livewire\Image\Images;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
+use App\Livewire\Prices;
 use App\Livewire\Video\Videos;
 use Illuminate\Support\Facades\Route;
 
@@ -20,6 +22,9 @@ Route::get(uri: '/', action: Home::class)->name('home');
 
 Route::get(uri: '/legal/personal-data', action: PersonalData::class)->name('legal.personal-data');
 Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
+
+Route::get(uri: '/prices', action: Prices::class)->name('prices');
+Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
 
 Route::middleware('guest')->group(function (): void {
     Route::get(uri: '/login', action: Login::class)->name('login');
