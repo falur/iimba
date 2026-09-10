@@ -213,9 +213,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 # Laravel Pint Code Formatter
 
 - Проект работает только в Docker: запускай Pint через `make` или `docker compose exec -T app`, а не на хосте.
-- После изменения PHP-файлов приведи стиль: `docker compose exec -T app vendor/bin/pint --format agent app tests`.
-- Флаг `--dirty` внутри контейнера недоступен: git там не установлен, Pint отвечает «The [--dirty] option is only available when using Git». Передавай пути.
-- Не запускай `pint --test`: правь стиль, а не проверяй его. Правила Pint не отключай комментариями и не добавляй исключения в `pint.json` без согласования.
+- Стиль проверяет CI шагом `composer qa`. Отдельного обязательного прогона Pint после правки нет: когда приводить стиль, решает тот, кто делает изменение.
+- Команда: `docker compose exec -T app vendor/bin/pint --format agent app tests`. Флаг `--dirty` внутри контейнера недоступен — git там не установлен, Pint отвечает «The [--dirty] option is only available when using Git», — поэтому передавай пути.
+- Правила Pint не отключай комментариями и не добавляй исключения в `pint.json` без согласования.
 
 === pest/core rules ===
 
@@ -228,8 +228,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Running Tests
 
-- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact`; весь набор проверок — цель `make qa`.
-- Во время работы прогоняй узкий набор: путь к файлу или `--filter=<имя>`. После изменения теста прогоняй его заново.
-- Перед завершением изменения сам запусти `composer qa` целиком — она включает Pint, PHPStan, Pest, `composer validate --strict` и `composer audit --locked`. Не перекладывай полный прогон на пользователя.
+- Тесты запускаются в контейнере: `docker compose exec -T app php artisan test --compact`. Узкий набор — путь к файлу или `--filter=<имя>`.
+- Весь обязательный набор проверок выполняет CI; локально его целиком запускает цель `make qa`. Когда прогонять тесты во время работы, решает тот, кто делает изменение.
 
 </laravel-boost-guidelines>
