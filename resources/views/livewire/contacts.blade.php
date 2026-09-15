@@ -14,7 +14,7 @@
 
     <p class="my-3">
         Адрес электронной почты:
-        <a href="mailto:обращения@иимба.рф" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">обращения@иимба.рф</a>
+        <a href="mailto:info@иимба.рф" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">info@иимба.рф</a>
     </p>
 
     <p class="my-3">

@@ -72,7 +72,7 @@ test('страница контактов открыта гостю и пока�
         ->assertSeeText('Енакаев Ильдар Хасянович')
         ->assertSeeText('319619600193607')
         ->assertSeeText('616614532321')
-        ->assertSeeText('обращения@иимба.рф');
+        ->assertSeeText('info@иимба.рф');
 });
 
 test('цены и контакты доступны вошедшему', function (): void {
