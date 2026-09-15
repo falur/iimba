@@ -20,8 +20,22 @@ class RoleFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => fake()->unique()->jobTitle(),
+            'name' => $this->nameBesidesAdministrator(),
             'guard_name' => 'web',
         ];
+    }
+
+    /**
+     * Название должности, кроме названия системной роли: её заводит развёртывание,
+     * и совпадение нарушило бы уникальность пары «название, guard». Список должностей
+     * русского словаря содержит «Администратор», поэтому совпадение случалось.
+     */
+    private function nameBesidesAdministrator(): string
+    {
+        do {
+            $name = fake()->unique()->jobTitle();
+        } while ($name === Role::ADMINISTRATOR_NAME);
+
+        return $name;
     }
 }
