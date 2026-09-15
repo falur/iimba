@@ -8,6 +8,7 @@ use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Enums\QueueName;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use App\Support\MediaGenerationWatch;
@@ -160,12 +161,13 @@ final class PollImageGeneration
     }
 
     /**
-     * Повторных попыток нет: неудачный опрос — это исход генерации,
-     * а не сбой задачи.
+     * Задача разбирается очередью изображений: всплеск соседнего домена
+     * её воркеров не занимает. Повторных попыток нет: неудачный опрос —
+     * это исход генерации, а не сбой задачи.
      */
     public function configureJob(JobDecorator $job): void
     {
-        $job->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
+        $job->onQueue(QueueName::Images->value)->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
     }
 
     public function asJob(int $generationId): void

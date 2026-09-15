@@ -10,14 +10,17 @@ use App\Data\Video\VideoModelSyncResultData;
 use App\Data\Video\VideoPriceRuleData;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
+use App\Enums\QueueName;
 use App\Enums\VideoParameter;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\VideoModel;
 use App\Support\VideoPriceRules;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Database\Eloquent\Builder;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 use Psr\Log\LoggerInterface;
 use Spatie\LaravelData\DataCollection;
 
@@ -35,9 +38,18 @@ use Spatie\LaravelData\DataCollection;
  * не импортируется: новой записи для неё не создаётся, а ранее импортированная
  * сохраняется ради истории и лишь помечается неподдерживаемой.
  */
-final class SyncVideoModels
+final class SyncVideoModels implements ShouldBeUnique
 {
     use AsAction;
+
+    /** Срок задачи: длиннее суммы таймаутов её запросов метаданных и цен у провайдера. Секунды. */
+    public const int JOB_TIMEOUT_SECONDS = 120;
+
+    /**
+     * Срок блокировки уникальности: переживает саму задачу с запасом
+     * на ожидание в очереди. Секунды.
+     */
+    public const int JOB_UNIQUE_FOR_SECONDS = self::JOB_TIMEOUT_SECONDS + 60;
 
     public function __construct(
         private readonly MediaProvider $mediaProvider,
@@ -261,6 +273,45 @@ final class SyncVideoModels
     private function query(): Builder
     {
         return VideoModel::query()->where(column: 'provider', operator: '=', value: ModelProvider::Fal);
+    }
+
+    /**
+     * Поставить синхронизацию каталога моделей видео в очередь. Работу выполняет воркер:
+     * событие расписания на сетевой обход каталога своего процесса
+     * не тратит.
+     */
+    public function dispatchJob(): void
+    {
+        self::dispatch();
+    }
+
+    /**
+     * Очередь видео: всплеск соседнего домена её воркеров не занимает.
+     * Повторных попыток нет: недоступный провайдер оставляет каталог
+     * на прежних данных, и это исход синхронизации, а не сбой задачи.
+     */
+    public function configureJob(JobDecorator $job): void
+    {
+        $job->onQueue(QueueName::Video->value)->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
+    }
+
+    /**
+     * Предмет задачи — само действие: параметров у неё нет, поэтому
+     * в очереди живёт не больше одной синхронизации каталога моделей видео.
+     */
+    public function getJobUniqueId(): string
+    {
+        return self::class;
+    }
+
+    public function getJobUniqueFor(): int
+    {
+        return self::JOB_UNIQUE_FOR_SECONDS;
+    }
+
+    public function asJob(): void
+    {
+        $this->handle();
     }
 
     public function getCommandSignature(): string

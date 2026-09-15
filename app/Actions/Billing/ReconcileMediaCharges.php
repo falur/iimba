@@ -6,6 +6,7 @@ namespace App\Actions\Billing;
 
 use App\Data\Billing\ChargeReconciliationResultData;
 use App\Data\Provider\MediaBillingEventData;
+use App\Enums\QueueName;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use App\Models\VideoGeneration;
@@ -13,10 +14,12 @@ use App\Support\MediaPricing;
 use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -35,9 +38,19 @@ use Psr\Log\LoggerInterface;
  * провайдер ограничивает частоту обращений, и поштучный запрос упирался бы
  * в неё на первой же полусотне генераций.
  */
-final class ReconcileMediaCharges
+final class ReconcileMediaCharges implements ShouldBeUnique
 {
     use AsAction;
+
+    /** Срок задачи: дольше запроса счёта у провайдера и следующего
+     * за ним обхода кандидатов. Секунды. */
+    public const int JOB_TIMEOUT_SECONDS = 240;
+
+    /**
+     * Срок блокировки уникальности: переживает саму задачу с запасом
+     * на ожидание в очереди. Секунды.
+     */
+    public const int JOB_UNIQUE_FOR_SECONDS = self::JOB_TIMEOUT_SECONDS + 60;
 
     public function __construct(
         private readonly MediaProvider $mediaProvider,
@@ -286,6 +299,44 @@ final class ReconcileMediaCharges
             'refined_count' => $refinedCount,
             'difference_amount' => $differenceAmount,
         ]);
+    }
+
+    /**
+     * Поставить суточную сверку списаний в очередь. Работу выполняет воркер:
+     * событие расписания на неё своего процесса не тратит.
+     */
+    public function dispatchJob(): void
+    {
+        self::dispatch();
+    }
+
+    /**
+     * Очередь `default`: сверка одна на оба домена fal и принадлежит
+     * денежному контуру. Повторных
+     * попыток нет: следующее событие расписания придёт по своим часам.
+     */
+    public function configureJob(JobDecorator $job): void
+    {
+        $job->onQueue(QueueName::Default->value)->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
+    }
+
+    /**
+     * Предмет задачи — само действие: параметров у неё нет, поэтому
+     * в очереди живёт не больше одной сверки.
+     */
+    public function getJobUniqueId(): string
+    {
+        return self::class;
+    }
+
+    public function getJobUniqueFor(): int
+    {
+        return self::JOB_UNIQUE_FOR_SECONDS;
+    }
+
+    public function asJob(): void
+    {
+        $this->handle();
     }
 
     public function getCommandSignature(): string

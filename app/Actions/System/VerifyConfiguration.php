@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Actions\System;
 
+use App\Actions\Billing\CloseExpiredHolds;
+use App\Actions\Billing\ReconcileMediaCharges;
+use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
+use App\Actions\Image\SyncImageModels;
+use App\Actions\Media\ResumeAbandonedMediaGenerations;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
+use App\Actions\Video\SyncVideoModels;
 use App\Data\System\ConfigurationIssueData;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
@@ -28,12 +34,18 @@ final class VerifyConfiguration
 {
     use AsAction;
 
-    /** Сроки задач очереди, работающих с провайдером медиа. Секунды. */
-    private const array MEDIA_JOB_TIMEOUTS = [
+    /** Сроки всех задач очереди: и медийной цепочки, и расписания. Секунды. */
+    private const array QUEUE_JOB_TIMEOUTS = [
         RunImageGeneration::JOB_TIMEOUT_SECONDS,
         PollImageGeneration::JOB_TIMEOUT_SECONDS,
         RunVideoGeneration::JOB_TIMEOUT_SECONDS,
         PollVideoGeneration::JOB_TIMEOUT_SECONDS,
+        SyncChatModels::JOB_TIMEOUT_SECONDS,
+        SyncImageModels::JOB_TIMEOUT_SECONDS,
+        SyncVideoModels::JOB_TIMEOUT_SECONDS,
+        ResumeAbandonedMediaGenerations::JOB_TIMEOUT_SECONDS,
+        CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
+        ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
     ];
 
     public function __construct(private readonly Config $config) {}
@@ -52,6 +64,7 @@ final class VerifyConfiguration
             $this->pollOutlivesRequests(chain: 'видео', jobTimeout: PollVideoGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'изображений', jobTimeout: RunImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
+            ...$this->uniqueLocksOutliveJobs(),
         ];
 
         return array_values(array_filter(
@@ -62,12 +75,14 @@ final class VerifyConfiguration
 
     /**
      * Очередь обязана возвращать задачу в работу позже, чем задача умирает:
-     * иначе над одной генерацией окажутся две задачи сразу.
+     * иначе над одним предметом окажутся две задачи сразу. Сравнивается
+     * самая долгая задача очереди, а не только медийная: расписание ставит
+     * в ту же очередь свои.
      */
     private function queueOutlivesJobs(): ?ConfigurationIssueData
     {
         $retryAfter = $this->queueRetryAfter();
-        $longestJob = max(self::MEDIA_JOB_TIMEOUTS);
+        $longestJob = max(self::QUEUE_JOB_TIMEOUTS);
 
         if ($retryAfter === null || $retryAfter > $longestJob) {
             return null;
@@ -76,7 +91,7 @@ final class VerifyConfiguration
         return new ConfigurationIssueData(
             setting: $this->retryAfterSetting(),
             problem: sprintf(
-                'Очередь возвращает задачу в работу через %d с, а самая долгая задача живёт %d с: над одной генерацией окажутся две задачи.',
+                'Очередь возвращает задачу в работу через %d с, а самая долгая задача живёт %d с: над одним предметом окажутся две задачи.',
                 $retryAfter,
                 $longestJob,
             ),
@@ -150,6 +165,75 @@ final class VerifyConfiguration
                 $chain,
                 $jobTimeout,
                 $submit,
+            ),
+        );
+    }
+
+    /**
+     * Блокировка уникальности каждой задачи расписания обязана переживать
+     * саму задачу: отпущенная раньше срока, она пустила бы в очередь вторую
+     * задачу над тем же предметом — ровно то, от чего уникальность и заводилась.
+     *
+     * @return array<int, ConfigurationIssueData|null>
+     */
+    private function uniqueLocksOutliveJobs(): array
+    {
+        return [
+            $this->uniqueLockOutlivesJob(
+                job: 'синхронизации каталога чат-моделей',
+                setting: 'App\\Actions\\Chat\\SyncChatModels::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: SyncChatModels::JOB_TIMEOUT_SECONDS,
+                uniqueFor: SyncChatModels::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'синхронизации каталога моделей изображений',
+                setting: 'App\\Actions\\Image\\SyncImageModels::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: SyncImageModels::JOB_TIMEOUT_SECONDS,
+                uniqueFor: SyncImageModels::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'синхронизации каталога моделей видео',
+                setting: 'App\\Actions\\Video\\SyncVideoModels::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: SyncVideoModels::JOB_TIMEOUT_SECONDS,
+                uniqueFor: SyncVideoModels::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'сторожа брошенных генераций',
+                setting: 'App\\Actions\\Media\\ResumeAbandonedMediaGenerations::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: ResumeAbandonedMediaGenerations::JOB_TIMEOUT_SECONDS,
+                uniqueFor: ResumeAbandonedMediaGenerations::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'закрытия просроченных удержаний',
+                setting: 'App\\Actions\\Billing\\CloseExpiredHolds::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
+                uniqueFor: CloseExpiredHolds::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'суточной сверки списаний',
+                setting: 'App\\Actions\\Billing\\ReconcileMediaCharges::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
+                uniqueFor: ReconcileMediaCharges::JOB_UNIQUE_FOR_SECONDS,
+            ),
+        ];
+    }
+
+    /**
+     * Срок блокировки уникальности одной задачи против срока самой задачи.
+     */
+    private function uniqueLockOutlivesJob(string $job, string $setting, int $jobTimeout, int $uniqueFor): ?ConfigurationIssueData
+    {
+        if ($uniqueFor > $jobTimeout) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: $setting,
+            problem: sprintf(
+                'Блокировка уникальности %s держится %d с, а сама задача живёт %d с: в очередь попадёт её дубликат.',
+                $job,
+                $uniqueFor,
+                $jobTimeout,
             ),
         );
     }

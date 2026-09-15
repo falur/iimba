@@ -10,13 +10,16 @@ use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Enums\QueueName;
 use App\Models\ImageGeneration;
 use App\Models\VideoGeneration;
 use App\Support\MediaGenerationWatch;
 use Carbon\CarbonInterface;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -36,9 +39,18 @@ use Psr\Log\LoggerInterface;
  * в ошибку по истечении срока удержания и отказывает генерации, запрос
  * по которой провайдеру не подтверждён.
  */
-final class ResumeAbandonedMediaGenerations
+final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
 {
     use AsAction;
+
+    /** Срок задачи: дольше обхода незавершённых генераций обоих доменов. Секунды. */
+    public const int JOB_TIMEOUT_SECONDS = 120;
+
+    /**
+     * Срок блокировки уникальности: переживает саму задачу с запасом
+     * на ожидание в очереди. Секунды.
+     */
+    public const int JOB_UNIQUE_FOR_SECONDS = self::JOB_TIMEOUT_SECONDS + 60;
 
     /** Статусы незавершённой генерации: только их и разбирает сторож. */
     private const array PENDING_STATUSES = [MediaGenerationStatus::Queued, MediaGenerationStatus::Running];
@@ -144,6 +156,44 @@ final class ResumeAbandonedMediaGenerations
             'generation_id' => $generationId,
             'kind' => $kind->value,
         ]);
+    }
+
+    /**
+     * Поставить обход незавершённых генераций в очередь. Работу выполняет воркер:
+     * событие расписания на неё своего процесса не тратит.
+     */
+    public function dispatchJob(): void
+    {
+        self::dispatch();
+    }
+
+    /**
+     * Очередь `default`: сторож работает сразу по обоим медиа-доменам, поэтому
+     * в доменную очередь не относится. Повторных
+     * попыток нет: следующее событие расписания придёт по своим часам.
+     */
+    public function configureJob(JobDecorator $job): void
+    {
+        $job->onQueue(QueueName::Default->value)->setTries(1)->setTimeout(self::JOB_TIMEOUT_SECONDS);
+    }
+
+    /**
+     * Предмет задачи — само действие: параметров у неё нет, поэтому
+     * в очереди живёт не больше одного обхода.
+     */
+    public function getJobUniqueId(): string
+    {
+        return self::class;
+    }
+
+    public function getJobUniqueFor(): int
+    {
+        return self::JOB_UNIQUE_FOR_SECONDS;
+    }
+
+    public function asJob(): void
+    {
+        $this->handle();
     }
 
     public function getCommandSignature(): string

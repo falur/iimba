@@ -20,13 +20,34 @@ Artisan::command(signature: 'inspire', callback: function () {
 
 Actions::registerCommands();
 
-Schedule::command(SyncChatModels::class)->dailyAt('04:00');
-Schedule::command(SyncImageModels::class)->dailyAt('04:15');
-Schedule::command(SyncVideoModels::class)->dailyAt('04:20');
-Schedule::command(CloseExpiredHolds::class)->everyFiveMinutes();
-Schedule::command(ResumeAbandonedMediaGenerations::class)->everyMinute();
-Schedule::command(ReconcileMediaCharges::class)->dailyAt('04:30');
+// Событие расписания работу не выполняет: оно ставит задачу в очередь
+// и завершается, а сетевой обход каталога делает воркер своей очереди.
+// Имя событию даёт сигнатура одноимённой команды.
+Schedule::call(static function (SyncChatModels $syncChatModels): void {
+    $syncChatModels->dispatchJob();
+})->name('chat-models:sync')->dailyAt('04:00');
+
+Schedule::call(static function (SyncImageModels $syncImageModels): void {
+    $syncImageModels->dispatchJob();
+})->name('image-models:sync')->dailyAt('04:15');
+
+Schedule::call(static function (SyncVideoModels $syncVideoModels): void {
+    $syncVideoModels->dispatchJob();
+})->name('video-models:sync')->dailyAt('04:20');
+
+Schedule::call(static function (CloseExpiredHolds $closeExpiredHolds): void {
+    $closeExpiredHolds->dispatchJob();
+})->name('billing:close-expired-holds')->everyFiveMinutes();
+
+Schedule::call(static function (ResumeAbandonedMediaGenerations $resumeAbandonedMediaGenerations): void {
+    $resumeAbandonedMediaGenerations->dispatchJob();
+})->name('media:resume-abandoned-generations')->everyMinute();
+
+Schedule::call(static function (ReconcileMediaCharges $reconcileMediaCharges): void {
+    $reconcileMediaCharges->dispatchJob();
+})->name('billing:reconcile-media-charges')->dailyAt('04:30');
 
 // Панель очередей рисует метрики по снимкам: без них графики пропускной способности
-// и времени ожидания остаются пустыми.
+// и времени ожидания остаются пустыми. Снимок — единственное событие, которое
+// работу выполняет само: метрики очереди не должны зависеть от её работоспособности.
 Schedule::command(SnapshotCommand::class)->everyFiveMinutes();

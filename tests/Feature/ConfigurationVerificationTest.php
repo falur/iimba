@@ -48,7 +48,7 @@ test('постановка в очередь длиннее срока зада�
 });
 
 test('воркер, живущий дольше срока возврата задачи, обнаруживается', function (): void {
-    Config::set('horizon.defaults.supervisor-1.timeout', 600);
+    Config::set('horizon.defaults.supervisor-default.timeout', 600);
 
     $issues = app(VerifyConfiguration::class)->handle();
 

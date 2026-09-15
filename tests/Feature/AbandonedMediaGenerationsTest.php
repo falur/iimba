@@ -140,6 +140,20 @@ test('постановка генерации в очередь оставляе
         ->and($watch->isWatched(kind: MediaGenerationKind::Video, generationId: $video->id))->toBeTrue();
 });
 
+test('задача сторожа возвращает брошенную генерацию в обработку', function (): void {
+    $image = agedImageGeneration();
+    $video = agedVideoGeneration(MediaGenerationStatus::Running);
+
+    app(ResumeAbandonedMediaGenerations::class)->asJob();
+
+    RunImageGeneration::assertPushed(
+        fn (RunImageGeneration $action, array $parameters): bool => $parameters[0] === $image->id,
+    );
+    PollVideoGeneration::assertPushed(
+        fn (PollVideoGeneration $action, array $parameters): bool => $parameters[0] === $video->id,
+    );
+});
+
 test('команда сторожа показывает число возвращённых генераций', function (): void {
     agedImageGeneration();
 

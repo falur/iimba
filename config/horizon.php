@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\QueueName;
+
 return [
 
     /*
@@ -94,7 +96,10 @@ return [
     */
 
     'waits' => [
-        'redis:default' => 60,
+        'redis:'.QueueName::Default->value => 60,
+        'redis:'.QueueName::Images->value => 60,
+        'redis:'.QueueName::Video->value => 60,
+        'redis:'.QueueName::Chats->value => 60,
     ],
 
     /*
@@ -193,13 +198,56 @@ return [
     |
     */
 
+    // Супервизор на очередь, а не одна очередь-список на общем супервизоре:
+    // при `balance: auto` Horizon порядок очередей внутри супервизора
+    // не соблюдает, и общее объявление изоляции доменов не дало бы.
+    // Потолок процессов и сглаживание задаёт окружение — они у него свои.
     'defaults' => [
-        'supervisor-1' => [
+        'supervisor-default' => [
             'connection' => 'redis',
-            'queue' => ['default'],
+            'queue' => [QueueName::Default->value],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
-            'maxProcesses' => 1,
+            'minProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
+        'supervisor-images' => [
+            'connection' => 'redis',
+            'queue' => [QueueName::Images->value],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
+        'supervisor-video' => [
+            'connection' => 'redis',
+            'queue' => [QueueName::Video->value],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
+        'supervisor-chats' => [
+            'connection' => 'redis',
+            'queue' => [QueueName::Chats->value],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
             'maxTime' => 0,
             'maxJobs' => 0,
             'memory' => 128,
@@ -212,19 +260,45 @@ return [
     'environments' => [
         'production' => [
             // На рабочем сервере 3.8 ГБ памяти, и рядом с воркерами живут PHP-FPM,
-            // Angie, расписание и почтовая служба. Десять воркеров по 128 МБ туда
-            // не помещаются, а задачи медиа почти всё время ждут ответа провайдера,
-            // и упираются они не в процессор, а в ожидание.
-            'supervisor-1' => [
-                'maxProcesses' => 3,
+            // Angie, расписание и почтовая служба. Потолок в 4 процесса на каждый
+            // из четырёх супервизоров даёт пик в 16 воркеров по 128 МБ — 2 ГБ,
+            // и берётся он редко: задачи медиа почти всё время ждут ответа
+            // провайдера, упираясь не в процессор, а в ожидание. Упрётся пик
+            // в память — мощности сервера добавляются.
+            'supervisor-default' => [
+                'maxProcesses' => 4,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
+            'supervisor-images' => [
+                'maxProcesses' => 4,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
+            'supervisor-video' => [
+                'maxProcesses' => 4,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
+            'supervisor-chats' => [
+                'maxProcesses' => 4,
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
             ],
         ],
 
         'local' => [
-            'supervisor-1' => [
-                'maxProcesses' => 3,
+            'supervisor-default' => [
+                'maxProcesses' => 2,
+            ],
+            'supervisor-images' => [
+                'maxProcesses' => 2,
+            ],
+            'supervisor-video' => [
+                'maxProcesses' => 2,
+            ],
+            'supervisor-chats' => [
+                'maxProcesses' => 2,
             ],
         ],
     ],

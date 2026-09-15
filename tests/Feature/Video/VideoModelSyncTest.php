@@ -11,6 +11,7 @@ use App\Enums\VideoGenerationMode;
 use App\Enums\VideoParameter;
 use App\Enums\VideoPriceFormula;
 use App\Models\VideoModel;
+use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -389,18 +390,13 @@ test('расхождение цены провайдера с объявленн
         ->once();
 });
 
-test('команда синхронизации каталога видео стоит в расписании', function (): void {
-    $commands = array_map(
-        static fn (object $event): string => (string) ($event->command ?? ''),
+test('синхронизация каталога видео стоит в расписании', function (): void {
+    $names = array_map(
+        static fn (Event $event): string => (string) $event->description,
         app(Schedule::class)->events(),
     );
 
-    $scheduled = array_filter(
-        array: $commands,
-        callback: static fn (string $command): bool => str_contains(haystack: $command, needle: 'video-models:sync'),
-    );
-
-    expect($scheduled)->not->toBeEmpty();
+    expect($names)->toContain('video-models:sync');
 });
 
 test('консольная команда наполняет каталог и сообщает итог', function (): void {

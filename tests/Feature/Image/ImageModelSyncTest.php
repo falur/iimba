@@ -10,6 +10,7 @@ use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\ImageModel;
+use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -554,8 +555,10 @@ test('консольная команда сообщает о недоступн
 });
 
 test('синхронизация каталога изображений стоит в расписании', function (): void {
-    $events = collect(app(Schedule::class)->events())
-        ->map(fn ($event): string => (string) $event->command);
+    $names = array_map(
+        static fn (Event $event): string => (string) $event->description,
+        app(Schedule::class)->events(),
+    );
 
-    expect($events->contains(fn (string $command): bool => str_contains($command, 'image-models:sync')))->toBeTrue();
+    expect($names)->toContain('image-models:sync');
 });
