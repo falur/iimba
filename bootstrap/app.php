@@ -16,6 +16,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // За обратным прокси приложению нужны настоящий адрес клиента и схема запроса:
+        // по адресу считается предел кодов входа с одного источника, по схеме собираются
+        // ссылки и переадресации. Заголовку имени узла не верим — домен задаёт APP_URL.
+        // Сам список доверенных адресов приходит настройкой `trustedproxy.proxies`.
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+        );
+
         // Пользовательская часть: заблокированный теряет доступ сразу, а до заполнения
         // профиля разделы закрыты. Панель Filament эти middleware не использует —
         // блокировка там проверяется при входе в панель.
