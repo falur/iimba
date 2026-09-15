@@ -1,0 +1,205 @@
+---
+# Первичная настройка рабочего сервера: от голой системы до состояния, в котором
+# на неё можно выкатывать. Плейбук идемпотентен и секретов не содержит — адрес,
+# имя пользователя выката, его открытые ключи и домен приходят переменными
+# инвентаря, а настоящий инвентарь в репозиторий не попадает.
+#
+# Запуск: ansible-playbook -i inventory.yml playbook.yml
+
+- name: Подготовить рабочий сервер ИИмбы
+  hosts: production
+  become: true
+
+  vars:
+    # Перевод строки отдельной переменной: в одинарных кавычках YAML «\n» осталось бы
+    # двумя знаками и склеило бы ключи в один.
+    newline: "\n"
+    deploy_root: /srv/iimba
+    deploy_user: deploy
+    server_timezone: Europe/Moscow
+    swap_size_mb: 2048
+    # Наружу открыто ровно то, что перечислено в контракте плана: доступ по SSH,
+    # проверка владения доменом и HTTPS, почта домена и агент мониторинга хостера.
+    firewall_ports:
+      - { port: 22, comment: 'SSH' }
+      - { port: 80, comment: 'HTTP: проверка владения доменом и переход на HTTPS' }
+      - { port: 443, comment: 'HTTPS' }
+      - { port: 25, comment: 'Входящая почта домена' }
+      - { port: 10050, comment: 'Агент мониторинга хостера' }
+
+  handlers:
+    - name: Перечитать описание служб
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+  tasks:
+    - name: Задать часовой пояс сервера
+      community.general.timezone:
+        name: '{{ server_timezone }}'
+
+    - name: Поставить пакеты, нужные для работы с репозиториями
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+          - ufw
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Завести каталог для ключей репозиториев
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Положить ключ репозитория Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: '0644'
+
+    - name: Подключить репозиторий Docker
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: [deb]
+        uris: https://download.docker.com/linux/ubuntu
+        suites: ['{{ ansible_facts.distribution_release }}']
+        components: [stable]
+        architectures: ['{{ "amd64" if ansible_facts.architecture == "x86_64" else ansible_facts.architecture }}']
+        signed_by: /etc/apt/keyrings/docker.asc
+        state: present
+      notify: Перечитать описание служб
+
+    - name: Поставить Docker Engine с Compose v2
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+    - name: Включить Docker и его автозапуск
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Завести пользователя выката
+      ansible.builtin.user:
+        name: '{{ deploy_user }}'
+        shell: /bin/bash
+        groups: docker
+        append: true
+        create_home: true
+
+    - name: Разрешить вход пользователю выката по его ключам
+      ansible.posix.authorized_key:
+        user: '{{ deploy_user }}'
+        key: '{{ deploy_authorized_keys | join(newline) }}'
+        exclusive: true
+
+    - name: Создать каталоги выката
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        owner: '{{ deploy_user }}'
+        group: '{{ deploy_user }}'
+        # Настройки и сертификаты закрыты от посторонних: в них ключи провайдеров,
+        # пароль базы и учётная запись почты.
+        mode: '0750'
+      loop:
+        - '{{ deploy_root }}'
+        - '{{ deploy_root }}/releases'
+        - '{{ deploy_root }}/shared'
+        - '{{ deploy_root }}/shared/certs'
+
+    - name: Создать файл подкачки
+      ansible.builtin.command:
+        cmd: 'fallocate -l {{ swap_size_mb }}M /swapfile'
+        creates: /swapfile
+
+    - name: Закрыть файл подкачки от посторонних
+      ansible.builtin.file:
+        path: /swapfile
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Разметить файл подкачки
+      ansible.builtin.shell:
+        cmd: 'mkswap /swapfile && touch /swapfile.ready'
+        creates: /swapfile.ready
+
+    - name: Включить файл подкачки при загрузке
+      ansible.posix.mount:
+        path: none
+        src: /swapfile
+        fstype: swap
+        opts: sw
+        state: present
+
+    - name: Собрать сведения о подкачке
+      ansible.builtin.command:
+        cmd: swapon --show=NAME --noheadings
+      register: active_swap
+      changed_when: false
+
+    - name: Включить файл подкачки сейчас
+      ansible.builtin.command:
+        cmd: swapon /swapfile
+      when: '"/swapfile" not in active_swap.stdout'
+
+    # Правило для SSH заводится до включения файрвола: иначе прогон оборвал бы
+    # собственное соединение.
+    - name: Открыть порты из контракта
+      community.general.ufw:
+        rule: allow
+        port: '{{ item.port }}'
+        proto: tcp
+        comment: '{{ item.comment }}'
+      loop: '{{ firewall_ports }}'
+
+    - name: Закрыть остальные входящие соединения
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+
+    - name: Разрешить исходящие соединения
+      community.general.ufw:
+        direction: outgoing
+        policy: allow
+
+    - name: Включить файрвол
+      community.general.ufw:
+        state: enabled
+
+    - name: Поставить описание службы окружения
+      ansible.builtin.template:
+        src: iimba.service.j2
+        dest: /etc/systemd/system/iimba.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Перечитать описание служб
+
+    # Служба включается в автозапуск, но не стартует: на голом сервере ещё нет
+    # ни одного релиза, и `current` некуда указывать.
+    - name: Включить автозапуск окружения
+      ansible.builtin.systemd_service:
+        name: iimba.service
+        enabled: true
+        daemon_reload: true
+
+    - name: Разрешить пользователю выката управлять только этой службой
+      ansible.builtin.template:
+        src: sudoers-deploy.j2
+        dest: '/etc/sudoers.d/iimba-{{ deploy_user }}'
+        owner: root
+        group: root
+        mode: '0440'
+        validate: 'visudo -cf %s'

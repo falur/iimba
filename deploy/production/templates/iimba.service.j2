@@ -1,0 +1,26 @@
+# Единственная точка управления окружением приложения: старт, стоп и перезапуск
+# идут через эту службу. Перезагрузка сервера возвращает окружение в работу сама.
+[Unit]
+Description=Окружение приложения ИИмба
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User={{ deploy_user }}
+WorkingDirectory={{ deploy_root }}/current/docker/production
+
+# Тег образов равен имени релиза, а имя релиза — это имя каталога, на который
+# указывает `current`: у работающей версии один источник истины, сам симлинк.
+Environment=DEPLOY_ROOT={{ deploy_root }}
+ExecStart=/bin/sh -c 'RELEASE_TAG=$(basename "$(readlink -f "$DEPLOY_ROOT/current")") exec docker compose --env-file "$DEPLOY_ROOT/shared/.env" up -d --wait'
+ExecStop=/bin/sh -c 'RELEASE_TAG=$(basename "$(readlink -f "$DEPLOY_ROOT/current")") exec docker compose --env-file "$DEPLOY_ROOT/shared/.env" down'
+
+# Первый запуск тянет образы и ждёт готовности всех служб: предел по времени
+# здесь только помешал бы.
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

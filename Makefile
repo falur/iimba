@@ -6,7 +6,7 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa artisan composer npm fresh logs shell psql redis
+.PHONY: help init up down build dev qa artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -62,3 +62,39 @@ psql: ## Открыть консоль PostgreSQL
 
 redis: ## Открыть консоль Redis
 	$(EXEC) redis redis-cli
+
+# Ручной выкат с машины разработчика. Тот же сценарий, который запускает workflow,
+# только архив собирается из текущего HEAD. Адрес и пользователь приходят
+# переменными окружения: в репозитории адреса сервера нет.
+DEPLOY_HOST ?=
+DEPLOY_USER ?= deploy
+SSH := ssh -o BatchMode=yes $(DEPLOY_USER)@$(DEPLOY_HOST)
+
+define require_deploy_host
+	@[ -n "$(DEPLOY_HOST)" ] || { echo "Задайте адрес сервера: make $@ DEPLOY_HOST=..."; exit 1; }
+endef
+
+deploy: ## Выкатить текущий HEAD вручную: make deploy DEPLOY_HOST=...
+	$(require_deploy_host)
+	git archive --format=tar HEAD | gzip -9 | $(SSH) 'cat > /tmp/release.tar.gz'
+	$(SSH) 'set -Eeuo pipefail; \
+		release="$$(date "+%Y-%m-%d_%H-%M-%S")"; \
+		release_dir="/srv/iimba/releases/$$release"; \
+		trap "rm -rf $$release_dir /tmp/release.tar.gz" ERR; \
+		mkdir -p "$$release_dir"; \
+		tar -xzf /tmp/release.tar.gz -C "$$release_dir"; \
+		rm -f /tmp/release.tar.gz; \
+		trap - ERR; \
+		"$$release_dir/deploy/production/deploy.sh" deploy "$$release"'
+
+rollback: ## Вернуть предыдущий релиз: make rollback DEPLOY_HOST=...
+	$(require_deploy_host)
+	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh rollback'
+
+deploy-logs: ## Показать журнал рабочего сервера: make deploy-logs DEPLOY_HOST=... ARGS="horizon"
+	$(require_deploy_host)
+	$(SSH) -t '/srv/iimba/current/deploy/production/deploy.sh logs $(ARGS)'
+
+deploy-status: ## Показать состояние окружения рабочего сервера: make deploy-status DEPLOY_HOST=...
+	$(require_deploy_host)
+	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh status'

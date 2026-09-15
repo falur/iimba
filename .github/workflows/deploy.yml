@@ -1,0 +1,77 @@
+name: deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Одновременно идёт не больше одного выката: следующий ждёт в очереди, а не
+# перебивает начатый. Отменять начатый нельзя — он уже переставляет релиз.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare SSH access
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      # Код едет архивом ревизии, а не клонированием: серверу не нужен ни доступ
+      # к GitHub, ни отдельный ключ развёртывания, а выкладывается ровно та
+      # ревизия, что запустила выкат.
+      - name: Create release archive
+        run: git archive --format=tar HEAD | gzip -9 > /tmp/release.tar.gz
+
+      - name: Upload release archive
+        run: |
+          scp -i ~/.ssh/deploy -o BatchMode=yes \
+            /tmp/release.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:/tmp/release.tar.gz"
+
+      # Штамп релиза ставит сервер: его пояс московский, и имя каталога читается
+      # в том же поясе, в котором смотрят журналы и панель очередей.
+      - name: Deploy release
+        run: |
+          ssh -i ~/.ssh/deploy -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" bash -s <<'REMOTE'
+          set -Eeuo pipefail
+
+          release="$(date '+%Y-%m-%d_%H-%M-%S')"
+          release_dir="/srv/iimba/releases/$release"
+
+          cleanup() {
+              rm -rf "$release_dir"
+              rm -f /tmp/release.tar.gz
+          }
+          trap cleanup ERR
+
+          mkdir -p "$release_dir"
+          tar -xzf /tmp/release.tar.gz -C "$release_dir"
+          rm -f /tmp/release.tar.gz
+
+          trap - ERR
+
+          "$release_dir/deploy/production/deploy.sh" deploy "$release"
+          REMOTE

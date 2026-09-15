@@ -1,0 +1,3 @@
+# Пользователю выката разрешено управлять только окружением приложения
+# и только этими командами. Ничего другого от имени root он не делает.
+{{ deploy_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl start iimba.service, /usr/bin/systemctl stop iimba.service, /usr/bin/systemctl restart iimba.service, /usr/bin/systemctl status iimba.service, /usr/bin/systemctl is-active iimba.service
