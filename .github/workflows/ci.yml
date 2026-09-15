@@ -65,6 +65,11 @@ jobs:
         with:
           node-version: '24'
 
+      # `ffprobe` читает длительность загруженного ролика, и его наличие закрыто
+      # тестом. В образе приложения он есть, а в раннере GitHub — нет.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Create test database
         run: PGPASSWORD=secret psql -h 127.0.0.1 -U iimba -d iimba -c 'CREATE DATABASE iimba_testing;'
 
