@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
 use App\Enums\MediaGenerationStatus;
+use App\Enums\Permission;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\HasName;
@@ -157,6 +158,21 @@ class User extends Authenticatable implements HasName
     public function isAdministrator(): bool
     {
         return $this->hasRole(Role::ADMINISTRATOR_ID);
+    }
+
+    /**
+     * Допущен ли аккаунт в служебную часть: незаблокированный обладатель системной
+     * роли либо права входа. Условие одно на панель Filament и панель очередей,
+     * чтобы два входа в служебную часть не разъехались.
+     */
+    public function canAccessAdministration(): bool
+    {
+        if ($this->isBlocked()) {
+            return false;
+        }
+
+        return $this->isAdministrator()
+            || $this->checkPermissionTo(permission: Permission::AdminAccess->value, guardName: Permission::GUARD);
     }
 
     /**

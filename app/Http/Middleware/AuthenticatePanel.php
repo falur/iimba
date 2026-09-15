@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Enums\Permission;
 use App\Models\User;
 use Filament\FilamentManager;
 use Filament\Http\Middleware\Authenticate;
@@ -45,7 +44,8 @@ final class AuthenticatePanel extends Authenticate
     }
 
     /**
-     * Отказ во входе фиксируется с причиной. Адрес почты в журнал не попадает.
+     * Само условие живёт в модели и общее с панелью очередей; здесь остаётся
+     * запись отказа с причиной. Адрес почты в журнал не попадает.
      */
     private function isAllowed(mixed $account, Request $request): bool
     {
@@ -53,20 +53,17 @@ final class AuthenticatePanel extends Authenticate
             return false;
         }
 
-        if ($account->isBlocked()) {
-            $this->logDenial(account: $account, request: $request, reason: 'blocked');
-
-            return false;
+        if ($account->canAccessAdministration()) {
+            return true;
         }
 
-        $isAllowed = $account->isAdministrator()
-            || $account->checkPermissionTo(permission: Permission::AdminAccess->value, guardName: Permission::GUARD);
+        $this->logDenial(
+            account: $account,
+            request: $request,
+            reason: $account->isBlocked() ? 'blocked' : 'missing_admin_access',
+        );
 
-        if (! $isAllowed) {
-            $this->logDenial(account: $account, request: $request, reason: 'missing_admin_access');
-        }
-
-        return $isAllowed;
+        return false;
     }
 
     private function logDenial(User $account, Request $request, string $reason): void
