@@ -41,6 +41,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->favicon(asset('favicon.svg?v=2'))
             ->login()
             ->navigation(fn (NavigationBuilder $builder): NavigationBuilder => $builder
                 ->items(Dashboard::getNavigationItems())

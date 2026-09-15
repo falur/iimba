@@ -11,9 +11,9 @@
 
         <title>{{ $title ? $title.' — '.config('app.name') : config('app.name') }}</title>
 
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
+        <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" sizes="180x180">
 
         <x-theme-script />
 
@@ -35,7 +35,8 @@
                 'max-w-6xl' => $landing,
             ])>
                 <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
-                    <a href="{{ route('home') }}" class="block text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                    <a href="{{ route('home') }}" class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                        <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                         {{ config('app.name') }}
                     </a>
                     @if (request()->routeIs('home', 'prices', 'contacts', 'legal.*'))

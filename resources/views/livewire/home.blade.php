@@ -15,7 +15,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-4">
                 <x-button :href="route(auth()->check() ? 'app' : 'login')" :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" lg round="xl" />
-                <span class="text-sm text-slate-500 dark:text-zinc-400">Один аккаунт. Оплата в рублях.</span>
+                <span class="text-sm text-slate-500 dark:text-zinc-400">Быстрый старт! <strong class="font-extrabold text-indigo-700 dark:text-indigo-200">Оплата в рублях.</strong></span>
             </div>
         </div>
         <x-landing-demo />
