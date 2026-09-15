@@ -1,0 +1,60 @@
+# Исключения сборки образа рабочего сервера. Корневой `.dockerignore` остаётся
+# исключениями разработчика: там за границей контекста то, что мешает локальной
+# сборке, здесь — всё, что в работе сервера не участвует.
+
+.git
+.github
+.gitattributes
+.gitignore
+
+# Настройки редакторов и агентов.
+.idea
+.vscode
+.zed
+.agents
+.claude
+.cursor
+.junie
+.mcp.json
+AGENTS.md
+CLAUDE.md
+
+# Зависимости и результаты сборки ставятся внутри образа заново.
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+
+# Проверки на рабочем сервере не выполняются: их прогоняет CI.
+tests
+phpunit.xml
+phpstan.neon
+phpstan.neon.dist
+pint.json
+.phpunit.cache
+.phpunit.result.cache
+
+# Документация, планы и журналы выполнения.
+docs
+README.md
+
+# Локальное окружение разработчика и его оснастка.
+docker/dev
+Makefile
+.editorconfig
+
+# Настройки приходят файлом `shared/.env` на сервере.
+.env
+.env.example
+.env.backup
+.env.production
+
+# Состояние работающего приложения; каталоги создаются в образе заново.
+storage/app/public
+storage/framework/cache
+storage/framework/sessions
+storage/framework/testing
+storage/framework/views
+storage/logs
+bootstrap/cache
