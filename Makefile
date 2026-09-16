@@ -35,7 +35,8 @@ build: ## Пересобрать образ приложения
 dev: ## Запустить Vite dev-сервер в контейнере Node
 	$(EXEC) node npm run dev
 
-qa: ## Прогнать все обязательные проверки: Pint, PHPStan, Pest, validate, audit
+qa: ## Прогнать все обязательные проверки: сборка и тесты JS, Pint, PHPStan, Pest, validate, audit
+	$(RUN) node npm run qa
 	$(RUN) app composer qa
 
 artisan: ## Выполнить artisan-команду: make artisan ARGS="migrate:status"

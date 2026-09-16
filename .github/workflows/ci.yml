@@ -71,5 +71,8 @@ jobs:
       - name: Setup Application
         run: composer setup
 
+      - name: Run frontend checks
+        run: npm run qa
+
       - name: Run QA checks
         run: composer qa

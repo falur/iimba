@@ -2,9 +2,15 @@
     "$schema": "https://www.schemastore.org/package.json",
     "private": true,
     "type": "module",
+    "workspaces": [
+        "packages/*"
+    ],
     "scripts": {
-        "build": "vp build",
-        "dev": "vp dev"
+        "build": "npm run build --workspace @iimba/editor && vp -C . build",
+        "dev": "vp -C . dev",
+        "types:check": "npm run types:check --workspace @iimba/editor",
+        "test": "node --test 'tests/Frontend/**/*.test.js' 'packages/editor/src/**/*.test.ts'",
+        "qa": "npm run build && npm run types:check && npm run test"
     },
     "dependencies": {
         "@tailwindcss/vite": "^4.1.11",
