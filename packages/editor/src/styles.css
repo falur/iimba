@@ -1,0 +1,5 @@
+@import 'tailwindcss' source(none);
+
+@source '../src/**/*.ts';
+@source '../sandbox/**/*.ts';
+@source '../index.html';

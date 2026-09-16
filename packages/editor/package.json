@@ -1,0 +1,35 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "name": "@iimba/editor",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "files": [
+        "dist"
+    ],
+    "main": "./dist/editor.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/editor.js"
+        },
+        "./styles.css": "./dist/editor.css"
+    },
+    "scripts": {
+        "build": "vite build && tsc --project tsconfig.build.json",
+        "dev": "vite",
+        "types:check": "tsc --noEmit",
+        "test": "node --test 'src/**/*.test.ts'"
+    },
+    "dependencies": {
+        "konva": "10.5.0"
+    },
+    "devDependencies": {
+        "@tailwindcss/vite": "^4.3.3",
+        "@types/node": "^24.0.0",
+        "tailwindcss": "^4.3.3",
+        "typescript": "^7.0.2",
+        "vite": "^8.0.0"
+    }
+}
