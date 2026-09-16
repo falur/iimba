@@ -27,6 +27,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $email
  * @property CarbonImmutable|null $email_verified_at
  * @property string|null $password
+ * @property string|null $permanent_login_code
+ * @property bool $permanent_login_code_enabled
  * @property int $balance
  * @property CarbonImmutable|null $blocked_at
  * @property CarbonImmutable|null $consent_at
@@ -39,7 +41,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property-read Collection<int, VideoGeneration> $videoGenerations
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'permanent_login_code'])]
 class User extends Authenticatable implements HasName
 {
     /** @use HasFactory<UserFactory> */
@@ -65,6 +67,8 @@ class User extends Authenticatable implements HasName
             'consent_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password' => 'hashed',
+            'permanent_login_code' => 'encrypted',
+            'permanent_login_code_enabled' => 'boolean',
             'balance' => 'integer',
         ];
     }
@@ -149,6 +153,18 @@ class User extends Authenticatable implements HasName
         return $this->name !== null
             && $this->name !== ''
             && $this->consent_at !== null;
+    }
+
+    /**
+     * Открыт ли аккаунту вход по постоянному коду. Признак и код независимы:
+     * снятый признак закрывает вход, не стирая код, а включённый признак
+     * без кода вход не открывает.
+     */
+    public function canLoginWithPermanentCode(): bool
+    {
+        return $this->permanent_login_code_enabled
+            && $this->permanent_login_code !== null
+            && $this->permanent_login_code !== '';
     }
 
     /**
