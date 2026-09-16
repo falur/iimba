@@ -62,6 +62,17 @@ class UserForm
                     ->dehydrated(false)
                     ->helperText('Баланс меняется только корректировкой: она попадает в журнал операций.'),
 
+                TextInput::make('permanent_login_code')
+                    ->label('Постоянный код входа')
+                    ->password()
+                    ->revealable()
+                    ->copyable()
+                    ->readOnly()
+                    ->dehydrated(false)
+                    ->formatStateUsing(fn (?User $record): ?string => $record?->permanent_login_code)
+                    ->visible(fn (?User $record): bool => $record instanceof User && $record->canLoginWithPermanentCode())
+                    ->helperText('Код не истекает и работает до отзыва. Раскройте его и передайте проверяющему.'),
+
                 TextInput::make('password')
                     ->label('Новый пароль')
                     ->password()

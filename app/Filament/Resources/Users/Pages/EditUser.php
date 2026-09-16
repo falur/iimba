@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Users\Pages;
 
+use App\Actions\Auth\IssuePermanentLoginCode;
+use App\Actions\Auth\RevokePermanentLoginCode;
 use App\Actions\Billing\AdjustBalance;
 use App\Data\Billing\BalanceAdjustmentData;
 use App\Enums\BalanceOperationDirection;
@@ -91,8 +93,66 @@ class EditUser extends EditRecord
                         ->send();
                 }),
 
+            Action::make('issuePermanentLoginCode')
+                ->label(fn (User $record): string => $record->canLoginWithPermanentCode()
+                    ? 'Перевыпустить постоянный код'
+                    : 'Выдать постоянный код')
+                ->icon('heroicon-o-key')
+                ->authorize('update')
+                ->requiresConfirmation()
+                ->modalHeading('Постоянный код входа')
+                ->modalDescription(fn (User $record): string => $record->canLoginWithPermanentCode()
+                    ? 'Система выдаст новый код, а прежний перестанет действовать сразу.'
+                    : 'Система выдаст код, которым аккаунт войдёт обычной формой входа без письма.')
+                ->action(function (User $record, IssuePermanentLoginCode $issuePermanentLoginCode, Guard $guard): void {
+                    $issuePermanentLoginCode->handle(account: $record, administrator: self::administrator($guard));
+
+                    $this->refreshFormData(['permanent_login_code']);
+
+                    Notification::make()
+                        ->title('Постоянный код выдан')
+                        ->body('Код виден в поле «Постоянный код входа»: раскройте его и передайте проверяющему.')
+                        ->success()
+                        ->send();
+                }),
+
+            Action::make('revokePermanentLoginCode')
+                ->label('Отозвать постоянный код')
+                ->icon('heroicon-o-no-symbol')
+                ->color('warning')
+                ->authorize('update')
+                ->visible(fn (User $record): bool => $record->canLoginWithPermanentCode())
+                ->requiresConfirmation()
+                ->modalHeading('Отозвать постоянный код')
+                ->modalDescription('Вход этим кодом закроется, а аккаунт вернётся к обычному входу по письму.')
+                ->action(function (User $record, RevokePermanentLoginCode $revokePermanentLoginCode, Guard $guard): void {
+                    $revokePermanentLoginCode->handle(account: $record, administrator: self::administrator($guard));
+
+                    $this->refreshFormData(['permanent_login_code']);
+
+                    Notification::make()
+                        ->title('Постоянный код отозван')
+                        ->body('Аккаунт входит кодом из письма, как обычный пользователь.')
+                        ->success()
+                        ->send();
+                }),
+
             DeleteAction::make()
                 ->modalDescription('Аккаунт и его данные удаляются безвозвратно.'),
         ];
+    }
+
+    /**
+     * Администратор, от имени которого выполняется действие.
+     */
+    private static function administrator(Guard $guard): User
+    {
+        $administrator = $guard->user();
+
+        if (! $administrator instanceof User) {
+            abort(403);
+        }
+
+        return $administrator;
     }
 }

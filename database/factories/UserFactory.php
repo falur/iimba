@@ -28,6 +28,8 @@ class UserFactory extends Factory
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => null,
+            'permanent_login_code' => null,
+            'permanent_login_code_enabled' => false,
             'blocked_at' => null,
             'consent_at' => now(),
             'last_login_at' => now(),
@@ -53,6 +55,18 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes): array => [
             'password' => $password,
+        ]);
+    }
+
+    /**
+     * Аккаунт проверяющего: вход по постоянному коду, который выдал администратор.
+     * Приведение типа `encrypted` шифрует значение при сохранении.
+     */
+    public function withPermanentLoginCode(string $code = '246810'): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'permanent_login_code' => $code,
+            'permanent_login_code_enabled' => true,
         ]);
     }
 

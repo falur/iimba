@@ -8,6 +8,7 @@ use App\Actions\Auth\RequestLoginCode;
 use App\Actions\Auth\VerifyLoginCode;
 use App\Data\Auth\LoginCodeRequestData;
 use App\Data\Auth\LoginCodeVerificationRequestData;
+use App\Enums\LoginCodeVerificationStatus;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
@@ -132,22 +133,37 @@ final class Login extends Component
     }
 
     /**
-     * Второй шаг: сверить код и войти.
+     * Второй шаг: сверить код и войти. Постоянный код не истекает и попытками
+     * не расходуется, поэтому перебор ограничивает часовой предел попыток на адрес.
      */
     public function verifyCode(VerifyLoginCode $verifyLoginCode): ?RedirectResponse
     {
         $this->validateOnly('code');
+
+        $email = mb_strtolower(trim($this->email));
+
+        if (! $this->passesPermanentCodeHourlyLimit($email)) {
+            return null;
+        }
 
         $result = $verifyLoginCode->handle(
             new LoginCodeVerificationRequestData(email: $this->email, code: $this->code),
         );
 
         if ($result->isAuthenticated()) {
+            $this->rateLimiter->clear($this->permanentCodeKey($email));
+
             $account = $this->guard->user();
 
             return redirect()->route(
                 $account instanceof User && $account->hasCompletedProfile() ? 'app' : 'profile',
             );
+        }
+
+        if ($result->status === LoginCodeVerificationStatus::PermanentCodeRejected) {
+            $this->registerPermanentCodeFailure($email);
+
+            return null;
         }
 
         if ($result->status->requiresNewCode()) {
@@ -243,6 +259,62 @@ final class Login extends Component
         return false;
     }
 
+    /**
+     * Исчерпанный предел попыток отвергает ввод, не тратя попытку: постоянный код
+     * подбирают перебором, и это уже не ошибка одного человека, поэтому отказ идёт в журнал.
+     */
+    private function passesPermanentCodeHourlyLimit(string $email): bool
+    {
+        $key = $this->permanentCodeKey($email);
+
+        if (! $this->rateLimiter->tooManyAttempts(key: $key, maxAttempts: $this->permanentCodeHourlyAttempts())) {
+            return true;
+        }
+
+        $this->logger->warning(message: 'Исчерпан часовой предел попыток ввода постоянного кода.', context: [
+            'request_source' => $this->httpRequest->ip() ?? 'unknown',
+        ]);
+
+        $this->addPermanentCodeLimitError($key);
+
+        return false;
+    }
+
+    /**
+     * Отвергнутый постоянный код тратит попытку часового предела. Пока попытки
+     * остались, человек видит то же сообщение, что и при неверном одноразовом коде.
+     */
+    private function registerPermanentCodeFailure(string $email): void
+    {
+        $key = $this->permanentCodeKey($email);
+
+        $this->rateLimiter->hit(
+            key: $key,
+            decaySeconds: CarbonImmutable::SECONDS_PER_MINUTE * CarbonImmutable::MINUTES_PER_HOUR,
+        );
+
+        $this->remainingAttempts = $this->rateLimiter->remaining(key: $key, maxAttempts: $this->permanentCodeHourlyAttempts());
+
+        if ($this->remainingAttempts > 0) {
+            $this->addError(name: 'code', message: sprintf(
+                'Неверный код. Осталось попыток: %d.',
+                $this->remainingAttempts,
+            ));
+
+            return;
+        }
+
+        $this->addPermanentCodeLimitError($key);
+    }
+
+    private function addPermanentCodeLimitError(string $key): void
+    {
+        $this->addError(name: 'code', message: sprintf(
+            'Слишком много попыток ввода кода. Повторить можно через %d мин.',
+            max(1, (int) ceil($this->rateLimiter->availableIn($key) / CarbonImmutable::SECONDS_PER_MINUTE)),
+        ));
+    }
+
     private function resendIntervalSeconds(): int
     {
         return $this->config->integer('auth.login_code.resend_interval_seconds');
@@ -253,6 +325,11 @@ final class Login extends Component
         return $this->config->integer('auth.login_code.source_hourly_limit');
     }
 
+    private function permanentCodeHourlyAttempts(): int
+    {
+        return $this->config->integer('auth.login_code.permanent_code_hourly_attempts');
+    }
+
     private function emailKey(string $email): string
     {
         return 'login-code:email:'.sha1($email);
@@ -261,6 +338,11 @@ final class Login extends Component
     private function sourceKey(string $requestSource): string
     {
         return 'login-code:source:'.sha1($requestSource);
+    }
+
+    private function permanentCodeKey(string $email): string
+    {
+        return 'login-code:permanent:'.sha1($email);
     }
 
     /**

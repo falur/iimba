@@ -7,10 +7,13 @@ use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
+use App\Livewire\Auth\Login;
+use App\Models\LoginCode;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -283,4 +286,145 @@ test('список пользователей показывает цветны�
     foreach (['edit', 'block', 'unblock', 'clearPassword', 'delete'] as $action) {
         expect($page->instance()->getTable()->getAction($action)->isIconButton())->toBeTrue();
     }
+});
+
+test('администратор выдаёт постоянный код, видит его в карточке и перевыпускает', function (): void {
+    $this->actingAs(administrator());
+    $account = User::factory()->create(['email' => 'проверяющий@iimba.local']);
+
+    $page = Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->assertActionVisible('issuePermanentLoginCode')
+        ->assertActionHidden('revokePermanentLoginCode')
+        ->callAction('issuePermanentLoginCode');
+
+    $account->refresh();
+    $issued = (string) $account->permanent_login_code;
+
+    expect($issued)->toMatch('/^\d{6}$/')
+        ->and($account->canLoginWithPermanentCode())->toBeTrue()
+        ->and($page->instance()->form->getRawState()['permanent_login_code'] ?? null)->toBe($issued);
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->assertActionVisible('revokePermanentLoginCode')
+        ->callAction('issuePermanentLoginCode');
+
+    $account->refresh();
+
+    expect($account->permanent_login_code)->not->toBe($issued)
+        ->and($account->canLoginWithPermanentCode())->toBeTrue();
+});
+
+test('выдача постоянного кода отменяет действующий одноразовый код адреса', function (): void {
+    $this->actingAs(administrator());
+    $account = User::factory()->create(['email' => 'проверяющий@iimba.local']);
+    LoginCode::factory()->withCode('123456')->create(['email' => 'проверяющий@iimba.local']);
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->callAction('issuePermanentLoginCode');
+
+    expect(LoginCode::query()->where('email', 'проверяющий@iimba.local')->count())->toBe(0);
+});
+
+test('отзыв постоянного кода возвращает аккаунт к обычному входу', function (): void {
+    $this->actingAs(administrator());
+    $account = User::factory()->withPermanentLoginCode()->create();
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->callAction('revokePermanentLoginCode');
+
+    $account->refresh();
+
+    expect($account->permanent_login_code)->toBeNull()
+        ->and($account->permanent_login_code_enabled)->toBeFalse()
+        ->and($account->canLoginWithPermanentCode())->toBeFalse();
+});
+
+test('поле постоянного кода видно только у аккаунта с разрешённым входом', function (): void {
+    $this->actingAs(administrator());
+    $regular = User::factory()->create();
+    $reviewer = User::factory()->withPermanentLoginCode()->create();
+
+    Livewire::test(EditUser::class, ['record' => $regular->getKey()])
+        ->assertDontSee('Постоянный код входа');
+
+    Livewire::test(EditUser::class, ['record' => $reviewer->getKey()])
+        ->assertSee('Постоянный код входа')
+        ->assertSet('data.permanent_login_code', '246810');
+});
+
+test('без права изменения карточка с действиями постоянного кода недоступна', function (): void {
+    $user = givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::UsersViewAny,
+        Permission::UsersView,
+    );
+    $account = User::factory()->withPermanentLoginCode()->create();
+
+    $this->actingAs($user)
+        ->get(UserResource::getUrl('edit', ['record' => $account]))
+        ->assertForbidden();
+});
+
+test('путь «создать аккаунт, выдать код, войти» проходится через интерфейс', function (): void {
+    Mail::fake();
+
+    $admin = administrator();
+    $this->actingAs($admin);
+
+    Livewire::test(CreateUser::class)
+        ->fillForm(['email' => 'проверяющий@iimba.local'])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $account = User::query()->where('email', 'проверяющий@iimba.local')->firstOrFail();
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->callAction('issuePermanentLoginCode');
+
+    $issued = (string) $account->refresh()->permanent_login_code;
+
+    Auth::logout();
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->set('code', $issued)
+        ->call('verifyCode')
+        ->assertRedirect(route('profile'));
+
+    $this->assertAuthenticatedAs($account->fresh());
+    Mail::assertNothingQueued();
+
+    $this->actingAs($admin);
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->callAction('issuePermanentLoginCode');
+
+    Auth::logout();
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->set('code', $issued)
+        ->call('verifyCode')
+        ->assertNoRedirect();
+
+    $this->assertGuest();
+
+    $this->actingAs($admin);
+
+    Livewire::test(EditUser::class, ['record' => $account->getKey()])
+        ->callAction('revokePermanentLoginCode');
+
+    Auth::logout();
+
+    $this->travel(61)->seconds();
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->assertHasNoErrors();
+
+    Mail::assertQueuedCount(1);
 });
