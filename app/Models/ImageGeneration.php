@@ -90,6 +90,12 @@ final class ImageGeneration extends Model implements HasMedia
     /** Свойство медиатеки с площадью изображения в пикселях. */
     public const string PIXELS_PROPERTY = 'pixels';
 
+    /** Свойство медиатеки с шириной изображения в пикселях. */
+    public const string WIDTH_PROPERTY = 'width';
+
+    /** Свойство медиатеки с высотой изображения в пикселях. */
+    public const string HEIGHT_PROPERTY = 'height';
+
     /**
      * Get the attributes that should be cast.
      *

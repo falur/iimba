@@ -579,7 +579,9 @@ test('площадь скачанного файла сохраняется св
     $media = $generation->refresh()->getMedia(ImageGeneration::RESULT_COLLECTION)->first();
 
     expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
-        ->and($media?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(1024 * 768);
+        ->and($media?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(1024 * 768)
+        ->and($media?->getCustomProperty(ImageGeneration::WIDTH_PROPERTY))->toBe(1024)
+        ->and($media?->getCustomProperty(ImageGeneration::HEIGHT_PROPERTY))->toBe(768);
 });
 
 test('площадь скачанного файла становится входной при отправке результата на изменение', function (): void {
