@@ -7,6 +7,7 @@ use App\Mail\LoginCodeMail;
 use App\Models\LoginCode;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
@@ -255,4 +256,229 @@ test('выход завершает сессию', function (): void {
         ->assertRedirect(route('home'));
 
     $this->assertGuest();
+});
+
+test('запрос кода на адрес с постоянным кодом письма не ставит и ответом не отличается', function (): void {
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $permanent = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->assertHasNoErrors()
+        ->assertSet('step', Login::STEP_CODE);
+
+    Mail::assertNothingQueued();
+    expect(LoginCode::query()->count())->toBe(0);
+
+    $regular = Livewire::test(Login::class)
+        ->set('email', 'обычный@iimba.local')
+        ->call('requestCode');
+
+    expect($permanent->get('notice'))->toBe($regular->get('notice'));
+});
+
+test('запрос кода на адрес с постоянным кодом удаляет прежний одноразовый код', function (): void {
+    $account = User::factory()->create(['email' => 'проверяющий@iimba.local']);
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    expect(LoginCode::query()->count())->toBe(1);
+
+    $account->permanent_login_code = '246810';
+    $account->permanent_login_code_enabled = true;
+    $account->save();
+
+    $this->travel(61)->seconds();
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->assertSet('step', Login::STEP_CODE);
+
+    expect(LoginCode::query()->count())->toBe(0);
+});
+
+test('верный постоянный код выполняет вход и ведёт на шаг профиля', function (): void {
+    $account = User::factory()->withPermanentLoginCode()->withoutProfile()->create([
+        'email' => 'проверяющий@iimba.local',
+        'email_verified_at' => null,
+        'last_login_at' => null,
+    ]);
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->set('code', '246810')
+        ->call('verifyCode')
+        ->assertRedirect(route('profile'));
+
+    $account->refresh();
+
+    expect($account->email_verified_at)->not->toBeNull()
+        ->and($account->last_login_at)->not->toBeNull();
+
+    $this->assertAuthenticatedAs($account);
+});
+
+test('вход по постоянному коду с заполненным профилем ведёт в кабинет', function (): void {
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->set('code', '246810')
+        ->call('verifyCode')
+        ->assertRedirect(route('app'));
+});
+
+test('включённый признак без кода оставляет обычный вход по письму', function (): void {
+    User::factory()->create([
+        'email' => 'проверяющий@iimba.local',
+        'permanent_login_code_enabled' => true,
+    ]);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    Mail::assertQueuedCount(1);
+
+    $component->set('code', queuedCode())
+        ->call('verifyCode')
+        ->assertRedirect(route('app'));
+});
+
+test('заданный код при снятом признаке вход не открывает', function (): void {
+    User::factory()->create([
+        'email' => 'проверяющий@iimba.local',
+        'permanent_login_code' => '246810',
+    ]);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    Mail::assertQueuedCount(1);
+
+    $component->set('code', '246810')
+        ->call('verifyCode')
+        ->assertHasErrors(['code'])
+        ->assertSet('remainingAttempts', 4);
+
+    $this->assertGuest();
+});
+
+test('заблокированный аккаунт с верным постоянным кодом получает отказ как при неверном коде', function (): void {
+    User::factory()->withPermanentLoginCode()->blocked()->create(['email' => 'заблокированный@iimba.local']);
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $blocked = Livewire::test(Login::class)
+        ->set('email', 'заблокированный@iimba.local')
+        ->call('requestCode')
+        ->set('code', '246810')
+        ->call('verifyCode')
+        ->assertHasErrors(['code'])
+        ->assertSet('step', Login::STEP_CODE);
+
+    $wrong = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode')
+        ->set('code', '999999')
+        ->call('verifyCode')
+        ->assertHasErrors(['code']);
+
+    expect($blocked->errors()->first('code'))->toBe($wrong->errors()->first('code'));
+
+    $this->assertGuest();
+});
+
+test('пятая неверная попытка закрывает ввод постоянного кода, шестая код не проверяет', function (): void {
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    for ($attempt = 1; $attempt <= 4; $attempt++) {
+        $component->set('code', str_pad((string) $attempt, 6, '9'))->call('verifyCode');
+    }
+
+    expect($component->get('remainingAttempts'))->toBe(1);
+
+    $component->set('code', '999999')->call('verifyCode');
+
+    expect($component->get('remainingAttempts'))->toBe(0)
+        ->and($component->errors()->first('code'))->toContain('Повторить можно через');
+
+    $component->set('code', '246810')
+        ->call('verifyCode')
+        ->assertNoRedirect()
+        ->assertSet('step', Login::STEP_CODE);
+
+    $this->assertGuest();
+});
+
+test('исчерпанный предел попыток постоянного кода пишет предупреждение в журнал', function (): void {
+    Log::spy();
+
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    for ($attempt = 1; $attempt <= 5; $attempt++) {
+        $component->set('code', '999999')->call('verifyCode');
+    }
+
+    Log::shouldNotHaveReceived('warning');
+
+    $component->set('code', '999999')->call('verifyCode');
+
+    Log::shouldHaveReceived('warning')->once();
+});
+
+test('успешный вход по постоянному коду очищает счётчик попыток', function (): void {
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'проверяющий@iimba.local')
+        ->call('requestCode');
+
+    $component->set('code', '999999')->call('verifyCode');
+    $component->set('code', '888888')->call('verifyCode');
+
+    $key = 'login-code:permanent:'.sha1('проверяющий@iimba.local');
+
+    expect(RateLimiter::attempts($key))->toBe(2);
+
+    $component->set('code', '246810')
+        ->call('verifyCode')
+        ->assertRedirect(route('app'));
+
+    expect(RateLimiter::attempts($key))->toBe(0);
+});
+
+test('обычный вход по письму не задет постоянным кодом', function (): void {
+    User::factory()->withPermanentLoginCode()->create(['email' => 'проверяющий@iimba.local']);
+
+    $component = Livewire::test(Login::class)
+        ->set('email', 'человек@iimba.local')
+        ->call('requestCode');
+
+    $code = queuedCode();
+
+    $component->set('code', '000000')
+        ->call('verifyCode')
+        ->assertSet('remainingAttempts', 4);
+
+    expect(LoginCode::query()->firstOrFail()->attempts)->toBe(1);
+
+    $component->set('code', $code)
+        ->call('verifyCode')
+        ->assertRedirect(route('profile'));
+
+    expect(LoginCode::query()->count())->toBe(0);
 });

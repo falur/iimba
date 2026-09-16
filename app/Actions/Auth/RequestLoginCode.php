@@ -19,6 +19,9 @@ use Throwable;
  * Выдача одноразового кода входа: отменяет предыдущий код адреса, создаёт новый
  * и ставит письмо в очередь. Сама доставкой не занимается — способ доставки
  * меняется без изменения логики входа. Частоту запросов ограничивает точка входа.
+ *
+ * Аккаунту с постоянным кодом одноразовый код не выдаётся: его адрес обычно
+ * недоставляем, а вход идёт постоянным кодом администратора.
  */
 final class RequestLoginCode
 {
@@ -38,10 +41,15 @@ final class RequestLoginCode
         $email = mb_strtolower(trim($data->email));
 
         $account = User::query()->where(column: 'email', operator: '=', value: $email)->first();
-        $code = $this->generateCode();
-        $expiresAt = now()->addMinutes(self::LIFETIME_MINUTES);
 
         LoginCode::query()->where(column: 'email', operator: '=', value: $email)->delete();
+
+        if ($account?->canLoginWithPermanentCode() === true) {
+            return;
+        }
+
+        $code = $this->generateCode();
+        $expiresAt = now()->addMinutes(self::LIFETIME_MINUTES);
 
         $loginCode = new LoginCode;
         $loginCode->email = $email;

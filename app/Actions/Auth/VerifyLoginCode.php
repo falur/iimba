@@ -15,8 +15,11 @@ use Illuminate\Contracts\Session\Session;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * Сверка одноразового кода и аутентификация. Успешный, просроченный и исчерпанный
- * коды удаляются, а не помечаются: действующий код на адрес всегда один.
+ * Сверка кода входа и аутентификация. Успешный, просроченный и исчерпанный
+ * одноразовые коды удаляются, а не помечаются: действующий код на адрес всегда один.
+ *
+ * Аккаунт с постоянным кодом идёт отдельной ветвью: одноразового кода на его
+ * адресе не бывает, а перебор ограничивает часовой предел попыток на точке входа.
  */
 final class VerifyLoginCode
 {
@@ -34,6 +37,12 @@ final class VerifyLoginCode
     public function handle(LoginCodeVerificationRequestData $data): LoginCodeVerificationResultData
     {
         $email = mb_strtolower(trim($data->email));
+        $account = User::query()->where(column: 'email', operator: '=', value: $email)->first();
+
+        if ($account instanceof User && $account->canLoginWithPermanentCode()) {
+            return $this->verifyPermanentCode(account: $account, code: $data->code);
+        }
+
         $loginCode = LoginCode::query()->where(column: 'email', operator: '=', value: $email)->first();
 
         if (! $loginCode instanceof LoginCode) {
@@ -79,6 +88,22 @@ final class VerifyLoginCode
     }
 
     /**
+     * Постоянный код: он не истекает и попытками не расходуется, поэтому отказ
+     * ничего не меняет в записи аккаунта. Заблокированный аккаунт и несовпавший
+     * код дают один и тот же итог — по нему нельзя узнать состояние аккаунта.
+     */
+    private function verifyPermanentCode(User $account, string $code): LoginCodeVerificationResultData
+    {
+        $matches = hash_equals(known_string: (string) $account->permanent_login_code, user_string: $code);
+
+        if ($account->isBlocked() || ! $matches) {
+            return LoginCodeVerificationResultData::of(LoginCodeVerificationStatus::PermanentCodeRejected);
+        }
+
+        return $this->login($account);
+    }
+
+    /**
      * Аккаунт находится по адресу или создаётся первым входом.
      */
     private function authenticate(string $email): LoginCodeVerificationResultData
@@ -92,6 +117,14 @@ final class VerifyLoginCode
 
         }
 
+        return $this->login($account);
+    }
+
+    /**
+     * Отметка входа и выдача сессии — общий конец обоих путей входа.
+     */
+    private function login(User $account): LoginCodeVerificationResultData
+    {
         $account->email_verified_at = now();
         $account->last_login_at = now();
         $account->save();
