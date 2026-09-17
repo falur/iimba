@@ -73,7 +73,9 @@ final class CompleteVideoGeneration
     }
 
     /**
-     * Завершение генерации под уже взятой блокировкой.
+     * Завершение генерации под уже взятой блокировкой. Оборвавшаяся связь
+     * с провайдером генерацию не завершает: шаг остаётся несостоявшимся,
+     * запись — в выполнении, и задача опроса возвращается к ней снова.
      */
     private function complete(int $generationId): void
     {
@@ -93,6 +95,10 @@ final class CompleteVideoGeneration
         );
 
         if (! $result->isCompleted) {
+            if ($result->failureReason?->isConnectionFailure() === true) {
+                return;
+            }
+
             $this->failVideoGeneration->handle(
                 generationId: $generation->id,
                 reason: $this->failureReason($result->failureReason),
@@ -115,6 +121,10 @@ final class CompleteVideoGeneration
         $download = $this->mediaProvider->downloadFile($video->url);
 
         if (! $download->isDownloaded || $download->path === null) {
+            if ($download->failureReason?->isConnectionFailure() === true) {
+                return;
+            }
+
             $this->failVideoGeneration->handle(
                 generationId: $generation->id,
                 reason: $this->failureReason($download->failureReason),

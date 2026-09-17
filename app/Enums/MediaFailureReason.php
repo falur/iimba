@@ -19,4 +19,18 @@ enum MediaFailureReason: string
 
     /** Провайдер ответил ошибкой или непонятным телом. */
     case ProviderError = 'provider_error';
+
+    /**
+     * Сбой связи, а не ответ провайдера: до провайдера не достучались,
+     * и о судьбе его работы такой исход не говорит ничего. Уже принятый
+     * провайдером запрос продолжает выполняться, поэтому шаг обработки
+     * повторяется, а не завершает генерацию.
+     */
+    public function isConnectionFailure(): bool
+    {
+        return match ($this) {
+            self::ProxyUnavailable, self::Timeout => true,
+            self::ProviderError => false,
+        };
+    }
 }

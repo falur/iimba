@@ -121,6 +121,38 @@ function fakeQueueResponses(
     ]);
 }
 
+/**
+ * Генерация, запрос по которой провайдер уже принял: опрос начинается с готовой
+ * записи, не обращаясь к провайдеру за постановкой в очередь.
+ */
+function runningGeneration(): ImageGeneration
+{
+    $generation = queuedGeneration();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->provider_request_id = 'req-42';
+    $generation->started_at = now();
+    $generation->save();
+
+    return $generation;
+}
+
+/**
+ * Ответы провайдера, в которых указанный шаг обрывается по связи.
+ */
+function fakeConnectionFailure(string $step): void
+{
+    $fail = static fn (): never => throw new ConnectionException('cURL error 28: Operation timed out');
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => $step === 'опрос' ? $fail : Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => $step === 'результат'
+            ? $fail
+            : Http::response(['images' => [['url' => 'https://storage.fal.test/result.png']]]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => $step === 'скачивание' ? $fail : Http::response(imageBytes(width: 1024, height: 1024)),
+    ]);
+}
+
 test('запуск ставит задачу выполнения в очередь', function (): void {
     $generation = queuedGeneration();
 
@@ -289,29 +321,32 @@ test('результат прикрепляется из скачанного ф
         ->and(temporaryMediaFilesCount())->toBe($before);
 });
 
-test('причина отказа скачивания доходит до генерации и временного файла не оставляет', function (): void {
-    Http::fake([
-        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
-        'queue.fal.test/*/requests/*' => Http::response(['images' => [['url' => 'https://storage.fal.test/result.png']]]),
-        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => fn (): never => throw new ConnectionException('cURL error 28: Operation timed out'),
-    ]);
-
+test('обрыв связи с провайдером генерацию не завершает, а переносит опрос', function (string $step): void {
     $before = temporaryMediaFilesCount();
-    $generation = queuedGeneration();
+    $generation = runningGeneration();
 
-    app(RunImageGeneration::class)->handle($generation->id);
+    fakeConnectionFailure($step);
+
     app(PollImageGeneration::class)->handle($generation->id);
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::Timeout)
+    expect($generation->status)->toBe(MediaGenerationStatus::Running)
+        ->and($generation->failure_reason)->toBeNull()
         ->and($generation->resultImages())->toBeEmpty()
-        ->and($generation->user->refresh()->balance)->toBe(100_000)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->activeHold())->not->toBeNull()
         ->and(temporaryMediaFilesCount())->toBe($before)
         ->and(balanceMatchesJournal($generation->user))->toBeTrue();
-});
+
+    PollImageGeneration::assertPushed(
+        fn (PollImageGeneration $action, array $parameters): bool => $parameters[0] === $generation->id,
+    );
+})->with([
+    'опрос статуса' => 'опрос',
+    'чтение результата' => 'результат',
+    'скачивание файла' => 'скачивание',
+]);
 
 test('выполняющаяся генерация без подтверждённого запроса завершается отказом с полным возвратом', function (): void {
     $generation = queuedGeneration();

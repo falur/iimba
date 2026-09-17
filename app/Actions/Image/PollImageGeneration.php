@@ -25,6 +25,11 @@ use Lorisleiva\Actions\Decorators\JobDecorator;
  * Каждый следующий опрос ставится вместе с отметкой присмотра на срок этого
  * шага, а перед завершением отметка продлевается на срок самой задачи:
  * скачивание файла — самая долгая её часть.
+ *
+ * Оборвавшаяся связь с провайдером генерацию не завершает: до провайдера
+ * не достучались, а принятый им запрос продолжает выполняться и остаётся
+ * оплаченным. Такой шаг переносится следующим опросом, и предел здесь один —
+ * срок жизни удержания.
  */
 final class PollImageGeneration
 {
@@ -80,6 +85,12 @@ final class PollImageGeneration
         );
 
         if (! $status->isKnown) {
+            if ($status->failureReason?->isConnectionFailure() === true) {
+                $this->dispatchJob($generation);
+
+                return;
+            }
+
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
                 reason: $this->failureReason($status->failureReason),
@@ -89,18 +100,33 @@ final class PollImageGeneration
         }
 
         if ($status->status?->isCompleted() === true) {
-            $this->watch->mark(
-                kind: MediaGenerationKind::Image,
-                generationId: $generation->id,
-                seconds: self::JOB_TIMEOUT_SECONDS + $this->config->integer('fal.watch.grace'),
-            );
-
-            $this->completeImageGeneration->handle($generation->id);
+            $this->complete($generation);
 
             return;
         }
 
         $this->dispatchJob($generation);
+    }
+
+    /**
+     * Забрать готовый результат, а если завершение не состоялось из-за связи
+     * с провайдером — вернуть генерацию в опрос: работу провайдер уже сделал,
+     * и бросать её из-за оборвавшегося шага нельзя. Генерация, оставшаяся
+     * в выполнении, до результата не дошла.
+     */
+    private function complete(ImageGeneration $generation): void
+    {
+        $this->watch->mark(
+            kind: MediaGenerationKind::Image,
+            generationId: $generation->id,
+            seconds: self::JOB_TIMEOUT_SECONDS + $this->config->integer('fal.watch.grace'),
+        );
+
+        $this->completeImageGeneration->handle($generation->id);
+
+        if ($generation->refresh()->status === MediaGenerationStatus::Running) {
+            $this->dispatchJob($generation);
+        }
     }
 
     /**
@@ -162,8 +188,9 @@ final class PollImageGeneration
 
     /**
      * Задача разбирается очередью изображений: всплеск соседнего домена
-     * её воркеров не занимает. Повторных попыток нет: неудачный опрос —
-     * это исход генерации, а не сбой задачи.
+     * её воркеров не занимает. Повторных попыток у задачи нет: несостоявшийся
+     * из-за связи шаг переносит сам опрос, а ответ провайдера — это исход
+     * генерации, а не сбой задачи.
      */
     public function configureJob(JobDecorator $job): void
     {
