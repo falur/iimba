@@ -8,9 +8,11 @@ use App\Enums\PaymentStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\PaymentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 /**
@@ -23,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property int $id
  * @property int $user_id
  * @property int $amount
+ * @property int|null $provider_fee
  * @property PaymentStatus $status
  * @property string $idempotency_key
  * @property string|null $provider_payment_id
@@ -33,10 +36,12 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  * @property CarbonImmutable|null $updated_at
  * @property-read User $user
  * @property-read BalanceOperation|null $balanceOperation
+ * @property-read Collection<int, PaymentRefund> $refunds
  */
 #[Fillable([
     'user_id',
     'amount',
+    'provider_fee',
     'status',
     'idempotency_key',
     'provider_payment_id',
@@ -71,6 +76,7 @@ final class Payment extends Model
         return [
             'status' => PaymentStatus::class,
             'amount' => 'integer',
+            'provider_fee' => 'integer',
             'paid_at' => 'datetime',
         ];
     }
@@ -91,6 +97,17 @@ final class Payment extends Model
     public function balanceOperation(): MorphOne
     {
         return $this->morphOne(related: BalanceOperation::class, name: 'subject');
+    }
+
+    /**
+     * Возвраты по этому платежу — и запущенные администратором, и сделанные
+     * в кабинете провайдера.
+     *
+     * @return HasMany<PaymentRefund, $this>
+     */
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(PaymentRefund::class);
     }
 
     /**

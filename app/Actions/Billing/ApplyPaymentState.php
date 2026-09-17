@@ -74,6 +74,7 @@ final class ApplyPaymentState
         }
 
         $payment->amount = $paidAmount;
+        $payment->provider_fee = $this->providerFeeOf(paidAmount: $paidAmount, incomeAmount: $state->incomeAmount);
         $payment->status = PaymentStatus::Paid;
         $payment->paid_at = now();
         $payment->save();
@@ -86,6 +87,21 @@ final class ApplyPaymentState
         );
 
         return $payment;
+    }
+
+    /**
+     * Фактическая комиссия провайдера: разница между оплаченным и полученным
+     * магазином. Её не считают по ставке — провайдер называет полученное сам,
+     * вместе с НДС на свою комиссию. Ответ без полученного оставляет комиссию
+     * неизвестной: её дозапросит расчёт потолка возврата.
+     */
+    private function providerFeeOf(int $paidAmount, ?int $incomeAmount): ?int
+    {
+        if ($incomeAmount === null || $incomeAmount > $paidAmount) {
+            return null;
+        }
+
+        return $paidAmount - $incomeAmount;
     }
 
     /**

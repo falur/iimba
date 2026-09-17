@@ -7,7 +7,11 @@ namespace App\Integrations\YooKassa;
 use App\Data\Billing\PaymentCreationData;
 use App\Data\Billing\PaymentCreationResultData;
 use App\Data\Billing\PaymentStateData;
+use App\Data\Billing\RefundCreationData;
+use App\Data\Billing\RefundCreationResultData;
+use App\Data\Billing\RefundStateData;
 use App\Enums\PaymentStatus;
+use App\Enums\RefundStatus;
 use App\Integrations\Contracts\PaymentProvider;
 use App\Support\Money;
 use Illuminate\Config\Repository as Config;
@@ -125,14 +129,140 @@ final class YooKassaPaymentProvider implements PaymentProvider
         };
     }
 
+    public function createRefund(RefundCreationData $request): RefundCreationResultData
+    {
+        try {
+            $response = $this->request(timeout: 'create')
+                ->withHeaders(['Idempotence-Key' => $request->idempotencyKey])
+                ->post(url: $this->endpoint('refunds'), data: $this->refundCreationBody($request));
+        } catch (ConnectionException) {
+            $this->logger->error(message: 'Возврат не создан: провайдер недоступен.', context: [
+                'idempotency_key' => $request->idempotencyKey,
+                'provider_payment_id' => $request->providerPaymentId,
+                'amount' => $request->amount,
+            ]);
+
+            return RefundCreationResultData::providerUnavailable();
+        }
+
+        if ($response->failed()) {
+            $this->logger->error(message: 'Провайдер ответил ошибкой на создание возврата.', context: [
+                'idempotency_key' => $request->idempotencyKey,
+                'provider_payment_id' => $request->providerPaymentId,
+                'amount' => $request->amount,
+                'status' => $response->status(),
+            ]);
+
+            return RefundCreationResultData::providerUnavailable();
+        }
+
+        $payload = $response->json();
+        $providerRefundId = $this->stringOf(payload: $payload, key: 'id');
+        $status = $this->refundStatusOf($this->stringOf(payload: $payload, key: 'status'));
+
+        if ($providerRefundId === null || ! $status instanceof RefundStatus) {
+            $this->logger->error(message: 'Провайдер вернул непонятный ответ на создание возврата.', context: [
+                'idempotency_key' => $request->idempotencyKey,
+                'provider_payment_id' => $request->providerPaymentId,
+                'amount' => $request->amount,
+            ]);
+
+            return RefundCreationResultData::providerUnavailable();
+        }
+
+        return RefundCreationResultData::created(
+            providerRefundId: $providerRefundId,
+            status: $status,
+            cancellationReason: $this->cancellationReasonOf($payload),
+        );
+    }
+
+    public function refundState(string $providerRefundId): RefundStateData
+    {
+        try {
+            $response = $this->request(timeout: 'state')
+                ->get($this->endpoint('refunds/'.$providerRefundId));
+        } catch (ConnectionException) {
+            $this->logger->error(message: 'Состояние возврата не получено: провайдер недоступен.', context: [
+                'provider_refund_id' => $providerRefundId,
+            ]);
+
+            return RefundStateData::providerUnavailable();
+        }
+
+        if ($response->failed()) {
+            $this->logger->error(message: 'Провайдер ответил ошибкой на запрос состояния возврата.', context: [
+                'provider_refund_id' => $providerRefundId,
+                'status' => $response->status(),
+            ]);
+
+            return RefundStateData::providerUnavailable();
+        }
+
+        $payload = $response->json();
+        $status = $this->refundStatusOf($this->stringOf(payload: $payload, key: 'status'));
+
+        if (! $status instanceof RefundStatus) {
+            $this->logger->error(message: 'Провайдер вернул неизвестное состояние возврата.', context: [
+                'provider_refund_id' => $providerRefundId,
+            ]);
+
+            return RefundStateData::providerUnavailable();
+        }
+
+        $providerPaymentId = $this->stringOf(payload: $payload, key: 'payment_id');
+        $amount = $this->amountOf(payload: $payload, key: 'amount');
+
+        return match ($status) {
+            RefundStatus::Succeeded => $this->succeededRefundState(
+                providerRefundId: $providerRefundId,
+                providerPaymentId: $providerPaymentId,
+                amount: $amount,
+            ),
+            RefundStatus::Canceled => RefundStateData::canceled(
+                providerPaymentId: $providerPaymentId,
+                amount: $amount,
+                cancellationReason: $this->cancellationReasonOf($payload),
+            ),
+            RefundStatus::Pending => RefundStateData::pending(
+                providerPaymentId: $providerPaymentId,
+                amount: $amount,
+            ),
+        };
+    }
+
+    /**
+     * Исполненный возврат. По платежу и сумме приложение находит и заводит
+     * возврат, начатый на стороне провайдера, поэтому ответ без них
+     * состоянием не становится: списывать непонятую сумму нельзя,
+     * а следующий опрос спросит заново.
+     */
+    private function succeededRefundState(
+        string $providerRefundId,
+        ?string $providerPaymentId,
+        ?int $amount,
+    ): RefundStateData {
+        if ($providerPaymentId === null || $amount === null) {
+            $this->logger->error(message: 'Провайдер не назвал платёж или сумму исполненного возврата.', context: [
+                'provider_refund_id' => $providerRefundId,
+            ]);
+
+            return RefundStateData::providerUnavailable();
+        }
+
+        return RefundStateData::succeeded(providerPaymentId: $providerPaymentId, amount: $amount);
+    }
+
     /**
      * Подтверждённая оплата с фактически оплаченной суммой. Ответ, в котором
      * суммы нет или она нечитаема, состоянием не становится: зачислять
-     * непонятую сумму нельзя, а следующий опрос спросит заново.
+     * непонятую сумму нельзя, а следующий опрос спросит заново. Полученное
+     * магазином необязательно: оно даёт фактическую комиссию провайдера,
+     * и без него платёж остаётся применимым к балансу.
      */
     private function paidState(mixed $payload, string $providerPaymentId): PaymentStateData
     {
-        $paidAmount = $this->paidAmountOf($payload);
+        $paidAmount = $this->amountOf(payload: $payload, key: 'amount');
 
         if ($paidAmount === null) {
             $this->logger->error(message: 'Провайдер не назвал сумму подтверждённого платежа.', context: [
@@ -142,7 +272,47 @@ final class YooKassaPaymentProvider implements PaymentProvider
             return PaymentStateData::providerUnavailable();
         }
 
-        return PaymentStateData::paid($paidAmount);
+        return PaymentStateData::paid(
+            paidAmount: $paidAmount,
+            incomeAmount: $this->amountOf(payload: $payload, key: 'income_amount'),
+        );
+    }
+
+    /**
+     * Тело запроса создания возврата. Сумма уходит рублёвой строкой, платёж
+     * возврата обязателен: возврата вне платежа в приёме платежей нет. Чек
+     * передаётся всегда — при частичном возврате он обязателен, — а признак
+     * «возврат прихода» провайдер ставит сам.
+     *
+     * @return array<string, mixed>
+     */
+    private function refundCreationBody(RefundCreationData $request): array
+    {
+        $amount = [
+            'value' => Money::toRublesString($request->amount),
+            'currency' => self::CURRENCY,
+        ];
+
+        return [
+            'payment_id' => $request->providerPaymentId,
+            'amount' => $amount,
+            'description' => $request->description,
+            'receipt' => [
+                'customer' => [
+                    'email' => $request->receiptEmail,
+                ],
+                'items' => [
+                    [
+                        'description' => $request->receiptItemDescription,
+                        'quantity' => '1',
+                        'amount' => $amount,
+                        'vat_code' => $this->config->integer('yookassa.vat_code'),
+                        'payment_subject' => self::PAYMENT_SUBJECT,
+                        'payment_mode' => self::PAYMENT_MODE,
+                    ],
+                ],
+            ],
+        ];
     }
 
     /**
@@ -201,12 +371,27 @@ final class YooKassaPaymentProvider implements PaymentProvider
     }
 
     /**
-     * Фактически оплаченная сумма в копейках. Провайдер отдаёт её рублёвой
-     * строкой.
+     * Состояние возврата провайдера в перечисление приложения. Незнакомое
+     * состояние состоянием не считается: применять непонятый ответ к балансу
+     * нельзя.
      */
-    private function paidAmountOf(mixed $payload): ?int
+    private function refundStatusOf(?string $status): ?RefundStatus
     {
-        $amount = is_array($payload) ? ($payload['amount'] ?? null) : null;
+        return match ($status) {
+            'pending' => RefundStatus::Pending,
+            'succeeded' => RefundStatus::Succeeded,
+            'canceled' => RefundStatus::Canceled,
+            default => null,
+        };
+    }
+
+    /**
+     * Денежная величина ответа в копейках. Провайдер отдаёт их рублёвыми
+     * строками во вложенном объекте с валютой.
+     */
+    private function amountOf(mixed $payload, string $key): ?int
+    {
+        $amount = is_array($payload) ? ($payload[$key] ?? null) : null;
         $value = $this->stringOf(payload: $amount, key: 'value');
 
         return $value === null ? null : Money::parseRubles($value);

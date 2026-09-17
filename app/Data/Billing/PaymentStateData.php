@@ -16,12 +16,14 @@ final class PaymentStateData extends Data
 {
     /**
      * @param  int|null  $paidAmount  фактически оплаченная сумма в копейках
+     * @param  int|null  $incomeAmount  сумма, которую получит магазин: платёж за вычетом комиссии провайдера
      * @param  string|null  $cancellationReason  причина отказа, названная провайдером
      */
     public function __construct(
         public bool $isProviderAvailable,
         public ?PaymentStatus $status = null,
         public ?int $paidAmount = null,
+        public ?int $incomeAmount = null,
         public ?string $cancellationReason = null,
     ) {}
 
@@ -36,10 +38,17 @@ final class PaymentStateData extends Data
     /**
      * Оплата подтверждена. На баланс идёт фактически оплаченная сумма,
      * а не запрошенная: заплаченное пользователем важнее нашей записи.
+     * Полученное магазином даёт фактическую комиссию провайдера, и назвать
+     * его провайдер может не всегда.
      */
-    public static function paid(int $paidAmount): self
+    public static function paid(int $paidAmount, ?int $incomeAmount = null): self
     {
-        return new self(isProviderAvailable: true, status: PaymentStatus::Paid, paidAmount: $paidAmount);
+        return new self(
+            isProviderAvailable: true,
+            status: PaymentStatus::Paid,
+            paidAmount: $paidAmount,
+            incomeAmount: $incomeAmount,
+        );
     }
 
     /**

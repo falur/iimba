@@ -47,6 +47,7 @@ class BalanceOperationsRelationManager extends RelationManager
                         BalanceOperationType::Charge => 'danger',
                         BalanceOperationType::Adjustment => 'warning',
                         BalanceOperationType::Reconciliation => 'info',
+                        BalanceOperationType::Refund, BalanceOperationType::RefundFee => 'danger',
                         BalanceOperationType::Hold, BalanceOperationType::HoldRelease => 'gray',
                     }),
 

@@ -20,6 +20,8 @@ use Psr\Log\LoggerInterface;
  * Удержание средств под начатую операцию. Баланс не двигается: удержание
  * уменьшает только доступный остаток, пока операция идёт. Повторный вызов
  * с тем же ключом идемпотентности возвращает уже созданное удержание.
+ * Удержание без срока не закрывается фоновой операцией: снять его может
+ * только та операция, под которую оно взято.
  */
 final class HoldFunds
 {
@@ -34,7 +36,7 @@ final class HoldFunds
         User $user,
         int $amount,
         string $idempotencyKey,
-        CarbonImmutable $expiresAt,
+        ?CarbonImmutable $expiresAt = null,
         ?Model $subject = null,
     ): HoldResultData {
         return $this->connection->transaction(function () use ($user, $amount, $idempotencyKey, $expiresAt, $subject): HoldResultData {

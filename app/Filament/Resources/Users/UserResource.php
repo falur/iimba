@@ -9,6 +9,7 @@ use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\RelationManagers\BalanceOperationsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\ImageGenerationsRelationManager;
+use App\Filament\Resources\Users\RelationManagers\PaymentRefundsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\VideoGenerationsRelationManager;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\Tables\UsersTable;
@@ -53,6 +54,7 @@ class UserResource extends Resource
     {
         return [
             BalanceOperationsRelationManager::class,
+            PaymentRefundsRelationManager::class,
             ImageGenerationsRelationManager::class,
             VideoGenerationsRelationManager::class,
         ];

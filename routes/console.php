@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
+use App\Actions\Billing\ReconcilePendingRefunds;
+use App\Actions\Billing\ResendUnsentRefunds;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
@@ -51,6 +53,14 @@ Schedule::call(static function (ReconcileMediaCharges $reconcileMediaCharges): v
 Schedule::call(static function (ReconcilePendingPayments $reconcilePendingPayments): void {
     $reconcilePendingPayments->dispatchJob();
 })->name('payments:reconcile-pending')->everyMinute();
+
+Schedule::call(static function (ReconcilePendingRefunds $reconcilePendingRefunds): void {
+    $reconcilePendingRefunds->dispatchJob();
+})->name('refunds:reconcile-pending')->everyMinute();
+
+Schedule::call(static function (ResendUnsentRefunds $resendUnsentRefunds): void {
+    $resendUnsentRefunds->dispatchJob();
+})->name('refunds:resend-unsent')->everyTenMinutes();
 
 // Панель очередей рисует метрики по снимкам: без них графики пропускной способности
 // и времени ожидания остаются пустыми. Снимок — единственное событие, которое
