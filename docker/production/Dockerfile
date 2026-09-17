@@ -96,13 +96,19 @@ FROM node:24-alpine3.24 AS assets
 
 WORKDIR /var/www/html
 
+# Манифесты рабочих пространств приезжают до установки: без них `npm ci`
+# не знает о пакете редактора и его зависимостях, а слой установки перестаёт
+# кэшироваться по изменению манифестов.
 COPY package.json package-lock.json ./
+COPY packages/image-editor/package.json ./packages/image-editor/
 
 RUN npm ci --no-audit --no-fund
 
 COPY . .
 COPY --from=vendor /var/www/html/vendor ./vendor
 
+# Корневая сборка собирает сначала пакет редактора, затем ассеты приложения:
+# приложение подключает собранный вход пакета, а не его исходники.
 RUN npm run build
 
 # --- Образ приложения -------------------------------------------------------

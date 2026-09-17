@@ -7,10 +7,19 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 // Docker на VITE_PORT — именно этот порт должен попасть в hot-файл и в HMR.
 const hostPort = Number(process.env.VITE_PORT ?? 5173);
 
+// Конфиг приложения. Пакет `packages/image-editor` проверяется своими командами
+// из своего каталога, поэтому корневые проверки его файлы не трогают: тесты
+// приложения ограничены `tests/Frontend`, а формат и линт корень не задаёт —
+// Vite+ подмешивает корневой блок в запуск внутри рабочего пространства,
+// и запрет `packages/**` здесь отключил бы собственные проверки пакета.
 export default defineConfig({
+    // Корень рабочего пространства — сам сайт: без этой строки `vp build`
+    // и `vp dev` требуют явно назвать пакет, потому что рядом лежит ещё один.
+    defaultPackage: '.',
+
     plugins: lazyPlugins(() => [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js'],
+            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/image-editor.ts'],
             refresh: true,
             fonts: [
                 bunny('Instrument Sans', {
@@ -20,6 +29,12 @@ export default defineConfig({
         }),
         tailwindcss(),
     ]),
+    // Тесты приложения — чистая логика его скриптов: лендинга и адаптера
+    // данных редактора.
+    test: {
+        include: ['tests/Frontend/**/*.test.{js,ts}'],
+    },
+
     server: {
         cors: true,
         // Dev-сервер живёт в контейнере, а браузер обращается к нему снаружи:

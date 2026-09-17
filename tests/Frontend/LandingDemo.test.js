@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, onTestFinished, test } from 'vitest';
 import landingDemo from '../../resources/js/landing-demo.js';
 
-function setup(t, { reducedMotion = false, videoPlay, visible = true } = {}) {
+function setup({ reducedMotion = false, videoPlay, visible = true } = {}) {
     let callback;
     let now = 0;
     let intersection;
@@ -41,7 +40,7 @@ function setup(t, { reducedMotion = false, videoPlay, visible = true } = {}) {
         $el: {},
         $nextTick: (next) => Promise.resolve().then(next),
     });
-    t.after(() => {
+    onTestFinished(() => {
         demo.destroy();
         for (const [name, descriptor] of originals) {
             if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -59,95 +58,95 @@ function setup(t, { reducedMotion = false, videoPlay, visible = true } = {}) {
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
-test('демо печатает ответ, останавливается на паузе и продолжает с того же места', async (t) => {
-    const state = setup(t);
+test('демо печатает ответ, останавливается на паузе и продолжает с того же места', async () => {
+    const state = setup();
     await flush();
     for (let i = 0; i < 15; i++) state.frame();
     const typed = state.demo.typed;
-    assert.ok(typed > 0 && typed < state.demo.answer.length);
+    expect(typed > 0 && typed < state.demo.answer.length).toBe(true);
     state.demo.pause();
     state.frame();
-    assert.equal(state.demo.typed, typed);
+    expect(state.demo.typed).toBe(typed);
     state.demo.play();
     state.frame();
     state.frame();
-    assert.ok(state.demo.typed > typed);
+    expect(state.demo.typed > typed).toBe(true);
 });
 
-test('сценарий последовательно показывает чат, картинку и видео', async (t) => {
-    const state = setup(t);
+test('сценарий последовательно показывает чат, картинку и видео', async () => {
+    const state = setup();
     await flush();
     for (let i = 0; i < 131; i++) state.frame();
-    assert.equal(state.demo.step, 1);
+    expect(state.demo.step).toBe(1);
     for (let i = 0; i < 91; i++) state.frame();
     await flush();
-    assert.equal(state.demo.step, 2);
-    assert.equal(state.isVideoPaused(), false);
+    expect(state.demo.step).toBe(2);
+    expect(state.isVideoPaused()).toBe(false);
     state.demo.select(1);
-    assert.equal(state.isVideoPaused(), true);
-    assert.equal(state.demo.playing, false);
+    expect(state.isVideoPaused()).toBe(true);
+    expect(state.demo.playing).toBe(false);
 });
 
-test('при уменьшении движения демо ждёт пользователя и сразу показывает весь ответ', async (t) => {
-    const { demo, frame } = setup(t, { reducedMotion: true });
+test('при уменьшении движения демо ждёт пользователя и сразу показывает весь ответ', async () => {
+    const { demo, frame } = setup({ reducedMotion: true });
     await flush();
     frame();
-    assert.equal(demo.playing, false);
-    assert.equal(demo.step, 0);
-    assert.equal(demo.typed, demo.answer.length);
+    expect(demo.playing).toBe(false);
+    expect(demo.step).toBe(0);
+    expect(demo.typed).toBe(demo.answer.length);
     demo.select(1);
-    assert.equal(demo.playing, false);
+    expect(demo.playing).toBe(false);
 });
 
-test('демо начинает сценарий при появлении на экране и останавливается после прокрутки', async (t) => {
-    const state = setup(t, { visible: false });
+test('демо начинает сценарий при появлении на экране и останавливается после прокрутки', async () => {
+    const state = setup({ visible: false });
     await flush();
-    assert.equal(state.demo.playing, false);
+    expect(state.demo.playing).toBe(false);
     state.setVisible(true);
-    assert.equal(state.demo.playing, true);
+    expect(state.demo.playing).toBe(true);
     state.setVisible(false);
-    assert.equal(state.demo.playing, false);
+    expect(state.demo.playing).toBe(false);
 });
 
-test('выбор видео запускает ролик даже при уменьшении движения и повторный выбор начинает его заново', async (t) => {
-    const state = setup(t, { reducedMotion: true });
+test('выбор видео запускает ролик даже при уменьшении движения и повторный выбор начинает его заново', async () => {
+    const state = setup({ reducedMotion: true });
     await flush();
     state.demo.select(2, true);
     await flush();
-    assert.equal(state.isVideoPaused(), false);
+    expect(state.isVideoPaused()).toBe(false);
     state.demo.$refs.video.currentTime = 5;
     state.demo.select(2, true);
     await flush();
-    assert.equal(state.demo.$refs.video.currentTime, 0);
-    assert.equal(state.isVideoPaused(), false);
+    expect(state.demo.$refs.video.currentTime).toBe(0);
+    expect(state.isVideoPaused()).toBe(false);
 });
 
-test('отказ браузера от воспроизведения оставляет возможность ручного запуска', async (t) => {
-    const { demo } = setup(t, { videoPlay: () => Promise.reject(new Error('Autoplay blocked')) });
+test('отказ браузера от воспроизведения оставляет возможность ручного запуска', async () => {
+    const { demo } = setup({ videoPlay: () => Promise.reject(new Error('Autoplay blocked')) });
     await flush();
     demo.select(2, true);
     await flush();
-    assert.equal(demo.playing, false);
-    assert.equal(demo.videoFailed, false);
+    expect(demo.playing).toBe(false);
+    expect(demo.videoFailed).toBe(false);
 });
 
-test('переключение шага до запуска видео отменяет его воспроизведение', async (t) => {
-    const state = setup(t);
+test('переключение шага до запуска видео отменяет его воспроизведение', async () => {
+    const state = setup();
     await flush();
     state.demo.select(2, true);
     state.demo.select(0);
     await flush();
-    assert.equal(state.isVideoPaused(), true);
-    assert.equal(state.demo.step, 0);
+    expect(state.isVideoPaused()).toBe(true);
+    expect(state.demo.step).toBe(0);
 });
 
-test('ошибка загрузки видео останавливает демо и сохраняет исходную картинку', async (t) => {
-    const { demo } = setup(t);
+test('ошибка загрузки видео останавливает демо и сохраняет исходную картинку', async () => {
+    const { demo } = setup();
     await flush();
     demo.select(2, true);
     demo.failVideo();
     await flush();
-    assert.equal(demo.videoFailed, true);
-    assert.equal(demo.playing, false);
-    assert.equal(demo.step, 2);
+    expect(demo.videoFailed).toBe(true);
+    expect(demo.playing).toBe(false);
+    expect(demo.step).toBe(2);
 });
