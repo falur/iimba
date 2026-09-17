@@ -6,7 +6,7 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
+.PHONY: help init up down build dev qa test artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -37,6 +37,12 @@ dev: ## Запустить Vite dev-сервер в контейнере Node
 
 qa: ## Прогнать все обязательные проверки: Pint, PHPStan, Pest, validate, audit
 	$(RUN) app composer qa
+
+# Тесты правил статического анализа запускают PHPStan отдельным процессом на
+# каждую фикстуру: сам разбор занимает доли секунды, а старт анализатора — около
+# семи. Здесь они пропускаются, а в обязательном наборе CI остаются.
+test: ## Прогнать тесты без проверок правил статического анализа
+	$(RUN) app composer test
 
 artisan: ## Выполнить artisan-команду: make artisan ARGS="migrate:status"
 	$(RUN) app php artisan $(ARGS)

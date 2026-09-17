@@ -69,12 +69,16 @@
         "types:check": [
             "phpstan analyse"
         ],
+        "test": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php artisan test --parallel --exclude-group static-analysis"
+        ],
         "qa": [
             "Composer\\Config::disableProcessTimeout",
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
-            "@php artisan test",
+            "@php artisan test --parallel",
             "@composer validate --strict",
             "@composer audit --locked"
         ],
