@@ -165,8 +165,11 @@
                             <div class="flex flex-1 flex-col gap-3 p-4">
                                 <p class="line-clamp-2 break-words text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{{ $generation->prompt }}</p>
                                 <p class="truncate text-xs text-zinc-400">{{ $generation->imageModel->displayName() }} · {{ $generation->created_at?->timezone('Europe/Moscow')->format('d.m H:i') }} МСК</p>
-                                <div class="mt-auto flex items-center justify-between gap-2">
+                                <div class="mt-auto flex flex-wrap items-center justify-between gap-2">
                                     <x-button wire:click="openGeneration({{ $generation->id }})" text="Детали" icon="arrow-up-right" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @if ($generation->isReusableAsSource())
+                                        <x-button :href="route('image-editor', ['source' => $generation->id])" text="Редактировать" icon="paint-brush" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @endif
                                     @if ($generation->isCancellable())
                                         <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
                                     @endif
@@ -256,6 +259,7 @@
                     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с изображением">
                         @if ($generation->isReusableAsSource())
                             <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                            <x-button :href="route('image-editor', ['source' => $generation->id])" text="Редактировать" icon="paint-brush" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                             <x-button wire:click="sendToVideo({{ $generation->id }})" text="Сделать видео" icon="film" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                         @endif
                         @foreach ($generation->resultImages() as $image)

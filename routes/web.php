@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\ImageEditor\ImageGenerationListController;
+use App\Http\Controllers\ImageEditor\ImageGenerationPriceController;
+use App\Http\Controllers\ImageEditor\ImageGenerationStartController;
+use App\Http\Controllers\ImageEditor\ImageGenerationStatusController;
+use App\Http\Controllers\ImageEditor\ImageModelsController;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
@@ -12,6 +17,7 @@ use App\Livewire\Chat\Chats;
 use App\Livewire\Contacts;
 use App\Livewire\Home;
 use App\Livewire\Image\Images;
+use App\Livewire\ImageEditor\ImageEditor;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
 use App\Livewire\Prices;
@@ -39,7 +45,24 @@ Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show');
     Route::get(uri: '/images', action: Images::class)->name('images.index');
     Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show');
+    Route::get(uri: '/image-editor', action: ImageEditor::class)->name('image-editor');
     Route::get(uri: '/video', action: Videos::class)->name('videos.index');
     Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show');
     Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
+
+    // JSON-контур редактора изображений. Живёт в пользовательском контуре, поэтому
+    // наследует сессию, прекращение сессии заблокированного и требование
+    // заполненного профиля; изменяющий запрос несёт токен CSRF страницы.
+    Route::prefix('app/image-editor')->name('image-editor.')->group(function (): void {
+        Route::get(uri: '/image-models', action: ImageModelsController::class)
+            ->name('image-models');
+        Route::post(uri: '/image-generations/estimate', action: ImageGenerationPriceController::class)
+            ->name('image-generations.estimate');
+        Route::get(uri: '/image-generations', action: ImageGenerationListController::class)
+            ->name('image-generations.index');
+        Route::post(uri: '/image-generations', action: ImageGenerationStartController::class)
+            ->name('image-generations.store');
+        Route::get(uri: '/image-generations/{generation}', action: ImageGenerationStatusController::class)
+            ->name('image-generations.show');
+    });
 });
