@@ -44,6 +44,9 @@ enum Permission: string
     case BalanceOperationsViewAny = 'balance_operations.view_any';
     case BalanceOperationsView = 'balance_operations.view';
 
+    case PaymentsViewAny = 'payments.view_any';
+    case PaymentsView = 'payments.view';
+
     case RolesViewAny = 'roles.view_any';
     case RolesView = 'roles.view';
     case RolesCreate = 'roles.create';
@@ -97,6 +100,8 @@ enum Permission: string
             self::VideoGenerationsView => 'Генерации видео: карточка',
             self::BalanceOperationsViewAny => 'Денежные операции: список',
             self::BalanceOperationsView => 'Денежные операции: карточка',
+            self::PaymentsViewAny => 'Платежи: список',
+            self::PaymentsView => 'Платежи: карточка',
             self::RolesViewAny => 'Роли: список',
             self::RolesView => 'Роли: карточка',
             self::RolesCreate => 'Роли: создание',

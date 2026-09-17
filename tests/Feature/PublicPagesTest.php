@@ -58,6 +58,14 @@ test('страница цен открыта гостю и показывает 
         ->assertSeeText('100,00 ₽');
 });
 
+test('страница цен показывает минимальную сумму пополнения из настроек', function (): void {
+    config(['billing.minimum_top_up_kopecks' => 250_00]);
+
+    $this->get(route('prices'))
+        ->assertOk()
+        ->assertSeeText('250,00 ₽');
+});
+
 test('страница цен не показывает выключенную модель', function (): void {
     ChatModel::factory()->inactive()->create(['name' => 'Выключенная модель']);
 

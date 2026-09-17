@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
+use App\Actions\Billing\ReconcilePendingPayments;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
@@ -46,6 +47,10 @@ Schedule::call(static function (ResumeAbandonedMediaGenerations $resumeAbandoned
 Schedule::call(static function (ReconcileMediaCharges $reconcileMediaCharges): void {
     $reconcileMediaCharges->dispatchJob();
 })->name('billing:reconcile-media-charges')->dailyAt('04:30');
+
+Schedule::call(static function (ReconcilePendingPayments $reconcilePendingPayments): void {
+    $reconcilePendingPayments->dispatchJob();
+})->name('payments:reconcile-pending')->everyMinute();
 
 // Панель очередей рисует метрики по снимкам: без них графики пропускной способности
 // и времени ожидания остаются пустыми. Снимок — единственное событие, которое

@@ -12,6 +12,7 @@ use App\Data\Image\ImageModelOptionData;
 use App\Data\Video\VideoModelOptionData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\VideoGenerationMode;
+use Illuminate\Config\Repository as Config;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -27,14 +28,13 @@ use Livewire\Component;
 #[Title('Цены')]
 final class Prices extends Component
 {
-    /** Минимальная сумма одного пополнения баланса в копейках. */
-    public const int MINIMUM_TOP_UP = 10_000;
-
     private ListAvailableChatModels $listAvailableChatModels;
 
     private ListAvailableImageModels $listAvailableImageModels;
 
     private ListAvailableVideoModels $listAvailableVideoModels;
+
+    private Config $config;
 
     /**
      * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет,
@@ -44,10 +44,12 @@ final class Prices extends Component
         ListAvailableChatModels $listAvailableChatModels,
         ListAvailableImageModels $listAvailableImageModels,
         ListAvailableVideoModels $listAvailableVideoModels,
+        Config $config,
     ): void {
         $this->listAvailableChatModels = $listAvailableChatModels;
         $this->listAvailableImageModels = $listAvailableImageModels;
         $this->listAvailableVideoModels = $listAvailableVideoModels;
+        $this->config = $config;
     }
 
     /**
@@ -102,6 +104,17 @@ final class Prices extends Component
     public function videoToVideoModels(): array
     {
         return $this->listAvailableVideoModels->handle(VideoGenerationMode::VideoToVideo);
+    }
+
+    /**
+     * Минимальная сумма одного пополнения в копейках. Её же проверяет ввод
+     * в модалке пополнения: цена услуги и правило ввода обязаны называть
+     * одно число.
+     */
+    #[Computed]
+    public function minimumTopUp(): int
+    {
+        return $this->config->integer('billing.minimum_top_up_kopecks');
     }
 
     public function render(): View

@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Resources\Payments\Pages;
+
+use App\Filament\Resources\Payments\PaymentResource;
+use Filament\Resources\Pages\ListRecords;
+
+final class ListPayments extends ListRecords
+{
+    protected static string $resource = PaymentResource::class;
+
+    /**
+     * Платежи только читаются: вручную они не заводятся.
+     *
+     * @return array<int, never>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [];
+    }
+}

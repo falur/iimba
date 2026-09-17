@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\Payments\YooKassaNotificationController;
+use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
@@ -25,6 +27,13 @@ Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
 
 Route::get(uri: '/prices', action: Prices::class)->name('prices');
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
+
+// Единственное входящее обращение извне. Подписи у уведомления нет, поэтому
+// подлинность источника проверяет middleware по перечню сетей провайдера,
+// а состояние платежа приложение всё равно спрашивает у API само.
+Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotificationController::class)
+    ->middleware(VerifyYooKassaNotificationSource::class)
+    ->name('payments.yookassa.notification');
 
 Route::middleware('guest')->group(function (): void {
     Route::get(uri: '/login', action: Login::class)->name('login');
