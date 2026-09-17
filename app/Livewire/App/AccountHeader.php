@@ -68,7 +68,23 @@ final class AccountHeader extends Component
     protected function rules(): array
     {
         return [
-            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:'.Money::toRublesString($this->minimumTopUp())],
+            'amount' => ['required', 'regex:/\A[0-9]+\z/', 'numeric', 'min:'.Money::toRublesString($this->minimumTopUp())],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        return [
+            'amount.regex' => 'Укажите сумму в целых рублях, без копеек.',
+            'amount.min' => 'Минимальная сумма пополнения — '.number_format(
+                num: intdiv(num1: $this->minimumTopUp() + 99, num2: 100),
+                decimals: 0,
+                decimal_separator: ',',
+                thousands_separator: ' ',
+            ).' рублей.',
         ];
     }
 
@@ -81,12 +97,12 @@ final class AccountHeader extends Component
     }
 
     /**
-     * Открыть модалку пополнения с пустым полем суммы.
+     * Открыть модалку пополнения с суммой 1000 рублей.
      */
     public function openTopUp(): void
     {
         $this->resetErrorBag();
-        $this->amount = '';
+        $this->amount = '1000';
         $this->showTopUp = true;
     }
 
@@ -96,7 +112,7 @@ final class AccountHeader extends Component
     public function useQuickAmount(int $kopecks): void
     {
         $this->resetErrorBag('amount');
-        $this->amount = Money::toRublesString($kopecks);
+        $this->amount = (string) intdiv(num1: $kopecks, num2: 100);
     }
 
     /**

@@ -3,7 +3,7 @@
         <span class="hidden lg:inline">Баланс: </span>{{ \App\Support\Money::format($balance) }}
     </a>
 
-    <x-button wire:click="openTopUp" aria-label="Пополнить баланс" title="Пополнить баланс" icon="plus" color="indigo" sm class="min-h-10 shrink-0"><span class="hidden lg:inline">Пополнить</span></x-button>
+    <x-button wire:click="openTopUp" aria-label="Пополнить баланс" title="Пополнить баланс" icon="plus" color="indigo" sm class="min-h-10 shrink-0"><span class="hidden min-[400px]:inline">Пополнить</span></x-button>
 
     <x-button x-ref="menuButton" x-on:click="menuOpen = !menuOpen" x-bind:aria-expanded="menuOpen" aria-controls="account-menu" text="Меню" icon="bars-3" flat color="zinc" sm class="min-h-10 lg:hidden dark:text-zinc-300!" />
 
@@ -22,12 +22,12 @@
 
     <x-modal wire="showTopUp" title="Пополнить баланс" center="md">
         <div class="space-y-4">
-            <x-input wire:model="amount" label="Сумма" type="text" inputmode="decimal" placeholder="{{ \App\Support\Money::toRublesString($minimumTopUp) }}" hint="Минимальная сумма пополнения — {{ \App\Support\Money::format($minimumTopUp) }}" />
+            <x-input wire:model="amount" label="Сумма" type="text" inputmode="numeric" pattern="[0-9]+" hint="Минимальная сумма пополнения — {{ number_format(num: intdiv(num1: $minimumTopUp + 99, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ') }} ₽" />
 
             @if ($quickAmounts !== [])
                 <div class="flex flex-wrap gap-2">
                     @foreach ($quickAmounts as $quickAmount)
-                        <x-button wire:key="quick-{{ $quickAmount }}" wire:click="useQuickAmount({{ $quickAmount }})" :text="\App\Support\Money::format($quickAmount)" flat color="indigo" sm />
+                        <x-button wire:key="quick-{{ $quickAmount }}" wire:click="useQuickAmount({{ $quickAmount }})" :text="number_format(num: intdiv(num1: $quickAmount, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ').' ₽'" flat color="indigo" sm />
                     @endforeach
                 </div>
             @endif
@@ -42,7 +42,13 @@
         <x-slot:footer>
             <div class="flex justify-end gap-2">
                 <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" wire:click="$set('showTopUp', false)" text="Отмена" flat color="zinc" />
-                <x-button wire:click="startTopUp" loading="startTopUp" text="Перейти к оплате" icon="credit-card" />
+                <x-button wire:click="startTopUp" loading="startTopUp" class="whitespace-nowrap">
+                    <span wire:loading.inline-flex.remove wire:target="startTopUp" class="inline-flex items-center gap-2">
+                        <x-icon name="credit-card" class="size-5 shrink-0" />
+                        Перейти к оплате
+                    </span>
+                    <span wire:loading wire:target="startTopUp">Переходим…</span>
+                </x-button>
             </div>
         </x-slot:footer>
     </x-modal>

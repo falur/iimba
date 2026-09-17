@@ -43,9 +43,41 @@ test('кнопка пополнения и модалка видны вошед�
         ->assertSet('showTopUp', false)
         ->call('openTopUp')
         ->assertSet('showTopUp', true)
+        ->assertSet('amount', '1000')
         ->assertSeeText('Пополнить баланс')
-        ->assertSeeText('Минимальная сумма пополнения — 100,00 ₽');
+        ->assertSeeText('Минимальная сумма пополнения — 100 ₽')
+        ->assertSeeText('500 ₽')
+        ->assertSeeText('1 000 ₽')
+        ->assertDontSeeText('500,00 ₽')
+        ->assertDontSeeText('1 000,00 ₽');
 });
+
+test('повторное открытие возвращает сумму 1000 рублей', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(AccountHeader::class)
+        ->call('openTopUp')
+        ->set('amount', '2500')
+        ->set('showTopUp', false)
+        ->call('openTopUp')
+        ->assertSet('amount', '1000');
+});
+
+test('дробная запись суммы платежа не создаёт', function (string $amount): void {
+    fakeCreatedPayment();
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(AccountHeader::class)
+        ->call('openTopUp')
+        ->set('amount', $amount)
+        ->call('startTopUp')
+        ->assertHasErrors('amount')
+        ->assertSeeText('Укажите сумму в целых рублях, без копеек.')
+        ->assertNoRedirect();
+
+    expect(Payment::query()->count())->toBe(0);
+    Http::assertNothingSent();
+})->with(['100.50', '100,50', '100.00', '1e3']);
 
 test('сумма ниже минимума платежа не создаёт', function (): void {
     $this->actingAs(User::factory()->create());
@@ -54,7 +86,9 @@ test('сумма ниже минимума платежа не создаёт', 
         ->call('openTopUp')
         ->set('amount', '99')
         ->call('startTopUp')
-        ->assertHasErrors('amount');
+        ->assertHasErrors('amount')
+        ->assertSeeText('Минимальная сумма пополнения — 100 рублей.')
+        ->assertDontSeeText('100.00');
 
     expect(Payment::query()->count())->toBe(0);
 });
@@ -71,7 +105,7 @@ test('нечисловая сумма платежа не создаёт', funct
     expect(Payment::query()->count())->toBe(0);
 });
 
-test('успешный запуск создаёт платёж в ожидании и уводит на страницу оплаты', function (): void {
+test('сумма по умолчанию создаёт платёж в ожидании и уводит на страницу оплаты', function (): void {
     fakeCreatedPayment();
 
     $user = User::factory()->create(['balance' => 0]);
@@ -79,7 +113,6 @@ test('успешный запуск создаёт платёж в ожидан�
 
     Livewire::test(AccountHeader::class)
         ->call('openTopUp')
-        ->set('amount', '500')
         ->call('startTopUp')
         ->assertHasNoErrors()
         ->assertRedirect('https://provider.test/checkout/provider-payment-1');
@@ -87,7 +120,7 @@ test('успешный запуск создаёт платёж в ожидан�
     $payment = Payment::query()->sole();
 
     expect($payment->user_id)->toBe($user->id)
-        ->and($payment->amount)->toBe(500_00)
+        ->and($payment->amount)->toBe(1_000_00)
         ->and($payment->status)->toBe(PaymentStatus::Pending)
         ->and($payment->provider_payment_id)->toBe('provider-payment-1')
         ->and($payment->confirmation_url)->toBe('https://provider.test/checkout/provider-payment-1')
@@ -100,8 +133,8 @@ test('быстрая сумма подставляется в то же поле
 
     Livewire::test(AccountHeader::class)
         ->call('openTopUp')
-        ->call('useQuickAmount', 1_000_00)
-        ->assertSet('amount', '1000.00');
+        ->call('useQuickAmount', 500_00)
+        ->assertSet('amount', '500');
 });
 
 test('недоступность провайдера закрывает платёж отменой и баланс не двигает', function (): void {
