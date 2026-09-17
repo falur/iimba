@@ -19,7 +19,6 @@
         <x-theme-script />
 
         @fonts
-        <tallstackui:setup />
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
