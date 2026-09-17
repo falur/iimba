@@ -2,7 +2,7 @@
     <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" text="Личный кабинет" icon="arrow-left" flat color="zinc" />
     <div>
         <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">История транзакций</h1>
-        <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Пополнения, списания за генерации, уточнения по сверке и корректировки баланса.</p>
+        <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Пополнения, списания за генерации, уточнения по сверке, корректировки баланса, возвраты средств и удержанные при них комиссии платёжного сервиса.</p>
     </div>
     <x-card round="2xl" bordered paddingless>
         <ul class="divide-y divide-zinc-100 dark:divide-zinc-700">

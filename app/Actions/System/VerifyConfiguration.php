@@ -6,6 +6,7 @@ namespace App\Actions\System;
 
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
+use App\Actions\Billing\ReconcilePendingPayments;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
@@ -46,6 +47,7 @@ final class VerifyConfiguration
         ResumeAbandonedMediaGenerations::JOB_TIMEOUT_SECONDS,
         CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
         ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
+        ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
     ];
 
     public function __construct(private readonly Config $config) {}
@@ -214,6 +216,12 @@ final class VerifyConfiguration
                 setting: 'App\\Actions\\Billing\\ReconcileMediaCharges::JOB_UNIQUE_FOR_SECONDS',
                 jobTimeout: ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
                 uniqueFor: ReconcileMediaCharges::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'досверки платежей без подтверждения',
+                setting: 'App\\Actions\\Billing\\ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
+                uniqueFor: ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS,
             ),
         ];
     }

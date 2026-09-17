@@ -6,8 +6,10 @@ namespace App\Providers;
 
 use App\Integrations\Contracts\ChatProvider;
 use App\Integrations\Contracts\MediaProvider;
+use App\Integrations\Contracts\PaymentProvider;
 use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
+use App\Integrations\YooKassa\YooKassaPaymentProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\StatefulGuard;
@@ -96,6 +98,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->bind(abstract: ChatProvider::class, concrete: OpenRouterChatProvider::class);
         $this->app->bind(abstract: MediaProvider::class, concrete: FalMediaProvider::class);
+        $this->app->bind(abstract: PaymentProvider::class, concrete: YooKassaPaymentProvider::class);
     }
 
     /**

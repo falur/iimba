@@ -31,6 +31,11 @@ return Application::configure(basePath: dirname(__DIR__))
             TerminateBlockedSession::class,
             RequireCompleteProfile::class,
         ]);
+
+        // Уведомление о платеже приходит от провайдера, а не из браузера:
+        // токена сессии у него нет и быть не может. Подлинность источника
+        // проверяет VerifyYooKassaNotificationSource по перечню сетей провайдера.
+        $middleware->validateCsrfTokens(except: ['payments/yookassa/notification']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

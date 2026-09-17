@@ -50,6 +50,15 @@ final class UserPolicy extends ResourcePolicy
     }
 
     /**
+     * Возврат средств пользователю на его платёжное средство. Право отдельное
+     * от изменения аккаунта: возврат двигает деньги наружу.
+     */
+    public function refund(User $user, User $account): bool
+    {
+        return $this->isAllowed(user: $user, permission: Permission::UsersRefund);
+    }
+
+    /**
      * Блокировка аккаунта. Последний обладатель системной роли не блокирует себя:
      * иначе административная часть осталась бы без доступа.
      */

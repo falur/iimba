@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
+use App\Actions\Billing\ReconcilePendingPayments;
+use App\Actions\Billing\ReconcilePendingRefunds;
+use App\Actions\Billing\ResendUnsentRefunds;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
@@ -53,7 +56,7 @@ function releaseUniqueJobLock(string $action): void
 }
 
 /**
- * Все шесть задач расписания: имя события, Action и очередь, в которую
+ * Все девять задач расписания: имя события, Action и очередь, в которую
  * событие обязано её поставить.
  *
  * @return array<string, array<int, mixed>>
@@ -67,6 +70,9 @@ function scheduledJobs(): array
         'просроченные удержания' => ['billing:close-expired-holds', CloseExpiredHolds::class, QueueName::Default],
         'сторож генераций' => ['media:resume-abandoned-generations', ResumeAbandonedMediaGenerations::class, QueueName::Default],
         'суточная сверка' => ['billing:reconcile-media-charges', ReconcileMediaCharges::class, QueueName::Default],
+        'досверка платежей' => ['payments:reconcile-pending', ReconcilePendingPayments::class, QueueName::Default],
+        'досверка возвратов' => ['refunds:reconcile-pending', ReconcilePendingRefunds::class, QueueName::Default],
+        'досылка возвратов' => ['refunds:resend-unsent', ResendUnsentRefunds::class, QueueName::Default],
     ];
 }
 

@@ -9,6 +9,7 @@ use App\Filament\Resources\ChatModels\ChatModelResource;
 use App\Filament\Resources\Chats\ChatResource;
 use App\Filament\Resources\ImageGenerations\ImageGenerationResource;
 use App\Filament\Resources\ImageModels\ImageModelResource;
+use App\Filament\Resources\Payments\PaymentResource;
 use App\Filament\Resources\Roles\RoleResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\VideoGenerations\VideoGenerationResource;
@@ -60,6 +61,7 @@ class AdminPanelProvider extends PanelProvider
                     ])),
                     NavigationGroup::make()->items(self::resourceNavigationItems([
                         BalanceOperationResource::class,
+                        PaymentResource::class,
                         UserResource::class,
                         RoleResource::class,
                     ])),

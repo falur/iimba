@@ -55,6 +55,20 @@ final class Money
     }
 
     /**
+     * Сумма в копейках в виде «1000.00» — рублёвая строка для внешнего
+     * контракта. Разбирается целочисленно: дробная арифметика к деньгам
+     * не применяется и здесь.
+     */
+    public static function toRublesString(int $kopecks): string
+    {
+        return sprintf(
+            '%d.%02d',
+            intdiv(num1: $kopecks, num2: self::KOPECKS_IN_RUBLE),
+            abs($kopecks) % self::KOPECKS_IN_RUBLE,
+        );
+    }
+
+    /**
      * Тысячные доли копейки в копейки с округлением вверх:
      * расхождение всегда в нашу пользу.
      */

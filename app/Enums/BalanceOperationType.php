@@ -32,6 +32,16 @@ enum BalanceOperationType: string
      */
     case Reconciliation = 'reconciliation';
 
+    /** Возврат средств на платёжное средство пользователя: сумма выплаты. */
+    case Refund = 'refund';
+
+    /**
+     * Комиссия платёжного провайдера за приём исходного платежа, удержанная
+     * при возврате: вернувшийся платёж стоит нам ровно её. Название говорит
+     * пользователю, чья это комиссия и за что она взята.
+     */
+    case RefundFee = 'refund_fee';
+
     /**
      * Название вида для административной части.
      */
@@ -44,6 +54,8 @@ enum BalanceOperationType: string
             self::Charge => 'Списание',
             self::Adjustment => 'Корректировка',
             self::Reconciliation => 'Уточнение',
+            self::Refund => 'Возврат',
+            self::RefundFee => 'Комиссия ЮKassa за приём платежа',
         };
     }
 
@@ -54,7 +66,8 @@ enum BalanceOperationType: string
     public function movesBalance(): bool
     {
         return match ($this) {
-            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation => true,
+            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation,
+            self::Refund, self::RefundFee => true,
             self::Hold, self::HoldRelease => false,
         };
     }
@@ -66,7 +79,8 @@ enum BalanceOperationType: string
     public function isVisibleToUser(): bool
     {
         return match ($this) {
-            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation => true,
+            self::TopUp, self::Charge, self::Adjustment, self::Reconciliation,
+            self::Refund, self::RefundFee => true,
             self::Hold, self::HoldRelease => false,
         };
     }
@@ -79,7 +93,8 @@ enum BalanceOperationType: string
     {
         return match ($this) {
             self::Charge, self::Reconciliation => true,
-            self::TopUp, self::Hold, self::HoldRelease, self::Adjustment => false,
+            self::TopUp, self::Hold, self::HoldRelease, self::Adjustment,
+            self::Refund, self::RefundFee => false,
         };
     }
 }
