@@ -260,8 +260,9 @@ final class FalMediaProvider implements MediaProvider
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
-            $this->logger->error(message: 'Опрос статуса генерации не выполнен.', context: [
+            $this->logger->warning(message: 'Опрос статуса генерации не выполнен.', context: [
                 'reason' => $reason->value,
+                'message' => $exception->getMessage(),
             ]);
 
             return MediaStatusData::failed($reason);
@@ -307,8 +308,9 @@ final class FalMediaProvider implements MediaProvider
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
-            $this->logger->error(message: 'Результат генерации не получен.', context: [
+            $this->logger->warning(message: 'Результат генерации не получен.', context: [
                 'reason' => $reason->value,
+                'message' => $exception->getMessage(),
             ]);
 
             return MediaResultData::failed($reason);
@@ -361,8 +363,9 @@ final class FalMediaProvider implements MediaProvider
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
-            $this->logger->error(message: 'Файл результата не скачан.', context: [
+            $this->logger->warning(message: 'Файл результата не скачан.', context: [
                 'reason' => $reason->value,
+                'message' => $exception->getMessage(),
             ]);
 
             return $this->discard(path: $path, reason: $reason);
