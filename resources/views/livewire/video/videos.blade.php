@@ -163,7 +163,7 @@
                     @endif
                 @endif
 
-                <div aria-label="Запуск генерации" class="m-0! fixed inset-x-0 bottom-[calc(4rem+max(0.5rem,env(safe-area-inset-bottom))+1px)] z-30 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-zinc-200 bg-white/95 px-4 py-2 backdrop-blur-xl lg:static lg:grid-cols-1 lg:gap-4 lg:border-zinc-100 lg:bg-transparent lg:p-0 lg:pt-5 lg:backdrop-blur-none dark:border-zinc-700 dark:bg-zinc-900/95 lg:dark:border-zinc-800 lg:dark:bg-transparent">
+                <div aria-label="Запуск генерации" class="m-0! fixed inset-x-0 bottom-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)] z-30 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-zinc-200 bg-white/95 px-4 py-2 backdrop-blur-xl lg:static lg:grid-cols-1 lg:gap-4 lg:border-zinc-100 lg:bg-transparent lg:p-0 lg:pt-5 lg:backdrop-blur-none dark:border-zinc-700 dark:bg-zinc-900/95 lg:dark:border-zinc-800 lg:dark:bg-transparent">
                     <div class="flex flex-col gap-0.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3" aria-live="polite">
                         <span class="text-[10px] text-zinc-500 lg:text-sm dark:text-zinc-400">Примерная цена</span>
                         <span class="whitespace-nowrap text-base font-semibold tracking-tight lg:text-xl">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
