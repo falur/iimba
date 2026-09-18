@@ -36,7 +36,8 @@ test('пользователь видит только свои чаты, све
     expect($component->instance()->chats()->pluck('id')->all())
         ->toBe([$fresh->getKey(), $old->getKey()]);
 
-    $component->assertSee('Свежий чат')
+    $component->assertSee('Последние чаты')
+        ->assertSee('Свежий чат')
         ->assertSee('Старый чат')
         ->assertDontSee('Чужой чат');
 });
@@ -305,4 +306,97 @@ test('ответ модели форматирует Markdown и блокиру�
         ->toContain(e('<script>alert(1)</script>'))
         ->not->toContain('<script>alert(1)</script>')
         ->not->toContain('href="javascript:');
+});
+
+test('контекст из шапки сохраняется без смены модели и потери черновика', function (int $depth): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->create([
+        'user_id' => $user->getKey(),
+        'chat_model_id' => ChatModel::factory()->inactive()->create()->getKey(),
+    ]);
+    $another = ChatModel::factory()->create();
+
+    Livewire::actingAs($user)->test(Chats::class, ['chat' => $chat])
+        ->set('draft', 'Мой черновик')
+        ->set('settingsChatModelId', $another->getKey())
+        ->set('settingsContextDepth', $depth)
+        ->call('saveContextDepth')
+        ->assertHasNoErrors()
+        ->assertSet('draft', 'Мой черновик');
+
+    $this->assertDatabaseHas('chats', [
+        'id' => $chat->getKey(),
+        'chat_model_id' => $chat->chat_model_id,
+        'context_depth' => $depth,
+    ]);
+})->with([0, 20]);
+
+test('контекст из шапки не сохраняет значение вне допустимого диапазона', function (int $depth): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->create([
+        'user_id' => $user->getKey(),
+        'chat_model_id' => ChatModel::factory()->create()->getKey(),
+    ]);
+
+    Livewire::actingAs($user)->test(Chats::class, ['chat' => $chat])
+        ->set('settingsContextDepth', $depth)
+        ->call('saveContextDepth')
+        ->assertHasErrors('settingsContextDepth');
+
+    expect($chat->refresh()->context_depth)->toBe(Chat::DEFAULT_CONTEXT_DEPTH);
+})->with([-1, 21]);
+
+test('контекст из шапки не меняет чужой чат при подмене идентификатора', function (): void {
+    $user = User::factory()->create();
+    $foreign = Chat::factory()->create([
+        'chat_model_id' => ChatModel::factory()->create()->getKey(),
+    ]);
+
+    Livewire::actingAs($user)->test(Chats::class)
+        ->set('chatId', $foreign->getKey())
+        ->set('settingsContextDepth', 0)
+        ->call('saveContextDepth')
+        ->assertNotFound();
+
+    expect($foreign->refresh()->context_depth)->toBe(Chat::DEFAULT_CONTEXT_DEPTH);
+});
+
+test('полноэкранный редактор сохраняет черновик при сворачивании и закрывается после отправки', function (): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->create([
+        'user_id' => $user->getKey(),
+        'chat_model_id' => ChatModel::factory()->create()->getKey(),
+    ]);
+
+    Livewire::actingAs($user)->test(Chats::class, ['chat' => $chat])
+        ->set('showComposer', true)
+        ->call('sendMessage')
+        ->assertHasErrors('draft')
+        ->assertSet('showComposer', true)
+        ->set('draft', "Первая строка\nВторая строка")
+        ->set('showComposer', false)
+        ->assertSet('draft', "Первая строка\nВторая строка")
+        ->set('showComposer', true)
+        ->call('sendMessage')
+        ->assertHasNoErrors()
+        ->assertSet('showComposer', false)
+        ->assertSet('pendingQuestion', "Первая строка\nВторая строка")
+        ->assertSet('draft', '');
+});
+
+test('пустой диалог скрывает последние чаты и показывает контекст рядом с моделью', function (): void {
+    $user = User::factory()->create();
+    $chat = Chat::factory()->create([
+        'user_id' => $user->getKey(),
+        'chat_model_id' => ChatModel::factory()->create()->getKey(),
+        'context_depth' => 5,
+    ]);
+
+    Livewire::actingAs($user)->test(Chats::class, ['chat' => $chat])
+        ->assertDontSee('Последние чаты')
+        ->assertSee('Контекст: 5')
+        ->assertDontSeeHtml('id="header-context-depth"')
+        ->call('openSettings')
+        ->assertSet('showSettings', true)
+        ->assertSet('settingsContextDepth', 5);
 });

@@ -4,7 +4,10 @@
     на всё приложение, поэтому разделы он не изображает — он занимает
     область содержимого целиком, чтобы при замене страница не прыгала.
 --}}
-<div role="status" aria-label="Страница загружается" class="flex h-full min-h-[70vh] w-full animate-pulse flex-col gap-6">
+<div role="status" aria-label="Страница загружается" @class([
+    'flex h-full min-h-[70vh] w-full animate-pulse flex-col gap-6',
+    'px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => request()->routeIs('chats.*'),
+])>
     <div class="flex items-center gap-4">
         <x-skeleton-block class="size-11 shrink-0 rounded-2xl" />
         <div class="flex min-w-0 flex-1 flex-col gap-2">
