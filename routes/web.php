@@ -43,12 +43,16 @@ Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/profile', action: Profile::class)->name('profile');
     Route::get(uri: '/app', action: Dashboard::class)->name('app');
     Route::get(uri: '/account/profile', action: EditProfile::class)->name('profile.edit');
-    Route::get(uri: '/transactions', action: Transactions::class)->name('transactions');
-    Route::get(uri: '/chats', action: Chats::class)->name('chats.index');
-    Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show');
-    Route::get(uri: '/images', action: Images::class)->name('images.index');
-    Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show');
-    Route::get(uri: '/video', action: Videos::class)->name('videos.index');
-    Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show');
+    // Отложенные страницы: первый ответ приходит раскладкой со скелетоном,
+    // а содержимое страница догружает вторым запросом. Считать историю
+    // генераций, переписку и журнал операций ради первого ответа незачем —
+    // переход стоил бы секунды ожидания на прежней странице.
+    Route::get(uri: '/transactions', action: Transactions::class)->name('transactions')->defer();
+    Route::get(uri: '/chats', action: Chats::class)->name('chats.index')->defer();
+    Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show')->defer();
+    Route::get(uri: '/images', action: Images::class)->name('images.index')->defer();
+    Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show')->defer();
+    Route::get(uri: '/video', action: Videos::class)->name('videos.index')->defer();
+    Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show')->defer();
     Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
 });

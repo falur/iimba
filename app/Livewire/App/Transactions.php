@@ -39,21 +39,34 @@ final class Transactions extends Component
     #[Url]
     public ?int $payment = null;
 
+    private Guard $guard;
+
+    private PaymentProvider $paymentProvider;
+
+    private ApplyPaymentState $applyPaymentState;
+
+    public function boot(
+        Guard $guard,
+        PaymentProvider $paymentProvider,
+        ApplyPaymentState $applyPaymentState,
+    ): void {
+        $this->guard = $guard;
+        $this->paymentProvider = $paymentProvider;
+        $this->applyPaymentState = $applyPaymentState;
+    }
+
     /**
      * Возврат с оплаты: применить фактическое состояние платежа и показать
      * итог. Чужой платёж в адресе не применяет ничего — запрос просто
      * не находит его среди платежей аккаунта.
      */
-    public function mount(
-        Guard $guard,
-        PaymentProvider $paymentProvider,
-        ApplyPaymentState $applyPaymentState,
-    ): void {
+    public function mount(): void
+    {
         if ($this->payment === null) {
             return;
         }
 
-        $account = $guard->user();
+        $account = $this->guard->user();
 
         if (! $account instanceof User) {
             return;
@@ -69,8 +82,8 @@ final class Transactions extends Component
         }
 
         if ($payment->isPending() && $payment->provider_payment_id !== null) {
-            $state = $paymentProvider->paymentState($payment->provider_payment_id);
-            $payment = $applyPaymentState->handle(paymentId: $payment->id, state: $state) ?? $payment;
+            $state = $this->paymentProvider->paymentState($payment->provider_payment_id);
+            $payment = $this->applyPaymentState->handle(paymentId: $payment->id, state: $state) ?? $payment;
         }
 
         $this->reportPaymentResult($payment);

@@ -69,9 +69,9 @@ plan:
   # Определяет, как eda-plan принимает существенные решения.
   # autonomous | recommend_and_ask | ask_each_time
   decision_mode: recommend_and_ask
-  # Задаёт стратегию тестов.
-  # after_each_phase | tdd_each_phase | end_of_plan | ask_each_time
-  test_strategy: after_each_phase
+  # Задаёт стратегию тестов и автоматических проверок.
+  # after_each_phase | phase_tests_final_checks | tdd_each_phase | end_of_plan | ask_each_time
+  test_strategy: phase_tests_final_checks
   # Задаёт стратегию логирования.
   # debug_precise | standard | ask_each_time
   logging_strategy: standard
@@ -82,7 +82,7 @@ plan-review:
   threshold: 100
 
 plan-polish:
-  # Максимальное число подтверждающих review-итераций.
+  # Максимальное число итераций «проверка + исправление».
   # Положительное целое число.
   limit: 3
 

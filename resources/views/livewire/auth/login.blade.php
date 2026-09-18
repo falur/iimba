@@ -37,8 +37,8 @@
 
     <p class="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
         Продолжая, вы соглашаетесь с
-        <a href="{{ route('legal.terms') }}" class="underline underline-offset-2 hover:no-underline">условиями использования</a>
+        <a href="{{ route('legal.terms') }}" wire:navigate class="underline underline-offset-2 hover:no-underline">условиями использования</a>
         и
-        <a href="{{ route('legal.personal-data') }}" class="underline underline-offset-2 hover:no-underline">политикой обработки персональных данных</a>.
+        <a href="{{ route('legal.personal-data') }}" wire:navigate class="underline underline-offset-2 hover:no-underline">политикой обработки персональных данных</a>.
     </p>
 </div>

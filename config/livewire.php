@@ -58,7 +58,10 @@ return [
     |
     */
 
-    'component_placeholder' => null, // Example: 'placeholders::skeleton'
+    // Общая заглушка отложенных страниц. Скелетон один на всё приложение:
+    // страница, помеченная отложенной в `routes/web.php`, отвечает им сразу
+    // и догружает себя вторым запросом.
+    'component_placeholder' => 'livewire.placeholders.skeleton',
 
     /*
     |---------------------------------------------------------------------------
@@ -201,7 +204,8 @@ return [
 
     'navigate' => [
         'show_progress_bar' => true,
-        'progress_bar_color' => '#2299dd',
+        // Индиговый акцент оформления страниц: синий по умолчанию с ним расходится.
+        'progress_bar_color' => '#4f46e5',
     ],
 
     /*

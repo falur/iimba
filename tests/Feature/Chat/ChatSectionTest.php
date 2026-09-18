@@ -45,9 +45,10 @@ test('чужой чат не открывается', function (): void {
     $user = User::factory()->create();
     $foreign = Chat::factory()->create(['chat_model_id' => ChatModel::factory()->create()->getKey()]);
 
-    $this->actingAs($user)
-        ->get(route('chats.show', ['chat' => $foreign->getKey()]))
-        ->assertNotFound();
+    $this->actingAs($user);
+
+    // Раздел отложен, поэтому владельца проверяет догрузка, а не первый ответ.
+    loadDeferredPage(route('chats.show', ['chat' => $foreign->getKey()]))->assertNotFound();
 });
 
 test('создание чата открывает выбор доступных моделей с ценами за 1000 токенов', function (): void {
@@ -223,6 +224,8 @@ test('удаление скрывает чат из списка, но сохр�
         ->and(Chat::withTrashed()->count())->toBe(1)
         ->and(ChatMessage::query()->count())->toBe(1);
 
+    // Удалённого чата не находит уже привязка модели маршрута, поэтому отказ
+    // приходит первым ответом, а не догрузкой: до заглушки дело не доходит.
     $this->actingAs($user)
         ->get(route('chats.show', ['chat' => $chat->getKey()]))
         ->assertNotFound();
@@ -273,11 +276,11 @@ test('переписка экранирует HTML в названии и соо
         'content' => $unsafe,
     ]);
 
-    $this->actingAs($user)
-        ->get(route('chats.show', ['chat' => $chat->getKey()]))
-        ->assertOk()
-        ->assertSee($unsafe)
-        ->assertDontSee($unsafe, false);
+    $this->actingAs($user);
+
+    $page = deferredPageHtml(route('chats.show', ['chat' => $chat->getKey()]));
+
+    expect($page)->toContain(e($unsafe))->not->toContain($unsafe);
 });
 
 test('ответ модели форматирует Markdown и блокирует исполняемый HTML и опасные ссылки', function (): void {
@@ -292,12 +295,14 @@ test('ответ модели форматирует Markdown и блокиру�
         'content' => "### Ответ\n\n**Выделение**\n\n<script>alert(1)</script>\n\n[Ссылка](javascript:alert(1))",
     ]);
 
-    $this->actingAs($user)
-        ->get(route('chats.show', ['chat' => $chat->getKey()]))
-        ->assertOk()
-        ->assertSee('<h3>Ответ</h3>', false)
-        ->assertSee('<strong>Выделение</strong>', false)
-        ->assertSee('<script>alert(1)</script>')
-        ->assertDontSee('<script>alert(1)</script>', false)
-        ->assertDontSee('href="javascript:', false);
+    $this->actingAs($user);
+
+    $page = deferredPageHtml(route('chats.show', ['chat' => $chat->getKey()]));
+
+    expect($page)
+        ->toContain('<h3>Ответ</h3>')
+        ->toContain('<strong>Выделение</strong>')
+        ->toContain(e('<script>alert(1)</script>'))
+        ->not->toContain('<script>alert(1)</script>')
+        ->not->toContain('href="javascript:');
 });

@@ -32,17 +32,18 @@ beforeEach(function (): void {
 test('раздел видео открыт только своему аккаунту', function (): void {
     $this->get(route('videos.index'))->assertRedirect(route('login'));
 
-    $this->actingAs(User::factory()->create())
-        ->get(route('videos.index'))
-        ->assertOk()
-        ->assertSee('Видео');
+    $this->actingAs(User::factory()->create());
+
+    // Раздел отложен: содержимое приходит догрузкой, первый ответ отдаёт скелетон.
+    expect(deferredPageHtml(route('videos.index')))->toContain('Видео');
 });
 
 test('чужая генерация не открывается', function (): void {
     $generation = VideoGeneration::factory()->create();
 
-    $this->actingAs(User::factory()->create())
-        ->get(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
+    $this->actingAs(User::factory()->create());
+
+    loadDeferredPage(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
         ->assertNotFound();
 });
 
