@@ -27,6 +27,7 @@ use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -35,6 +36,7 @@ use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use TallStackUi\Traits\Interactions;
 
 /**
  * Раздел видео: форма генерации и история с деталями. Пользователь видит только
@@ -48,6 +50,7 @@ use Livewire\WithFileUploads;
 #[Title('Видео')]
 final class Videos extends Component
 {
+    use Interactions;
     use WithFileUploads;
 
     /** Открытая генерация; `null` — раздел без деталей. */
@@ -70,7 +73,7 @@ final class Videos extends Component
      */
     public array $parameterValues = [];
 
-    #[Validate('nullable|file|mimes:jpeg,png,webp,mp4,webm|max:102400', as: 'исходный файл')]
+    #[Validate(as: 'исходный файл')]
     public ?TemporaryUploadedFile $sourceFile = null;
 
     /** Готовая генерация, результат которой выбран источником. */
@@ -116,6 +119,8 @@ final class Videos extends Component
             $this->mode = VideoGenerationMode::ImageToVideo->value;
         }
 
+        $this->selectFirstModel();
+
         if (! $generation instanceof VideoGeneration) {
             return;
         }
@@ -126,6 +131,72 @@ final class Videos extends Component
 
         $this->generationId = $generation->id;
         $this->showGeneration = true;
+    }
+
+    /** @return array<string, string> */
+    protected function rules(): array
+    {
+        return ['sourceFile' => $this->selectedMode()->requiresSourceVideo()
+            ? 'nullable|file|mimes:mp4,webm|max:102400'
+            : 'nullable|image|mimes:jpeg,png,webp|max:20480'];
+    }
+
+    #[Computed]
+    public function sourcePreviewUrl(): ?string
+    {
+        if ($this->sourceFile !== null) {
+            $errors = $this->getErrorBag();
+
+            if (! $errors instanceof MessageBag || $errors->has('sourceFile') || ! $this->sourceFile->isPreviewable()) {
+                return null;
+            }
+
+            $url = $this->sourceFile->temporaryUrl();
+
+            return is_string($url) ? $url : null;
+        }
+
+        if ($this->sourceGenerationId === null || ! $this->selectedMode()->requiresSourceFile()) {
+            return null;
+        }
+
+        $query = $this->selectedMode()->requiresSourceVideo()
+            ? VideoGeneration::query()
+            : ImageGeneration::query();
+        $generation = $query->with('media')
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->find($this->sourceGenerationId);
+
+        if ($generation === null || ! $generation->isReusableAsSource()) {
+            return null;
+        }
+
+        return $generation instanceof VideoGeneration
+            ? $generation->resultVideo()?->getUrl()
+            : $generation->resultImages()->first()?->getUrl();
+    }
+
+    public function updatedSourceFile(): void
+    {
+        $this->sourceGenerationId = null;
+        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+    }
+
+    public function clearSource(): void
+    {
+        $this->sourceFile = null;
+        $this->sourceGenerationId = null;
+        $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
+        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+    }
+
+    private function selectFirstModel(): void
+    {
+        $firstModel = $this->models()[0] ?? null;
+
+        if ($firstModel !== null) {
+            $this->selectModel($firstModel->id);
+        }
     }
 
     /**
@@ -346,7 +417,9 @@ final class Videos extends Component
         $this->sourceGenerationId = null;
         $this->resetErrorBag();
 
-        unset($this->models, $this->selectedModel, $this->estimatedPrice, $this->durationSeconds, $this->sourceOptions);
+        unset($this->models, $this->selectedMode, $this->selectedModel, $this->estimatedPrice, $this->durationSeconds, $this->sourceOptions, $this->sourcePreviewUrl);
+
+        $this->selectFirstModel();
     }
 
     /**
@@ -356,6 +429,7 @@ final class Videos extends Component
     {
         $this->videoModelId = $videoModelId;
         $this->parameterValues = [];
+        unset($this->selectedModel);
 
         $videoModel = $this->selectedModel();
 
@@ -375,8 +449,9 @@ final class Videos extends Component
     {
         $this->sourceGenerationId = $generationId;
         $this->sourceFile = null;
+        $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
 
-        unset($this->estimatedPrice, $this->durationSeconds);
+        unset($this->sourcePreviewUrl, $this->estimatedPrice, $this->durationSeconds);
     }
 
     /**
@@ -415,8 +490,10 @@ final class Videos extends Component
         $this->sourceFile = null;
         $this->sourceGenerationId = null;
         $this->dispatch('account-updated');
+        $this->dispatch('video-generation-started', generationId: $result->generationId);
+        $this->toast()->success('Генерация запущена')->send();
 
-        unset($this->generations, $this->hasPendingGenerations, $this->estimatedPrice, $this->durationSeconds);
+        unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations, $this->estimatedPrice, $this->durationSeconds);
     }
 
     /**
