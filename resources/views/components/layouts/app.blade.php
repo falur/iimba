@@ -25,7 +25,8 @@
     <body x-data="iimbaTheme()" @class(['flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased', 'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace, 'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace])>
         <header class="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90">
             <div class="mx-auto flex w-full max-w-[1600px] items-center justify-between flex-wrap gap-3 px-4 py-3">
-                <a href="{{ route('home') }}" wire:navigate class="text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                <a href="{{ route('app') }}" wire:navigate class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                    <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                     {{ config('app.name') }}
                 </a>
 
