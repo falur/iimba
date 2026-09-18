@@ -29,7 +29,7 @@
 
     <p class="my-3">
         1.4. Обработка персональных данных Пользователя регулируется
-        <a href="{{ route('legal.personal-data') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">Политикой
+        <a href="{{ route('legal.personal-data') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">Политикой
         в отношении обработки персональных данных</a>, которая является неотъемлемой частью
         настоящих Условий.
     </p>

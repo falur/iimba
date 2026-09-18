@@ -26,9 +26,9 @@
         На этот адрес принимаются претензии по списаниям, заявления о возврате неиспользованного
         остатка баланса, требования по недостаткам услуги и обращения по обработке персональных
         данных. Сроки ответа указаны в
-        <a href="{{ route('legal.terms') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условиях использования</a>
+        <a href="{{ route('legal.terms') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условиях использования</a>
         и в
-        <a href="{{ route('legal.personal-data') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">политике обработки персональных данных</a>.
+        <a href="{{ route('legal.personal-data') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">политике обработки персональных данных</a>.
     </p>
 
     <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Реквизиты</h2>
@@ -72,7 +72,7 @@
 
     <p class="mt-10 text-sm text-zinc-500 dark:text-zinc-400">
         Цены на услуги — на странице
-        <a href="{{ route('prices') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">цен</a>.
+        <a href="{{ route('prices') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">цен</a>.
     </p>
     </div>
 </div>

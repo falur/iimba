@@ -18,7 +18,7 @@
         сервис показывает до его отправки, а фактическая сумма зависит от объёма обработки:
         для переписок — от длины запроса и ответа, для изображений и видео — от выбранных
         параметров. Порядок расчётов описан в разделе 4
-        <a href="{{ route('legal.terms') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условий использования</a>.
+        <a href="{{ route('legal.terms') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условий использования</a>.
     </p>
 
     <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Переписки с языковыми моделями</h2>

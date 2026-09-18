@@ -70,7 +70,9 @@ test('раздел открывается из кабинета и требуе�
     $this->get(route('images.index'))->assertRedirect(route('login'));
 
     $this->actingAs($user)->get(route('app'))->assertOk()->assertSee(route('images.index'), escape: false);
-    $this->actingAs($user)->get(route('images.index'))->assertOk()->assertSeeText('Изображения');
+
+    // Раздел отложен: содержимое приходит догрузкой, первый ответ отдаёт скелетон.
+    expect(deferredPageHtml(route('images.index')))->toContain('Изображения');
 });
 
 test('пустая студия объясняет начало работы и доступ к файлам', function (): void {
@@ -224,7 +226,9 @@ test('чужая генерация отвечает 404', function (): void {
     $stranger = User::factory()->create(['consent_at' => now()]);
     $foreign = ImageGeneration::factory()->create(['user_id' => $stranger->id]);
 
-    $this->actingAs($user)->get(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
+    $this->actingAs($user);
+
+    loadDeferredPage(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
 
     Livewire::actingAs($user)->test(Images::class)
         ->call('openGeneration', $foreign->id)
@@ -241,10 +245,10 @@ test('своя генерация открывается по прямому а�
     $user = imageSectionUser();
     $generation = ImageGeneration::factory()->create(['user_id' => $user->id, 'prompt' => 'Кот в скафандре']);
 
-    $this->actingAs($user)
-        ->get(route('images.show', ['generation' => $generation->id]))
-        ->assertOk()
-        ->assertSeeText('Кот в скафандре');
+    $this->actingAs($user);
+
+    expect(deferredPageHtml(route('images.show', ['generation' => $generation->id])))
+        ->toContain('Кот в скафандре');
 });
 
 test('списание за генерацию в истории операций ведёт на неё ссылкой', function (): void {
@@ -256,8 +260,8 @@ test('списание за генерацию в истории операци�
 
     $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
 
-    $this->actingAs($user)
-        ->get(route('transactions'))
-        ->assertOk()
-        ->assertSee(route('images.show', ['generation' => $generation->id]), escape: false);
+    $this->actingAs($user);
+
+    expect(deferredPageHtml(route('transactions')))
+        ->toContain(route('images.show', ['generation' => $generation->id]));
 });

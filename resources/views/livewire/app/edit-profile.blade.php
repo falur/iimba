@@ -1,5 +1,5 @@
 <div class="mx-auto max-w-xl space-y-6">
-    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" text="Личный кабинет" icon="arrow-left" flat color="zinc" />
+    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" wire:navigate text="Личный кабинет" icon="arrow-left" flat color="zinc" />
     <div>
         <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Мой профиль</h1>
         <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Как к вам обращаться в сервисе.</p>
