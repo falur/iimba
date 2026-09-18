@@ -191,6 +191,34 @@ test('синхронизация каталога доступна только 
         ->assertActionVisible('syncCatalog');
 });
 
+test('администратор меняет порядок моделей каталога перетаскиванием', function (): void {
+    $first = VideoModel::factory()->create(['sort_order' => 1]);
+    $second = VideoModel::factory()->create(['sort_order' => 2]);
+
+    $page = Livewire::actingAs(administrator())->test(ListVideoModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeTrue();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($second->refresh()->sort_order)->toBe(1)
+        ->and($first->refresh()->sort_order)->toBe(2);
+});
+
+test('без права изменения порядок моделей каталога не меняется', function (): void {
+    $first = VideoModel::factory()->create(['sort_order' => 1]);
+    $second = VideoModel::factory()->create(['sort_order' => 2]);
+
+    $page = Livewire::actingAs(videoModelViewer())->test(ListVideoModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeFalse();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($first->refresh()->sort_order)->toBe(1)
+        ->and($second->refresh()->sort_order)->toBe(2);
+});
+
 test('разделы видео стоят в меню панели отдельной группой', function (): void {
     $this->actingAs(administrator());
 

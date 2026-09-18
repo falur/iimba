@@ -8,6 +8,7 @@ use App\Enums\ModelProviderStatus;
 use App\Enums\VideoGenerationMode;
 use App\Models\User;
 use App\Models\VideoModel;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
@@ -96,6 +97,10 @@ final class VideoModelsTable
                     ->falseLabel('Только выключенные'),
             ])
             ->defaultSort('sort_order')
+            ->reorderable(column: 'sort_order')
+            ->reorderRecordsTriggerAction(fn (Action $action, bool $isReordering): Action => $action->tooltip(
+                $isReordering ? 'Сохранить порядок' : 'Изменить порядок',
+            ))
             ->recordActions([
                 EditAction::make()->icon('heroicon-o-pencil-square')->iconButton()->tooltip('Изменить'),
             ]);

@@ -121,6 +121,44 @@ test('без права изменения переключатель актив
     expect($chatModel->refresh()->is_active)->toBeFalse();
 });
 
+test('администратор меняет порядок моделей перетаскиванием', function (): void {
+    $this->actingAs(administrator());
+
+    $first = ChatModel::factory()->create(['sort_order' => 1]);
+    $second = ChatModel::factory()->create(['sort_order' => 2]);
+
+    $page = Livewire::test(ListChatModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeTrue();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($second->refresh()->sort_order)->toBe(1)
+        ->and($first->refresh()->sort_order)->toBe(2);
+});
+
+test('без права изменения порядок моделей перетаскиванием не меняется', function (): void {
+    $user = givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::ChatModelsViewAny,
+        Permission::ChatModelsView,
+    );
+    $first = ChatModel::factory()->create(['sort_order' => 1]);
+    $second = ChatModel::factory()->create(['sort_order' => 2]);
+
+    $this->actingAs($user);
+
+    $page = Livewire::test(ListChatModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeFalse();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($first->refresh()->sort_order)->toBe(1)
+        ->and($second->refresh()->sort_order)->toBe(2);
+});
+
 test('аккаунт с одним правом просмотра список видит, но не меняет и не синхронизирует', function (): void {
     $user = givePermissions(
         User::factory()->withPassword()->create(),
