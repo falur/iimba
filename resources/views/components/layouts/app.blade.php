@@ -19,14 +19,14 @@
         <x-theme-script />
 
         @fonts
-        <tallstackui:setup />
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body x-data="iimbaTheme()" @class(['flex flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased', 'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace, 'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace])>
+    <body x-data="iimbaTheme()" @class(['flex flex-col pb-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)] font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased', 'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace, 'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace])>
         <header class="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90">
             <div class="mx-auto flex w-full max-w-[1600px] items-center justify-between flex-wrap gap-3 px-4 py-3">
-                <a href="{{ route('home') }}" class="text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                <a href="{{ route('app') }}" wire:navigate class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                    <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                     {{ config('app.name') }}
                 </a>
 
@@ -44,13 +44,13 @@
 
         @unless ($chatWorkspace)
         <footer class="border-t border-zinc-200 dark:border-zinc-700 px-4 py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
-            <a href="{{ route('prices') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
+            <a href="{{ route('prices') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
             <span class="mx-2">·</span>
-            <a href="{{ route('contacts') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
+            <a href="{{ route('contacts') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
             <span class="mx-2">·</span>
-            <a href="{{ route('legal.personal-data') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
+            <a href="{{ route('legal.personal-data') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
             <span class="mx-2">·</span>
-            <a href="{{ route('legal.terms') }}" class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
+            <a href="{{ route('legal.terms') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
         </footer>
         @endunless
 

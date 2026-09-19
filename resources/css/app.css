@@ -1,11 +1,16 @@
 @import 'tailwindcss';
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* Точка входа TallStackUI для Tailwind 4: подключает плагины пакета, его тему
+   и сканирование собственных исходников. Готовый файл стилей пакета при этой
+   схеме не подключается — всё собирается сюда, в один файл приложения.
+   Плагин форм заявлен внутри со стратегией `class`; повторять его объявление
+   здесь нельзя, иначе он встанет стратегией по умолчанию и переопределит
+   оформление полей во всём приложении. */
+@import '../../vendor/tallstackui/tallstackui/css/v4.css';
 
 [x-cloak] { display: none !important; }
 
 @source '../views';
-@source '../../vendor/tallstackui/tallstackui/src';
 @source '../../app/Providers/*.php';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 

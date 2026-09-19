@@ -21,6 +21,7 @@ use App\Support\ImageSizeCalculator;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -28,6 +29,7 @@ use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use TallStackUi\Traits\Interactions;
 
 /**
  * Раздел изображений: форма генерации и история с деталями. Пользователь видит
@@ -38,6 +40,7 @@ use Livewire\WithFileUploads;
 #[Title('Изображения')]
 final class Images extends Component
 {
+    use Interactions;
     use WithFileUploads;
 
     /** Открытая генерация; `null` — раздел без деталей. */
@@ -94,6 +97,8 @@ final class Images extends Component
      */
     public function mount(?ImageGeneration $generation = null): void
     {
+        $this->setMode($this->mode);
+
         if (! $generation instanceof ImageGeneration) {
             return;
         }
@@ -199,6 +204,49 @@ final class Images extends Component
             ->find($this->generationId);
     }
 
+    #[Computed]
+    public function sourcePreviewUrl(): ?string
+    {
+        if ($this->sourceFile !== null) {
+            $errors = $this->getErrorBag();
+
+            if (! $errors instanceof MessageBag || $errors->has('sourceFile') || ! $this->sourceFile->isPreviewable()) {
+                return null;
+            }
+
+            $url = $this->sourceFile->temporaryUrl();
+
+            return is_string($url) ? $url : null;
+        }
+
+        if ($this->sourceGenerationId === null) {
+            return null;
+        }
+
+        $generation = ImageGeneration::query()
+            ->with('media')
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->find($this->sourceGenerationId);
+
+        return $generation?->isReusableAsSource() === true
+            ? $generation->resultImages()->first()?->getUrl()
+            : null;
+    }
+
+    public function updatedSourceFile(): void
+    {
+        $this->sourceGenerationId = null;
+        unset($this->sourcePreviewUrl);
+    }
+
+    public function clearSource(): void
+    {
+        $this->sourceFile = null;
+        $this->sourceGenerationId = null;
+        $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
+        unset($this->sourcePreviewUrl);
+    }
+
     /**
      * Есть ли незавершённые генерации: пока они есть, страница опрашивает
      * их состояние.
@@ -225,6 +273,12 @@ final class Images extends Component
         $this->resetErrorBag();
 
         unset($this->models, $this->selectedModel, $this->estimatedPrice, $this->resultSize);
+
+        $firstModel = $this->models()[0] ?? null;
+
+        if ($firstModel !== null) {
+            $this->selectModel($firstModel->id);
+        }
     }
 
     /**
@@ -284,6 +338,8 @@ final class Images extends Component
         $this->sourceFile = null;
         $this->sourceGenerationId = null;
         $this->dispatch('account-updated');
+        $this->dispatch('image-generation-started', generationId: $result->generationId);
+        $this->toast()->success('Генерация запущена')->send();
 
         unset($this->generations, $this->hasPendingGenerations);
     }

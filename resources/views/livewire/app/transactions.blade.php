@@ -1,8 +1,8 @@
 <div class="mx-auto max-w-3xl space-y-6">
-    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" text="Личный кабинет" icon="arrow-left" flat color="zinc" />
+    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" wire:navigate text="Личный кабинет" icon="arrow-left" flat color="zinc" />
     <div>
         <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">История транзакций</h1>
-        <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Пополнения, списания за генерации, уточнения по сверке и корректировки баланса.</p>
+        <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Пополнения, списания за генерации, уточнения по сверке, корректировки баланса, возвраты средств и удержанные при них комиссии платёжного сервиса.</p>
     </div>
     <x-card round="2xl" bordered paddingless>
         <ul class="divide-y divide-zinc-100 dark:divide-zinc-700">
@@ -12,9 +12,9 @@
                     <div class="min-w-0 space-y-1">
                         @if ($operation->type->refersToGeneration())
                             @if ($message instanceof \App\Models\ChatMessage && $message->chat?->user_id === $accountId)
-                                <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" class="block truncate font-medium text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
+                                <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
                             @elseif ($message instanceof \App\Models\ImageGeneration && $message->user_id === $accountId)
-                                <a href="{{ route('images.show', ['generation' => $message->id]) }}" class="block truncate font-medium text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
+                                <a href="{{ route('images.show', ['generation' => $message->id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
                             @else
                                 <p class="font-medium text-zinc-900 dark:text-zinc-100">Генерация недоступна</p>
                             @endif

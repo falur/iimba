@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Image\CompleteImageGeneration;
 use App\Actions\Image\RunImageGeneration;
+use App\Data\Image\ImageModelParameterData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\MediaGenerationStatus;
@@ -70,7 +71,9 @@ test('раздел открывается из кабинета и требуе�
     $this->get(route('images.index'))->assertRedirect(route('login'));
 
     $this->actingAs($user)->get(route('app'))->assertOk()->assertSee(route('images.index'), escape: false);
-    $this->actingAs($user)->get(route('images.index'))->assertOk()->assertSeeText('Изображения');
+
+    // Раздел отложен: содержимое приходит догрузкой, первый ответ отдаёт скелетон.
+    expect(deferredPageHtml(route('images.index')))->toContain('Изображения');
 });
 
 test('пустая студия объясняет начало работы и доступ к файлам', function (): void {
@@ -81,6 +84,74 @@ test('пустая студия объясняет начало работы и 
         ->assertSeeText('Написать промпт')
         ->assertSeeText('Для этого режима пока нет доступных моделей.')
         ->assertSeeText('Файлы доступны всем, у кого есть ссылка');
+});
+
+test('первая доступная модель выбрана при открытии вместе с параметрами и ценой', function (): void {
+    ImageModel::factory()->create(['sort_order' => 0, 'is_active' => false]);
+    ImageModel::factory()->withoutPriceRule()->create(['sort_order' => 1]);
+    $other = ImageModel::factory()->create(['sort_order' => 20]);
+    $first = ImageModel::factory()->create(['sort_order' => 10, 'markup_percent' => 100]);
+
+    Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->assertSet('imageModelId', $first->id)
+        ->assertSet('parameterValues.'.ImageParameter::ImageSize->value, 'square_hd')
+        ->assertSet('estimatedPrice', 800)
+        ->assertSeeText(Money::format(800))
+        ->call('selectModel', $other->id)
+        ->set('prompt', 'Мой выбор модели')
+        ->assertSet('imageModelId', $other->id);
+});
+
+test('смена режима выбирает первую модель этого режима и сбрасывает старые параметры', function (): void {
+    $createModel = ImageModel::factory()->create();
+    ImageModel::factory()->imageEdit()->create(['sort_order' => 20]);
+    $editModel = ImageModel::factory()->imageEdit()->withResolutionMultiplier()->create(['sort_order' => 10]);
+
+    Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->assertSet('imageModelId', $createModel->id)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->assertSet('imageModelId', $editModel->id)
+        ->assertSet('parameterValues', ['resolution' => '1K'])
+        ->call('setMode', ImageGenerationMode::TextToImage->value)
+        ->assertSet('imageModelId', $createModel->id)
+        ->assertSet('parameterValues.'.ImageParameter::ImageSize->value, 'square_hd');
+});
+
+test('режим без доступных моделей остаётся без выбранной модели и цены', function (): void {
+    ImageModel::factory()->create();
+
+    Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->assertSet('imageModelId', null)
+        ->assertSet('parameterValues', [])
+        ->assertSet('estimatedPrice', null)
+        ->assertSeeText('Для этого режима пока нет доступных моделей.');
+});
+
+test('смена модели заполняет все её параметры и сбрасывает количество изображений', function (): void {
+    $first = ImageModel::factory()->create();
+    $second = ImageModel::factory()->create([
+        'parameters' => [
+            new ImageModelParameterData(name: ImageParameter::ImageSize, values: ['landscape_16_9', 'square_hd']),
+            new ImageModelParameterData(name: ImageParameter::OutputFormat, values: ['webp', 'jpeg']),
+        ],
+    ]);
+
+    $component = Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->set('imagesCount', 2)
+        ->call('selectModel', $second->id)
+        ->assertSet('parameterValues', ['image_size' => 'landscape_16_9', 'output_format' => 'webp'])
+        ->assertSet('imagesCount', 1)
+        ->assertDontSee('id="select-clear"', escape: false)
+        ->set('parameterValues.image_size', 'square_hd')
+        ->set('parameterValues.output_format', 'jpeg')
+        ->set('prompt', 'Пейзаж')
+        ->assertSet('parameterValues', ['image_size' => 'square_hd', 'output_format' => 'jpeg'])
+        ->call('selectModel', $first->id)
+        ->call('selectModel', $second->id)
+        ->assertSet('parameterValues', ['image_size' => 'landscape_16_9', 'output_format' => 'webp']);
+
+    $component->assertSee('wire:key="image-parameters-'.$second->id.'"', escape: false);
 });
 
 test('режим создания проходится от выбора модели до скачивания результата', function (): void {
@@ -108,7 +179,10 @@ test('режим создания проходится от выбора мод�
     expect($generation->status)->toBe(MediaGenerationStatus::Queued)
         ->and($generation->mode)->toBe(ImageGenerationMode::TextToImage);
 
-    $component->assertSee('В очереди')
+    $component->assertDispatched('image-generation-started', generationId: $generation->id)
+        ->assertDispatched('ts-ui:toast')
+        ->assertSee('id="image-generation-'.$generation->id.'"', escape: false)
+        ->assertSee('В очереди')
         ->assertDontSeeText('Всё начинается с идеи')
         ->assertSee('Открыть генерацию №'.$generation->id);
 
@@ -154,6 +228,7 @@ test('режим изменения принимает загруженный ф
     $component->call('reuseGeneration', $ready->id)
         ->assertSet('mode', ImageGenerationMode::ImageEdit->value)
         ->assertSet('sourceGenerationId', $ready->id)
+        ->assertSet('imageModelId', $imageEdit->id)
         ->assertDispatched('image-source-selected')
         ->assertSet('showGeneration', false)
         ->call('selectModel', $imageEdit->id)
@@ -165,6 +240,64 @@ test('режим изменения принимает загруженный ф
 
     expect($reused->sourceImage())->not->toBeNull()
         ->and($reused->id)->not->toBe($ready->id);
+});
+
+test('исходное изображение показывает предпросмотр и удаляется из формы', function (): void {
+    $component = Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->assertSeeText('Перетащите изображение сюда')
+        ->set('sourceFile', UploadedFile::fake()->image('source.png'))
+        ->assertHasNoErrors()
+        ->assertSee('alt="Выбранное исходное изображение"', escape: false)
+        ->assertSeeText('source.png');
+
+    expect($component->get('sourcePreviewUrl'))->toContain('/preview-file/');
+
+    $component->call('clearSource')
+        ->assertSet('sourceFile', null)
+        ->assertSet('sourceGenerationId', null)
+        ->assertDontSee('alt="Выбранное исходное изображение"', escape: false);
+});
+
+test('результат из истории виден в форме и заменяется загрузкой', function (): void {
+    fakeSectionProvider();
+    $user = imageSectionUser();
+    $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
+
+    $component = Livewire::actingAs($user)->test(Images::class)
+        ->call('reuseGeneration', $generation->id)
+        ->assertSee('alt="Выбранное исходное изображение"', escape: false);
+
+    expect($component->get('sourcePreviewUrl'))->toBe($generation->resultImages()->first()?->getUrl());
+
+    $component->set('sourceFile', UploadedFile::fake()->image('replacement.png'))
+        ->assertSet('sourceGenerationId', null)
+        ->assertSeeText('replacement.png')
+        ->call('setMode', ImageGenerationMode::TextToImage->value)
+        ->assertSet('sourceFile', null)
+        ->assertDontSee('alt="Выбранное исходное изображение"', escape: false);
+});
+
+test('неподходящий файл не рендерит предпросмотр и может быть убран', function (): void {
+    Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->set('sourceFile', UploadedFile::fake()->create('document.pdf', 10, 'application/pdf'))
+        ->assertHasErrors('sourceFile')
+        ->assertDontSee('alt="Выбранное исходное изображение"', escape: false)
+        ->call('clearSource')
+        ->assertHasNoErrors();
+});
+
+test('предпросмотр не раскрывает чужую генерацию', function (): void {
+    fakeSectionProvider();
+    $generation = completeGeneration(ImageGeneration::factory()->create());
+
+    $component = Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->call('setMode', ImageGenerationMode::ImageEdit->value)
+        ->set('sourceGenerationId', $generation->id);
+
+    expect($component->get('sourcePreviewUrl'))->toBeNull();
+    $component->assertDontSee('alt="Выбранное исходное изображение"', escape: false);
 });
 
 test('примерная цена пересчитывается при смене количества изображений', function (): void {
@@ -186,7 +319,22 @@ test('отказ показывается формулировкой причи�
         ->call('selectModel', $imageModel->id)
         ->set('prompt', 'Кот в скафандре')
         ->call('startGeneration')
-        ->assertHasErrors('prompt');
+        ->assertHasErrors('prompt')
+        ->assertNotDispatched('image-generation-started')
+        ->assertNotDispatched('ts-ui:toast');
+
+    expect(ImageGeneration::query()->count())->toBe(0);
+});
+
+test('пустой промпт не запускает переход к истории и уведомление об успехе', function (): void {
+    $model = ImageModel::factory()->create();
+
+    Livewire::actingAs(imageSectionUser())->test(Images::class)
+        ->call('selectModel', $model->id)
+        ->call('startGeneration')
+        ->assertHasErrors('prompt')
+        ->assertNotDispatched('image-generation-started')
+        ->assertNotDispatched('ts-ui:toast');
 
     expect(ImageGeneration::query()->count())->toBe(0);
 });
@@ -224,7 +372,9 @@ test('чужая генерация отвечает 404', function (): void {
     $stranger = User::factory()->create(['consent_at' => now()]);
     $foreign = ImageGeneration::factory()->create(['user_id' => $stranger->id]);
 
-    $this->actingAs($user)->get(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
+    $this->actingAs($user);
+
+    loadDeferredPage(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
 
     Livewire::actingAs($user)->test(Images::class)
         ->call('openGeneration', $foreign->id)
@@ -241,10 +391,10 @@ test('своя генерация открывается по прямому а�
     $user = imageSectionUser();
     $generation = ImageGeneration::factory()->create(['user_id' => $user->id, 'prompt' => 'Кот в скафандре']);
 
-    $this->actingAs($user)
-        ->get(route('images.show', ['generation' => $generation->id]))
-        ->assertOk()
-        ->assertSeeText('Кот в скафандре');
+    $this->actingAs($user);
+
+    expect(deferredPageHtml(route('images.show', ['generation' => $generation->id])))
+        ->toContain('Кот в скафандре');
 });
 
 test('списание за генерацию в истории операций ведёт на неё ссылкой', function (): void {
@@ -256,8 +406,8 @@ test('списание за генерацию в истории операци�
 
     $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
 
-    $this->actingAs($user)
-        ->get(route('transactions'))
-        ->assertOk()
-        ->assertSee(route('images.show', ['generation' => $generation->id]), escape: false);
+    $this->actingAs($user);
+
+    expect(deferredPageHtml(route('transactions')))
+        ->toContain(route('images.show', ['generation' => $generation->id]));
 });

@@ -81,7 +81,9 @@ final class CompleteImageGeneration
     }
 
     /**
-     * Завершение генерации под уже взятой блокировкой.
+     * Завершение генерации под уже взятой блокировкой. Оборвавшаяся связь
+     * с провайдером генерацию не завершает: шаг остаётся несостоявшимся,
+     * запись — в выполнении, и задача опроса возвращается к ней снова.
      */
     private function complete(int $generationId): void
     {
@@ -101,6 +103,10 @@ final class CompleteImageGeneration
         );
 
         if (! $result->isCompleted) {
+            if ($result->failureReason?->isConnectionFailure() === true) {
+                return;
+            }
+
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
                 reason: $this->failureReason($result->failureReason),
@@ -112,6 +118,10 @@ final class CompleteImageGeneration
         $paths = $this->download($result->files);
 
         if ($paths instanceof MediaFailureReason) {
+            if ($paths->isConnectionFailure()) {
+                return;
+            }
+
             $this->failImageGeneration->handle(
                 generationId: $generation->id,
                 reason: $this->failureReason($paths),

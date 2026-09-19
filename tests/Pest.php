@@ -8,6 +8,8 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Permission as PermissionRecord;
 use Tests\TestCase;
 
@@ -165,4 +167,57 @@ function phpstanFixtureLineOf(string $fixture, string $code): int
     }
 
     throw new RuntimeException('Фрагмент не найден в фикстуре '.$fixture.': '.$code);
+}
+
+/**
+ * Догрузка отложенной страницы: второй запрос, которым браузер забирает
+ * настоящее содержимое вместо скелетона. Первый ответ приходит раскладкой
+ * с заглушкой, поэтому `mount()` страницы выполняется только здесь —
+ * и отказ по чужой записи приходит тоже отсюда.
+ */
+function loadDeferredPage(string $url): TestResponse
+{
+    $placeholder = test()->get($url);
+
+    $placeholder->assertOk();
+
+    $html = (string) $placeholder->getContent();
+    $callAt = strpos($html, '__lazyLoad');
+
+    if ($callAt === false) {
+        throw new RuntimeException('Страница не отложена — догружать нечего: '.$url);
+    }
+
+    preg_match('/__lazyLoad\((?:&#039;|\x27)(?<params>[^&\x27]+)/', substr($html, $callAt), $call);
+
+    $snapshotAt = strrpos(substr($html, 0, $callAt), 'wire:snapshot="');
+
+    if ($snapshotAt === false || ! isset($call['params'])) {
+        throw new RuntimeException('Заглушка не несёт снимка отложенного компонента: '.$url);
+    }
+
+    $snapshotFrom = $snapshotAt + strlen('wire:snapshot="');
+    $snapshotTo = (int) strpos($html, '"', $snapshotFrom);
+
+    return test()
+        ->withHeaders(['X-Livewire' => '', 'Referer' => $url])
+        ->postJson(Livewire::getUpdateUri(), [
+            'components' => [[
+                'snapshot' => html_entity_decode(substr($html, $snapshotFrom, $snapshotTo - $snapshotFrom), ENT_QUOTES),
+                'updates' => [],
+                'calls' => [['method' => '__lazyLoad', 'params' => [$call['params']]]],
+            ]],
+        ]);
+}
+
+/**
+ * Разметка отложенной страницы, пришедшая догрузкой.
+ */
+function deferredPageHtml(string $url): string
+{
+    $content = loadDeferredPage($url);
+
+    $content->assertOk();
+
+    return (string) $content->json('components.0.effects.html');
 }

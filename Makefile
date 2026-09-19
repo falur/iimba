@@ -6,7 +6,7 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
+.PHONY: help init up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -60,6 +60,17 @@ editor-portable: ## Проверить выносимость пакета ре�
 		npm run typecheck; \
 		npm test; \
 		npm run build'
+
+# Быстрый прогон для работы: около двух минут против пяти с половиной. Тесты
+# правил статического анализа пропускаются — каждая поднимает PHPStan отдельным
+# процессом, и старт занимает семь секунд при долях секунды на сам разбор.
+#
+# Параллельный прогон изредка падает сам по себе: процессы делят каталог
+# скомпилированных шаблонов и тестовые базы, и при пересоздании процесса один
+# уносит каталог другого. Падение такого рода перепроверяется повтором.
+# Обязательный набор `make qa` идёт в один поток и этой особенности лишён.
+test: ## Быстро прогнать тесты без проверок правил статического анализа
+	$(RUN) app composer test
 
 artisan: ## Выполнить artisan-команду: make artisan ARGS="migrate:status"
 	$(RUN) app php artisan $(ARGS)

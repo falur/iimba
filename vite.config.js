@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
@@ -12,6 +14,28 @@ const hostPort = Number(process.env.VITE_PORT ?? 5173);
 // приложения ограничены `tests/Frontend`, а формат и линт корень не задаёт —
 // Vite+ подмешивает корневой блок в запуск внутри рабочего пространства,
 // и запрет `packages/**` здесь отключил бы собственные проверки пакета.
+
+// Скрипты TallStackUI собираются в бандл приложения, а не запрашиваются
+// маршрутом пакета: иначе каждый из них занимал бы обработчик PHP на первой
+// загрузке страницы. Имена файлов в поставке несут отпечаток содержимого
+// и меняются с каждым выпуском, поэтому пути берутся из её же перечня сборки:
+// в `app.js` остаются постоянные имена, а подстановка обновляется сама.
+// Путь отсчитывается от самого конфига, а не от рабочего каталога: команды
+// пакета редактора запускаются из его каталога, а Vite+ подмешивает
+// в них корневой блок, и относительный путь до поставки там не нашёлся бы.
+const tallStackUiDistribution = resolve(import.meta.dirname, 'vendor/tallstackui/tallstackui/dist');
+
+const tallStackUiModules = Object.fromEntries(
+    Object.entries(
+        JSON.parse(readFileSync(`${tallStackUiDistribution}/.vite/manifest.json`, 'utf8')),
+    )
+        .filter(([, entry]) => entry.isEntry)
+        .map(([name, entry]) => [
+            name.replace(/^js\//, '').replace(/\.js$/, ''),
+            resolve(tallStackUiDistribution, entry.file),
+        ]),
+);
+
 export default defineConfig({
     // Корень рабочего пространства — сам сайт: без этой строки `vp build`
     // и `vp dev` требуют явно назвать пакет, потому что рядом лежит ещё один.
@@ -29,6 +53,10 @@ export default defineConfig({
         }),
         tailwindcss(),
     ]),
+    resolve: {
+        alias: tallStackUiModules,
+    },
+
     // Тесты приложения — чистая логика его скриптов: лендинга и адаптера
     // данных редактора.
     test: {

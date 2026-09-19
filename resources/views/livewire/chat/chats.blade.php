@@ -44,12 +44,21 @@
                 <x-button x-on:click="historyOpen = ! historyOpen" icon="bars-3" aria-label="Открыть историю чатов" x-bind:aria-expanded="historyOpen" flat color="zinc" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800! size-11 shrink-0 p-2.5! lg:hidden [&_svg]:size-6!" />
                 <div class="min-w-0">
                     <h1 class="truncate text-sm font-semibold text-slate-900 dark:text-zinc-100">{{ $this->selectedChat?->title ?? 'Чаты' }}</h1>
-                    <p class="mt-1 truncate text-xs text-slate-500 dark:text-zinc-400">{{ $this->selectedChat?->chatModel->displayName() ?? 'Все ваши нейросети в одном месте' }}</p>
+                    @if ($this->selectedChat !== null)
+                        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-zinc-400">
+                            <x-button wire:click="openSettings" flat color="zinc" aria-label="Выбрать модель" :title="$this->selectedChat->chatModel->displayName()" class="max-w-full justify-start! gap-1! p-0! text-xs! font-normal! text-slate-500! dark:text-zinc-400!">
+                                <span class="truncate">{{ $this->selectedChat->chatModel->displayName() }}</span>
+                                <x-icon name="chevron-down" class="size-3 shrink-0" />
+                            </x-button>
+                            <span class="whitespace-nowrap">· Контекст: {{ $this->selectedChat->context_depth === 0 ? 'выкл.' : $this->selectedChat->context_depth }}</span>
+                        </div>
+                    @else
+                        <p class="mt-1 truncate text-xs text-slate-500 dark:text-zinc-400">Все ваши нейросети в одном месте</p>
+                    @endif
                 </div>
             </div>
             @if ($this->selectedChat !== null)
                 <div class="flex shrink-0 items-center gap-1">
-                    <x-button wire:click="openSettings" icon="adjustments-horizontal" aria-label="Настройки чата" title="Настройки чата" flat color="zinc" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800! size-11 p-2.5! [&_svg]:size-6!" />
                     <x-dropdown>
                         <x-slot:action><x-button x-on:click="show = !show" icon="ellipsis-horizontal" aria-label="Действия с чатом" flat color="zinc" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800! size-11 p-2.5! [&_svg]:size-6!" /></x-slot:action>
                         <x-dropdown.items wire:click="openRenaming" text="Переименовать" icon="pencil" />
@@ -60,13 +69,14 @@
         </header>
 
         @if ($this->selectedChat === null)
-            <div class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center">
-                <div class="mb-6 flex size-16 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"><x-icon name="sparkles" class="size-8" /></div>
+            <div class="flex min-h-0 flex-1 flex-col items-center justify-start overflow-y-auto px-6 py-8 text-center lg:justify-center lg:py-10">
+                <div class="mb-6 flex size-16 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"><x-icon name="sparkles" class="size-8" /></div>
                 <p class="mb-3 text-xs font-semibold tracking-widest text-indigo-500 uppercase">Пространство для ваших идей</p>
                 <h2 class="text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-4xl">С чего начнём?</h2>
                 <p class="mt-4 max-w-md text-sm leading-7 text-slate-500 dark:text-zinc-400">Разобраться в сложном, придумать новое или найти нужные слова. Выберите модель и начните разговор.</p>
                 <div class="mt-7"><x-button wire:click="openCreation" text="Создать чат" icon="plus" round="xl" /></div>
-                <div class="mt-12 grid w-full max-w-2xl gap-3 text-left sm:grid-cols-3">
+                <x-recent-chats :chats="$this->chats" />
+                <div class="mt-12 grid w-full max-w-2xl shrink-0 gap-3 text-left sm:grid-cols-3">
                     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 p-5"><x-icon name="pencil-square" class="mb-3 size-5 text-indigo-500" /><p class="text-sm font-medium">Тексты и идеи</p><p class="mt-2 text-xs leading-5 text-slate-500 dark:text-zinc-400">От первого наброска до готового текста</p></div>
                     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 p-5"><x-icon name="code-bracket" class="mb-3 size-5 text-indigo-500" /><p class="text-sm font-medium">Код и задачи</p><p class="mt-2 text-xs leading-5 text-slate-500 dark:text-zinc-400">Разобрать ошибку и найти решение</p></div>
                     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 p-5"><x-icon name="academic-cap" class="mb-3 size-5 text-indigo-500" /><p class="text-sm font-medium">Новые знания</p><p class="mt-2 text-xs leading-5 text-slate-500 dark:text-zinc-400">Понятные объяснения сложных вещей</p></div>
@@ -123,18 +133,17 @@
             <div class="shrink-0 bg-white dark:bg-zinc-900 px-4 pt-3 pb-4 sm:px-8 sm:pb-5">
                 <div class="mx-auto max-w-3xl">
                     @if ($this->canSendMessages)
-                        <form wire:submit="sendMessage" class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 shadow-sm transition focus-within:border-indigo-300 dark:focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-50 dark:focus-within:ring-indigo-500/20 [&_div:has(>textarea)]:ring-0!">
-                            <x-textarea wire:model="draft" aria-label="Сообщение" rows="2" maxlength="20000" placeholder="Напишите сообщение…" :disabled="$isGenerating" class="min-h-24 max-h-48 border-0! px-3! py-3! text-base! leading-7! text-slate-800! dark:text-zinc-200! shadow-none! ring-0! placeholder:text-slate-400 focus:ring-0!" x-on:keydown.enter="if (!$event.shiftKey && !$event.isComposing && window.matchMedia('(pointer: fine)').matches) { $event.preventDefault(); if ($el.value.trim()) $el.form.requestSubmit(); }" />
-                            <div class="mt-2 flex items-center justify-between gap-3">
-                                <span class="pl-3 text-sm text-slate-500 dark:text-zinc-400">Контекст: {{ $this->selectedChat->context_depth === 0 ? 'отключён' : $this->selectedChat->context_depth . ' сообщ.' }}</span>
-                                @if ($isGenerating)
-                                    <x-button type="button" wire:click="stopGeneration" text="Остановить" icon="stop" color="zinc" round="xl" sm />
-                                @else
-                                    <x-button type="submit" icon="arrow-up" aria-label="Отправить" title="Отправить" round="xl" wire:loading.attr="disabled" wire:target="sendMessage" />
-                                @endif
+                        <form wire:submit="sendMessage" class="flex items-center gap-1 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-sm focus-within:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900 [&_div:has(>textarea)]:ring-0!">
+                            <div class="min-w-0 flex-1">
+                                <x-textarea id="chat-draft" wire:model="draft" aria-label="Сообщение" rows="1" maxlength="20000" placeholder="Напишите сообщение…" :disabled="$isGenerating" class="h-11! min-h-0! border-0! px-2! py-2! text-base! leading-7! shadow-none! ring-0!" x-on:keydown.enter="if (!$event.shiftKey && !$event.isComposing && window.matchMedia('(pointer: fine)').matches) { $event.preventDefault(); if ($el.value.trim()) $el.form.requestSubmit(); }" />
                             </div>
+                            <x-button type="button" x-on:click="$wire.showComposer = true" icon="arrows-pointing-out" aria-label="Развернуть поле сообщения" title="Развернуть поле сообщения" flat color="zinc" class="size-11 shrink-0 p-2.5! dark:text-zinc-300! dark:[&_svg]:text-zinc-300!" :disabled="$isGenerating" />
+                            @if ($isGenerating)
+                                <x-button type="button" wire:click="stopGeneration" icon="stop" aria-label="Остановить" title="Остановить" color="zinc" round="xl" class="size-11 shrink-0 p-2.5!" />
+                            @else
+                                <x-button type="submit" icon="arrow-up" aria-label="Отправить" title="Отправить" round="xl" class="size-11 shrink-0 p-2.5!" wire:loading.attr="disabled" wire:target="sendMessage" />
+                            @endif
                         </form>
-                        <p class="mt-3 text-center text-sm leading-5 text-slate-500 dark:text-zinc-400"><span class="hidden sm:inline">Enter — отправить · Shift + Enter — новая строка. </span>Оплата по фактическому расходу токенов.</p>
                     @else
                         <x-alert title="Модель недоступна" text="Переписка доступна для чтения. Выберите другую модель в настройках чата, чтобы продолжить." icon="exclamation-triangle" color="amber" light />
                     @endif
@@ -142,6 +151,18 @@
             </div>
         @endif
     </section>
+
+    <x-modal id="message-composer" wire="showComposer" title="Сообщение" size="full">
+        <form wire:submit="sendMessage" x-data x-trap.noscroll="$wire.showComposer" class="flex min-h-[calc(100dvh-5.25rem)] flex-col gap-4">
+            <div class="flex-1">
+                <x-textarea id="expanded-chat-draft" wire:model="draft" aria-label="Сообщение на весь экран" maxlength="20000" placeholder="Напишите сообщение…" class="h-[calc(100dvh-13rem)]! min-h-40 text-base!" />
+            </div>
+            <div class="flex justify-end gap-2 pb-[env(safe-area-inset-bottom)]">
+                <x-button type="button" x-on:click="$wire.showComposer = false" text="Свернуть" icon="arrows-pointing-in" flat color="zinc" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300!" />
+                <x-button type="submit" text="Отправить" icon="arrow-up" wire:loading.attr="disabled" wire:target="sendMessage" />
+            </div>
+        </form>
+    </x-modal>
 
     <x-modal wire="showCreation" title="Новый чат" center="md" size="2xl" scrollable>
         @if ($models === [])

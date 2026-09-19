@@ -58,7 +58,10 @@ return [
     |
     */
 
-    'component_placeholder' => null, // Example: 'placeholders::skeleton'
+    // Общая заглушка отложенных страниц. Скелетон один на всё приложение:
+    // страница, помеченная отложенной в `routes/web.php`, отвечает им сразу
+    // и догружает себя вторым запросом.
+    'component_placeholder' => 'livewire.placeholders.skeleton',
 
     /*
     |---------------------------------------------------------------------------
@@ -141,7 +144,7 @@ return [
         'directory' => null,                                  // Example: 'tmp'                     | Default: 'livewire-tmp'
         'middleware' => null,                                 // Example: 'throttle:5,1'            | Default: 'throttle:60,1'
         'preview_mimes' => [                                  // Supported file types for temporary pre-signed file URLs...
-            'png', 'gif', 'bmp', 'svg', 'wav', 'mp4',
+            'png', 'gif', 'bmp', 'svg', 'wav', 'mp4', 'webm',
             'mov', 'avi', 'wmv', 'mp3', 'm4a',
             'jpg', 'jpeg', 'mpga', 'webp', 'wma',
         ],
@@ -201,7 +204,8 @@ return [
 
     'navigate' => [
         'show_progress_bar' => true,
-        'progress_bar_color' => '#2299dd',
+        // Индиговый акцент оформления страниц: синий по умолчанию с ним расходится.
+        'progress_bar_color' => '#4f46e5',
     ],
 
     /*

@@ -49,8 +49,12 @@ services:
             - 'php artisan migrate --force && php artisan update:migrate --no-interaction'
         restart: 'no'
 
+    # Кэши фреймворка собираются при старте каждой службы, а не в образе: часть
+    # из них запекает значения окружения, которых во время сборки ещё нет.
+    # Службы не делят файловую систему, поэтому каждая греет свой набор сама.
     app:
         <<: *app
+        command: ['sh', '-c', 'php artisan optimize && exec php-fpm -F']
         depends_on:
             migrations:
                 condition: service_completed_successfully
@@ -73,7 +77,7 @@ services:
 
     horizon:
         <<: *app
-        command: ['php', 'artisan', 'horizon']
+        command: ['sh', '-c', 'php artisan optimize && exec php artisan horizon']
         stop_signal: SIGTERM
         stop_grace_period: 60s
         depends_on:
@@ -88,7 +92,7 @@ services:
 
     scheduler:
         <<: *app
-        command: ['php', 'artisan', 'schedule:work']
+        command: ['sh', '-c', 'php artisan optimize && exec php artisan schedule:work']
         stop_grace_period: 60s
         depends_on:
             migrations:
@@ -104,6 +108,11 @@ services:
             TZ: '${APP_TIMEZONE:-Europe/Moscow}'
             APP_DOMAIN: '${APP_DOMAIN:?не задан домен}'
             ACME_EMAIL: '${ACME_EMAIL:?не задана почта для ACME}'
+            # Модуль brotli в образе установлен, но по умолчанию не загружается:
+            # директива `load_module` живёт в головном файле конфигурации, и образ
+            # собирает его по этому перечню. Без переменной Angie не узнаёт
+            # директиву `brotli` из шаблона проекта и вовсе не запустится.
+            ANGIE_LOAD_MODULES: brotli
         ports:
             - '80:80'
             - '443:443'

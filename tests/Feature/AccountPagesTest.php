@@ -20,6 +20,24 @@ test('страницы аккаунта требуют входа и запол�
         ->get(route($route))->assertOk();
 })->with(['profile.edit', 'transactions']);
 
+test('карточки доступных разделов целиком являются ссылками с подписью открыть', function (): void {
+    $this->actingAs(User::factory()->create());
+    $response = $this->get(route('app'))->assertOk();
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
+    $xpath = new DOMXPath($document);
+
+    foreach (['chats.index', 'images.index', 'videos.index'] as $route) {
+        $cards = $xpath->query('//section[@aria-label="Разделы генерации"]//a[@href="'.route($route).'"]');
+        expect($cards)->not->toBeFalse();
+        expect($cards->length)->toBe(1);
+        $card = $cards->item(0);
+        expect($card?->textContent)->toContain('Открыть');
+        expect($xpath->query('.//h2', $card)?->length)->toBe(1);
+        expect($xpath->query('.//a | .//button', $card)?->length)->toBe(0);
+    }
+});
+
 test('профиль сохраняет имя только текущего пользователя и не меняет почту или согласие', function (): void {
     $user = User::factory()->create(['name' => 'Анна']);
     $other = User::factory()->create(['name' => 'Пётр']);
@@ -109,3 +127,29 @@ test('списание остаётся в истории после удале�
 
     Livewire::test(Transactions::class)->assertSeeText('−1,23 ₽')->assertSeeText('Генерация недоступна');
 });
+
+test('аватар меню показывает инициалы имени без внешнего сервиса', function (string $name, string $initials): void {
+    $this->actingAs(User::factory()->create(['name' => $name]));
+
+    Livewire::test(AccountHeader::class)
+        ->assertSeeText($initials)
+        ->assertSeeHtml('aria-label="Меню аккаунта"')
+        ->assertDontSee('ui-avatars.com')
+        ->assertDontSee('gravatar.com');
+})->with([
+    ['Анна Петрова', 'АП'],
+    ['  анна   петрова  ', 'АП'],
+    ['Анна', 'А'],
+    ['123', '1'],
+]);
+
+test('логотип в шапке разделов ведёт в личный кабинет', function (string $route): void {
+    $this->actingAs(User::factory()->create());
+    $response = $this->get(route($route))->assertOk();
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
+    $xpath = new DOMXPath($document);
+
+    expect($xpath->evaluate('string((//header//a)[1]/@href)'))->toBe(route('app'));
+    expect($xpath->evaluate('string((//header//a)[1]/img/@src)'))->toBe('/favicon.svg?v=2');
+})->with(['app', 'chats.index', 'images.index', 'videos.index']);

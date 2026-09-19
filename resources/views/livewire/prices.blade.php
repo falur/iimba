@@ -9,7 +9,7 @@
 
     <p class="my-3">
         Расчёты ведутся в рублях с внутреннего баланса: пополняете его на любую сумму
-        от {{ Money::format(\App\Livewire\Prices::MINIMUM_TOP_UP) }} и платите только за то,
+        от {{ Money::format($this->minimumTopUp) }} и платите только за то,
         что использовали. Подписки нет, неиспользованный остаток не сгорает.
     </p>
 
@@ -18,7 +18,7 @@
         сервис показывает до его отправки, а фактическая сумма зависит от объёма обработки:
         для переписок — от длины запроса и ответа, для изображений и видео — от выбранных
         параметров. Порядок расчётов описан в разделе 4
-        <a href="{{ route('legal.terms') }}" class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условий использования</a>.
+        <a href="{{ route('legal.terms') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">условий использования</a>.
     </p>
 
     <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Переписки с языковыми моделями</h2>

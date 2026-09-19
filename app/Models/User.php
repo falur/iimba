@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
@@ -37,6 +38,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, BalanceOperation> $balanceOperations
+ * @property-read Collection<int, Payment> $payments
+ * @property-read Collection<int, PaymentRefund> $paymentRefunds
  * @property-read Collection<int, ImageGeneration> $imageGenerations
  * @property-read Collection<int, VideoGeneration> $videoGenerations
  */
@@ -81,6 +84,27 @@ class User extends Authenticatable implements HasName
     public function balanceOperations(): HasMany
     {
         return $this->hasMany(BalanceOperation::class);
+    }
+
+    /**
+     * Платежи пополнения аккаунта.
+     *
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * Возвраты по платежам аккаунта: и запущенные администратором,
+     * и сделанные в кабинете провайдера.
+     *
+     * @return HasManyThrough<PaymentRefund, Payment, $this>
+     */
+    public function paymentRefunds(): HasManyThrough
+    {
+        return $this->hasManyThrough(related: PaymentRefund::class, through: Payment::class);
     }
 
     /**

@@ -64,6 +64,8 @@ final class Chats extends Component
 
     public bool $showSettings = false;
 
+    public bool $showComposer = false;
+
     #[Validate('required|string|min:1|max:20000', as: 'сообщение')]
     public string $draft = '';
 
@@ -237,6 +239,20 @@ final class Chats extends Component
         unset($this->chats, $this->selectedChat, $this->canSendMessages);
     }
 
+    public function saveContextDepth(UpdateChatSettings $updateChatSettings): void
+    {
+        $chat = $this->requireChat();
+
+        $this->validateOnly('settingsContextDepth');
+
+        $updateChatSettings->handle(chat: $chat, data: new ChatSettingsData(
+            chatModelId: $chat->chat_model_id,
+            contextDepth: $this->settingsContextDepth,
+        ));
+
+        unset($this->selectedChat);
+    }
+
     public function deleteChat(DeleteChat $deleteChat): RedirectResponse
     {
         $deleteChat->handle($this->requireChat());
@@ -259,6 +275,7 @@ final class Chats extends Component
 
         $this->validateOnly('draft');
 
+        $this->showComposer = false;
         $this->pendingQuestion = $this->draft;
         $this->draft = '';
         $this->isGenerating = true;

@@ -43,6 +43,16 @@ final class VideoModelPolicy extends ResourcePolicy
     }
 
     /**
+     * Порядок показа моделей задаётся перетаскиванием строк таблицы.
+     * Право проверяется один раз на всю таблицу: записи в запросе
+     * перечислены без разбора, и проверять их по одной нечем.
+     */
+    public function reorder(User $user): bool
+    {
+        return $this->isAllowed(user: $user, permission: Permission::VideoModelsUpdate);
+    }
+
+    /**
      * Модель, убранная из перечня, из каталога не исчезает: генерации на ней
      * остаются доступными для чтения, поэтому запись не удаляется.
      */

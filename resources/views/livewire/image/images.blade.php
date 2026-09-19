@@ -1,19 +1,26 @@
-<div @if ($this->hasPendingGenerations) wire:poll.5s @endif class="image-studio mx-auto w-full max-w-[1480px]" x-data
+<div @if ($this->hasPendingGenerations) wire:poll.5s @endif class="image-studio mx-auto w-full max-w-[1480px] pb-20 lg:pb-0" x-data
+    x-on:image-generation-started.window="$nextTick(() => {
+        const generation = document.getElementById('image-generation-' + $event.detail.generationId);
+        if (generation) {
+            generation.focus({ preventScroll: true });
+            generation.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+        }
+    })"
     x-on:image-source-selected.window="$nextTick(() => {
         $refs.imagePrompt.focus({ preventScroll: true });
         $refs.generationForm.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     })"
 >
-    <div class="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <a href="{{ route('app') }}" wire:navigate class="mb-4 inline-flex items-center gap-2 text-xs font-medium text-zinc-500 transition hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400">
-                <x-icon name="arrow-left" class="size-3.5" /> Личный кабинет
+    <div class="mb-3 flex flex-wrap items-end justify-between gap-4 lg:mb-7">
+        <div class="flex items-center gap-2 lg:block">
+            <a href="{{ route('app') }}" wire:navigate aria-label="Личный кабинет" class="inline-flex size-9 items-center justify-center rounded-lg lg:mb-4 lg:h-auto lg:w-auto lg:justify-start gap-2 text-xs font-medium text-zinc-500 transition hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400">
+                <x-icon name="arrow-left" class="size-4 lg:size-3.5" /> <span class="hidden lg:inline">Личный кабинет</span>
             </a>
             <div class="flex items-center gap-3">
-                <span class="flex size-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-500/20"><x-icon name="photo" class="size-6" /></span>
+                <span class="hidden size-11 items-center justify-center rounded-2xl bg-indigo-600 lg:flex text-white shadow-lg shadow-indigo-500/20"><x-icon name="photo" class="size-6" /></span>
                 <div>
-                    <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Изображения</h1>
-                    <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Ваша идея. Новый образ.</p>
+                    <h1 class="text-lg font-semibold tracking-tight lg:text-3xl">Изображения</h1>
+                    <p class="mt-1 hidden text-sm text-zinc-500 lg:block dark:text-zinc-400">Ваша идея. Новый образ.</p>
                 </div>
             </div>
         </div>
@@ -21,7 +28,7 @@
 
     <div class="grid items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
         <section x-ref="generationForm" tabindex="-1" aria-label="Настройки генерации" class="scroll-mt-6 outline-none min-w-0 rounded-3xl border border-zinc-200/80 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div class="space-y-6 p-5 sm:p-6">
+            <div class="space-y-4 p-4 lg:space-y-6 lg:p-6">
                 <div class="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-950" aria-label="Режим генерации">
                     @foreach (\App\Enums\ImageGenerationMode::cases() as $availableMode)
                         <button type="button" wire:key="mode-{{ $availableMode->value }}" wire:click="setMode('{{ $availableMode->value }}')" aria-pressed="{{ $mode === $availableMode->value ? 'true' : 'false' }}"
@@ -61,22 +68,39 @@
                 @if ($mode === \App\Enums\ImageGenerationMode::ImageEdit->value)
                     <div class="space-y-2">
                         <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">Исходное изображение</p>
-                        @if ($sourceGenerationId !== null)
-                            <div class="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 px-4 py-3 dark:border-zinc-700">
-                                <span class="text-xs text-slate-600 dark:text-zinc-400">Результат генерации №{{ $sourceGenerationId }}</span>
-                                <x-button wire:click="$set('sourceGenerationId', null)" text="Убрать" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
-                            </div>
-                        @else
-                            <input
-                                type="file"
-                                wire:model="sourceFile"
-                                accept="image/jpeg,image/png,image/webp"
-                                aria-label="Исходное изображение"
-                                class="block w-full rounded-2xl border border-zinc-200 px-4 py-3 text-sm text-slate-600 dark:border-zinc-700 dark:text-zinc-400"
-                            >
-                            <p wire:loading wire:target="sourceFile" role="status" class="text-xs text-indigo-600 dark:text-indigo-400">Загружаем изображение…</p>
-                            <p class="text-xs text-slate-500 dark:text-zinc-400">JPEG, PNG или WebP до 20 МБ. Можно взять готовый результат из истории.</p>
-                        @endif
+                        <div
+                            x-data="{ dragging: false, uploading: false, uploadFailed: false }"
+                            x-on:livewire-upload-start="uploading = true; uploadFailed = false"
+                            x-on:livewire-upload-finish="uploading = false; $refs.sourceInput.value = ''"
+                            x-on:livewire-upload-error="uploading = false; uploadFailed = true"
+                            x-on:livewire-upload-cancel="uploading = false"
+                            x-on:dragover.prevent="dragging = !uploading && $event.dataTransfer.types.includes('Files')"
+                            x-on:dragleave.prevent="if (!$el.contains($event.relatedTarget)) dragging = false"
+                            x-on:drop.prevent="dragging = false; if (!uploading && $event.dataTransfer.files.length) { const files = new DataTransfer(); files.items.add($event.dataTransfer.files[0]); $refs.sourceInput.files = files.files; $refs.sourceInput.dispatchEvent(new Event('change', { bubbles: true })); }"
+                            :class="dragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-300 bg-zinc-50/60 dark:border-zinc-700 dark:bg-zinc-950/50'"
+                            class="rounded-2xl border-2 border-dashed p-4 transition"
+                        >
+                            <input x-ref="sourceInput" id="image-source" type="file" wire:model="sourceFile" accept="image/jpeg,image/png,image/webp" aria-label="Исходное изображение" class="sr-only" :disabled="uploading">
+                            <button type="button" x-on:click="$refs.sourceInput.click()" :disabled="uploading" class="flex w-full flex-col items-center gap-3 rounded-xl text-center focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:cursor-wait">
+                                @if ($this->sourcePreviewUrl !== null)
+                                    <img src="{{ $this->sourcePreviewUrl }}" alt="Выбранное исходное изображение" class="max-h-56 w-full rounded-xl object-contain">
+                                    <span class="text-sm font-medium text-indigo-600 dark:text-indigo-400">Заменить изображение</span>
+                                @else
+                                    <span class="flex size-12 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"><x-icon name="photo" class="size-6" /></span>
+                                    <span class="text-sm font-medium text-slate-700 dark:text-zinc-200">Перетащите изображение сюда</span>
+                                    <span class="text-xs text-indigo-600 dark:text-indigo-400">или нажмите, чтобы выбрать файл</span>
+                                @endif
+                            </button>
+                            @if ($sourceFile !== null || $sourceGenerationId !== null)
+                                <div class="mt-3 flex min-w-0 items-center justify-between gap-3">
+                                    <span class="min-w-0 break-all text-xs text-slate-500 dark:text-zinc-400">{{ $sourceFile?->getClientOriginalName() ?? 'Результат генерации №'.$sourceGenerationId }}</span>
+                                    <button type="button" wire:click="clearSource" x-on:click="$refs.sourceInput.value = ''; uploadFailed = false" :disabled="uploading" class="shrink-0 rounded-lg px-2 py-1 text-xs text-slate-600 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-zinc-300">Убрать</button>
+                                </div>
+                            @endif
+                            <p x-cloak x-show="uploading" role="status" class="mt-3 text-xs text-indigo-600 dark:text-indigo-400">Загружаем изображение…</p>
+                            <p x-cloak x-show="uploadFailed" role="alert" class="mt-3 text-xs text-red-600 dark:text-red-400">Не удалось загрузить изображение. Попробуйте ещё раз.</p>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">JPEG, PNG или WebP до 20 МБ. Можно взять готовый результат из истории.</p>
                         <x-error property="sourceFile" />
                         <x-error property="sourceGenerationId" />
                     </div>
@@ -93,10 +117,11 @@
                 </div>
 
                 @if ($this->selectedModel !== null)
-                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 [&_label]:mb-2">
+                    <div wire:key="image-parameters-{{ $imageModelId }}" class="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 [&_label]:mb-2">
                         @foreach ($this->selectedModel->parameters as $parameter)
                             <x-select.styled
-                                wire:key="parameter-{{ $parameter->name->value }}"
+                                wire:key="parameter-{{ $imageModelId }}-{{ $parameter->name->value }}"
+                                required
                                 wire:model.live="parameterValues.{{ $parameter->name->value }}"
                                 :label="$parameter->name->label()"
                                 :options="collect($parameter->values)->map(fn (string $value): array => ['label' => $value, 'value' => $value])->all()"
@@ -113,6 +138,7 @@
                         @if ($this->selectedModel->supportsMultipleImages())
                             <x-select.styled
                                 wire:model.live="imagesCount"
+                                required
                                 label="Количество изображений"
                                 :options="collect(range(1, $this->selectedModel->max_images))->map(fn (int $count): array => ['label' => (string) $count, 'value' => $count])->all()"
                                 select="label:label|value:value"
@@ -122,14 +148,16 @@
                     </div>
                 @endif
 
-                <div class="space-y-4 border-t border-zinc-100 pt-5 dark:border-zinc-800">
-                    <div class="flex items-center justify-between gap-3" aria-live="polite">
-                        <span class="text-sm text-zinc-500 dark:text-zinc-400">Примерная цена</span>
-                        <span class="text-xl font-semibold tracking-tight">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
+                <div aria-label="Запуск генерации" class="m-0! fixed inset-x-0 bottom-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom)))] z-30 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-zinc-200 bg-white/95 px-4 py-2 backdrop-blur-xl lg:static lg:grid-cols-1 lg:gap-4 lg:border-zinc-100 lg:bg-transparent lg:p-0 lg:pt-5 lg:backdrop-blur-none dark:border-zinc-700 dark:bg-zinc-900/95 lg:dark:border-zinc-800 lg:dark:bg-transparent">
+                    <div class="flex flex-col gap-0.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3" aria-live="polite">
+                        <span class="text-[10px] text-zinc-500 lg:text-sm dark:text-zinc-400">Примерная цена</span>
+                        <span class="whitespace-nowrap text-base font-semibold tracking-tight lg:text-xl">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
                     </div>
-                    <x-button class="w-full justify-center py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="sourceFile,selectModel,setMode,parameterValues,imagesCount,prompt" text="Создать изображение" icon="sparkles" round="xl" :disabled="$this->selectedModel === null" />
-                    <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
+                    <x-button class="min-h-11 w-full justify-center whitespace-nowrap py-2.5! lg:py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="sourceFile,selectModel,setMode,parameterValues,imagesCount,prompt" aria-label="Создать изображение" icon="sparkles" round="xl" :disabled="$this->selectedModel === null">
+                        <span class="lg:hidden">Создать</span><span class="hidden lg:inline">Создать изображение</span>
+                    </x-button>
                 </div>
+                <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
             </div>
         </section>
 
@@ -149,7 +177,7 @@
 
                 <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     @forelse ($this->generations as $generation)
-                        <article wire:key="generation-{{ $generation->id }}" class="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 transition hover:border-indigo-300 hover:shadow-md dark:border-zinc-800 dark:hover:border-indigo-700">
+                        <article id="image-generation-{{ $generation->id }}" tabindex="-1" aria-label="Генерация №{{ $generation->id }}" wire:key="generation-{{ $generation->id }}" class="group scroll-mt-4 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 transition hover:border-indigo-300 hover:shadow-md dark:border-zinc-800 dark:hover:border-indigo-700">
                             <button type="button" wire:click="openGeneration({{ $generation->id }})" aria-label="Открыть генерацию №{{ $generation->id }}" class="relative block aspect-square w-full overflow-hidden bg-zinc-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-zinc-950">
                                 @php($preview = $generation->resultImages()->first())
                                 @if ($preview !== null)

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Data\Video\VideoModelParameterData;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\VideoGenerationMode;
 use App\Enums\VideoParameter;
@@ -11,6 +12,7 @@ use App\Models\ImageGeneration;
 use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -32,17 +34,18 @@ beforeEach(function (): void {
 test('раздел видео открыт только своему аккаунту', function (): void {
     $this->get(route('videos.index'))->assertRedirect(route('login'));
 
-    $this->actingAs(User::factory()->create())
-        ->get(route('videos.index'))
-        ->assertOk()
-        ->assertSee('Видео');
+    $this->actingAs(User::factory()->create());
+
+    // Раздел отложен: содержимое приходит догрузкой, первый ответ отдаёт скелетон.
+    expect(deferredPageHtml(route('videos.index')))->toContain('Видео');
 });
 
 test('чужая генерация не открывается', function (): void {
     $generation = VideoGeneration::factory()->create();
 
-    $this->actingAs(User::factory()->create())
-        ->get(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
+    $this->actingAs(User::factory()->create());
+
+    loadDeferredPage(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
         ->assertNotFound();
 });
 
@@ -58,8 +61,8 @@ test('смена режима начинает форму заново и мен
         ->assertSet('videoModelId', $textModel->id)
         ->call('setMode', VideoGenerationMode::ImageToVideo->value)
         ->assertSet('mode', VideoGenerationMode::ImageToVideo->value)
-        ->assertSet('videoModelId', null)
-        ->assertSet('parameterValues', [])
+        ->assertSet('videoModelId', $imageModel->id)
+        ->assertSet('parameterValues.duration', '5')
         ->assertSee($imageModel->displayName());
 });
 
@@ -86,7 +89,9 @@ test('запуск создаёт генерацию и очищает пром�
         ->set('prompt', 'Кот в скафандре летит над городом')
         ->call('startGeneration')
         ->assertHasNoErrors()
-        ->assertSet('prompt', '');
+        ->assertSet('prompt', '')
+        ->assertDispatched('video-generation-started', generationId: VideoGeneration::query()->firstOrFail()->id)
+        ->assertDispatched('ts-ui:toast');
 
     expect(VideoGeneration::query()->where(column: 'user_id', operator: '=', value: $user->id)->count())->toBe(1);
 });
@@ -100,7 +105,9 @@ test('отказ показывается формулировкой причи�
         ->call('selectModel', $videoModel->id)
         ->set('prompt', 'Кот')
         ->call('startGeneration')
-        ->assertHasErrors('prompt');
+        ->assertHasErrors('prompt')
+        ->assertNotDispatched('video-generation-started')
+        ->assertNotDispatched('ts-ui:toast');
 
     expect(VideoGeneration::query()->count())->toBe(0);
 });
@@ -115,7 +122,9 @@ test('режим оживления без исходного файла зап�
         ->call('selectModel', $videoModel->id)
         ->set('prompt', 'Оживи')
         ->call('startGeneration')
-        ->assertHasErrors('prompt');
+        ->assertHasErrors('prompt')
+        ->assertNotDispatched('video-generation-started')
+        ->assertNotDispatched('ts-ui:toast');
 });
 
 test('готовая генерация отменяется и удаляется из истории', function (): void {
@@ -169,4 +178,128 @@ test('карточка видео на дашборде ведёт в разде
         ->get(route('app'))
         ->assertOk()
         ->assertSee(route('videos.index'));
+});
+
+test('первая доступная модель выбрана сразу и смена модели обновляет все параметры', function (): void {
+    VideoModel::factory()->inactive()->create(['sort_order' => 0]);
+    $second = VideoModel::factory()->create([
+        'sort_order' => 20,
+        'parameters' => [
+            new VideoModelParameterData(name: VideoParameter::Duration, values: ['8', '5']),
+            new VideoModelParameterData(name: VideoParameter::AspectRatio, values: ['9:16', '16:9']),
+        ],
+    ]);
+    $first = VideoModel::factory()->create(['sort_order' => 10, 'markup_percent' => 100]);
+
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->assertSet('videoModelId', $first->id)
+        ->assertSet('parameterValues', ['duration' => '5', 'aspect_ratio' => '16:9'])
+        ->assertSee('100,00 ₽')
+        ->call('selectModel', $second->id)
+        ->assertSet('parameterValues', ['duration' => '8', 'aspect_ratio' => '9:16'])
+        ->assertDontSee('id="select-clear"', escape: false)
+        ->set('parameterValues.duration', '5')
+        ->set('prompt', 'Ролик')
+        ->assertSet('parameterValues.duration', '5')
+        ->call('setMode', VideoGenerationMode::ImageToVideo->value)
+        ->assertSet('videoModelId', null)
+        ->assertSet('parameterValues', []);
+});
+
+test('исходное изображение видно в предпросмотре и его можно убрать', function (): void {
+    VideoModel::factory()->imageToVideo()->create();
+
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('setMode', VideoGenerationMode::ImageToVideo->value)
+        ->set('sourceFile', UploadedFile::fake()->image('source.png'))
+        ->assertHasNoErrors()
+        ->assertSee('alt="Выбранное исходное изображение"', escape: false)
+        ->call('clearSource')
+        ->assertSet('sourceFile', null)
+        ->assertSet('sourceGenerationId', null)
+        ->assertDontSee('alt="Выбранное исходное изображение"', escape: false);
+});
+
+test('ролик из истории отображается в плеере и смена режима очищает источник', function (): void {
+    $user = User::factory()->create();
+    $model = VideoModel::factory()->videoToVideo()->create();
+    $generation = VideoGeneration::factory()->for($user)->succeeded()->create();
+    $media = $generation->addMediaFromString('video')->usingFileName('source.mp4')->toMediaCollection(VideoGeneration::RESULT_COLLECTION);
+
+    Livewire::actingAs($user)->test(Videos::class)
+        ->call('reuseGeneration', $generation->id)
+        ->assertSet('videoModelId', $model->id)
+        ->assertSet('sourcePreviewUrl', $media->getUrl())
+        ->assertSee('aria-label="Выбранный исходный ролик"', escape: false)
+        ->call('setMode', VideoGenerationMode::ImageToVideo->value)
+        ->assertSet('sourceGenerationId', null)
+        ->assertSet('sourcePreviewUrl', null);
+});
+
+test('приход с изображением сохраняет источник и загруженный файл заменяет историю', function (): void {
+    $user = User::factory()->create();
+    $model = VideoModel::factory()->imageToVideo()->create();
+    $generation = ImageGeneration::factory()->for($user)->succeeded()->create();
+    $media = $generation->addMediaFromString(imageBytes(width: 64, height: 64))->usingFileName('source.png')->toMediaCollection(ImageGeneration::RESULT_COLLECTION);
+
+    Livewire::actingAs($user)->withQueryParams(['source' => $generation->id])->test(Videos::class)
+        ->assertSet('videoModelId', $model->id)
+        ->assertSet('sourcePreviewUrl', $media->getUrl())
+        ->set('sourceFile', UploadedFile::fake()->image('replacement.png'))
+        ->assertSet('sourceGenerationId', null)
+        ->assertSeeText('replacement.png');
+});
+
+test('чужой источник не раскрывается в предпросмотре', function (): void {
+    $generation = VideoGeneration::factory()->succeeded()->create();
+    $generation->addMediaFromString('video')->usingFileName('source.mp4')->toMediaCollection(VideoGeneration::RESULT_COLLECTION);
+
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('setMode', VideoGenerationMode::VideoToVideo->value)
+        ->call('selectSource', $generation->id)
+        ->assertSet('sourcePreviewUrl', null)
+        ->assertDontSee('aria-label="Выбранный исходный ролик"', escape: false);
+});
+
+test('неподходящий файл не показывается и ошибка очищается вместе с ним', function (): void {
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('setMode', VideoGenerationMode::VideoToVideo->value)
+        ->set('sourceFile', UploadedFile::fake()->image('not-video.png'))
+        ->assertHasErrors('sourceFile')
+        ->assertSet('sourcePreviewUrl', null)
+        ->call('clearSource')
+        ->assertHasNoErrors();
+});
+
+test('загруженный ролик отображается в плеере', function (string $extension, string $mimeType): void {
+    VideoModel::factory()->videoToVideo()->create();
+
+    $component = Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('setMode', VideoGenerationMode::VideoToVideo->value)
+        ->set('sourceFile', UploadedFile::fake()->create(name: 'source.'.$extension, kilobytes: 64, mimeType: $mimeType))
+        ->assertHasNoErrors()
+        ->assertSee('aria-label="Выбранный исходный ролик"', escape: false);
+
+    expect($component->get('sourcePreviewUrl'))->toContain('/preview-file/');
+})->with([
+    ['mp4', 'video/mp4'],
+    ['webm', 'video/webm'],
+]);
+
+test('исходное изображение свыше 20 МБ отклоняется до запуска', function (): void {
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('setMode', VideoGenerationMode::ImageToVideo->value)
+        ->set('sourceFile', UploadedFile::fake()->image('large.png')->size(20481))
+        ->assertHasErrors(['sourceFile' => 'max'])
+        ->assertSet('sourcePreviewUrl', null);
+});
+
+test('пустой промпт не отправляет подтверждение запуска видео', function (): void {
+    VideoModel::factory()->create();
+
+    Livewire::actingAs(User::factory()->create())->test(Videos::class)
+        ->call('startGeneration')
+        ->assertHasErrors('prompt')
+        ->assertNotDispatched('video-generation-started')
+        ->assertNotDispatched('ts-ui:toast');
 });

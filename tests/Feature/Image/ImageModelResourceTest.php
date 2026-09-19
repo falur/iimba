@@ -133,6 +133,38 @@ test('без права изменения переключатель актив
     expect($imageModel->refresh()->is_active)->toBeFalse();
 });
 
+test('администратор меняет порядок моделей перетаскиванием', function (): void {
+    $this->actingAs(administrator());
+
+    $first = ImageModel::factory()->create(['sort_order' => 1]);
+    $second = ImageModel::factory()->create(['sort_order' => 2]);
+
+    $page = Livewire::test(ListImageModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeTrue();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($second->refresh()->sort_order)->toBe(1)
+        ->and($first->refresh()->sort_order)->toBe(2);
+});
+
+test('без права изменения порядок моделей перетаскиванием не меняется', function (): void {
+    $first = ImageModel::factory()->create(['sort_order' => 1]);
+    $second = ImageModel::factory()->create(['sort_order' => 2]);
+
+    $this->actingAs(imageCatalogViewer());
+
+    $page = Livewire::test(ListImageModels::class);
+
+    expect($page->instance()->getTable()->isReorderable())->toBeFalse();
+
+    $page->call('reorderTable', [$second->getKey(), $first->getKey()]);
+
+    expect($first->refresh()->sort_order)->toBe(1)
+        ->and($second->refresh()->sort_order)->toBe(2);
+});
+
 test('аккаунт с одним правом просмотра список видит, но не меняет и не синхронизирует', function (): void {
     $imageModel = ImageModel::factory()->create();
 

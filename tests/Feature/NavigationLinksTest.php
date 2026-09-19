@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\User;
+use Symfony\Component\Finder\Finder;
+
+/**
+ * Открывающие теги ссылок шаблона: обычная ссылка и кнопка-ссылка TallStackUI.
+ * Тег читается до своего закрывающего знака, а `=>` в перечне классов и `->`
+ * в вызове метода за конец тега не принимаются.
+ *
+ * @return array<int, string>
+ */
+function linkTagsOf(string $template): array
+{
+    $tags = [];
+    $offset = 0;
+
+    while (preg_match('/<(?:a|x-button)[\s>]/u', $template, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+        $start = (int) $match[0][1];
+        $cursor = $start;
+
+        do {
+            $cursor = strpos($template, '>', $cursor + 1);
+        } while ($cursor !== false && in_array($template[$cursor - 1], ['=', '-'], strict: true));
+
+        if ($cursor === false) {
+            break;
+        }
+
+        $tags[] = substr($template, $start, $cursor - $start + 1);
+        $offset = $cursor;
+    }
+
+    return $tags;
+}
+
+/**
+ * Теги готовой разметки, ведущие на этот адрес. Их бывает несколько:
+ * один и тот же раздел открывают и вкладка навигации, и кнопка кабинета.
+ *
+ * @return array<int, string>
+ */
+function renderedLinkTagsTo(string $html, string $href): array
+{
+    $tags = [];
+    $offset = 0;
+
+    while (($at = strpos($html, 'href="'.$href.'"', $offset)) !== false) {
+        $start = (int) strrpos(substr($html, 0, $at), '<');
+        $end = (int) strpos($html, '>', $at);
+
+        $tags[] = substr($html, $start, $end - $start + 1);
+        $offset = $end;
+    }
+
+    return $tags;
+}
+
+test('каждая ссылка на маршрут приложения несёт wire:navigate', function (): void {
+    $forgotten = [];
+
+    $templates = Finder::create()
+        ->files()
+        ->in(resource_path('views'))
+        ->name('*.blade.php');
+
+    foreach ($templates as $template) {
+        foreach (linkTagsOf($template->getContents()) as $tag) {
+            if (! str_contains($tag, 'route(')) {
+                continue;
+            }
+
+            // Новая вкладка уходит обычным переходом браузера.
+            if (str_contains($tag, 'target="_blank"')) {
+                continue;
+            }
+
+            // Редактор изображений держит на странице приложение Vue во весь
+            // экран и живёт под собственным макетом: переход без перезагрузки
+            // оставил бы холст в памяти со слушателями окна.
+            if (str_contains($tag, "route('image-editor'")) {
+                continue;
+            }
+
+            if (! str_contains($tag, 'wire:navigate')) {
+                $forgotten[] = $template->getRelativePathname().': '.$tag;
+            }
+        }
+    }
+
+    expect($forgotten)->toBe([]);
+});
+
+test('ссылки публичной страницы доходят до разметки с переходом без перезагрузки', function (): void {
+    $html = (string) $this->get(route('home'))->assertOk()->getContent();
+
+    $addresses = [
+        route('home'),
+        route('prices'),
+        route('contacts'),
+        route('legal.terms'),
+        route('legal.personal-data'),
+        route('login'),
+    ];
+
+    foreach ($addresses as $href) {
+        $tags = renderedLinkTagsTo($html, $href);
+
+        expect($tags)->not->toBe([]);
+
+        foreach ($tags as $tag) {
+            expect($tag)->toContain('wire:navigate');
+        }
+    }
+});
+
+test('ссылки кабинета доходят до разметки с переходом без перезагрузки', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $html = (string) $this->get(route('app'))->assertOk()->getContent();
+
+    // Логотип шапки кабинета ведёт в кабинет, а не на главную: ссылки
+    // на главную в пользовательской части нет.
+    $addresses = [
+        route('chats.index'),
+        route('images.index'),
+        route('videos.index'),
+        route('transactions'),
+        route('profile.edit'),
+        route('prices'),
+        route('legal.terms'),
+    ];
+
+    foreach ($addresses as $href) {
+        $tags = renderedLinkTagsTo($html, $href);
+
+        expect($tags)->not->toBe([]);
+
+        foreach ($tags as $tag) {
+            expect($tag)->toContain('wire:navigate');
+        }
+    }
+
+    // Раздел открывают и вкладка навигации, и кнопка кабинета, собранная
+    // компонентом TallStackUI: атрибут обязан доходить до разметки и через неё.
+    expect(count(renderedLinkTagsTo($html, route('chats.index'))))->toBeGreaterThan(1);
+});

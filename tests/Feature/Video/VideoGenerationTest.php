@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
 use App\Support\MediaGenerationLock;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -114,6 +115,53 @@ function videoBalanceMatchesJournal(User $user, int $initialBalance = 1_000_000)
         ->reduce(static fn (int $sum, BalanceOperation $operation): int => $sum + $operation->signedAmount(), 0);
 
     return $user->refresh()->balance === $initialBalance + $journal;
+}
+
+/**
+ * Генерация, запрос по которой провайдер уже принял: опрос начинается с готовой
+ * записи, не обращаясь к провайдеру за постановкой в очередь.
+ */
+function runningVideoGeneration(): VideoGeneration
+{
+    $generation = queuedVideoGeneration();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->provider_request_id = 'req-42';
+    $generation->started_at = now();
+    $generation->save();
+
+    return $generation;
+}
+
+/**
+ * Ответы провайдера, в которых указанный шаг обрывается по связи. Число обрывов
+ * ограничивается: дальше шаг отвечает как обычно, и видно, что генерация дошла
+ * до результата сама.
+ */
+function fakeVideoConnectionFailure(string $step, ?int $failures = null): void
+{
+    $attempts = 0;
+    $fail = static function () use ($step, $failures, &$attempts): PromiseInterface {
+        $attempts++;
+
+        if ($failures === null || $attempts <= $failures) {
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        }
+
+        return match ($step) {
+            'опрос' => Http::response(['status' => 'COMPLETED']),
+            'результат' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
+            default => Http::response('содержимое-ролика'),
+        };
+    };
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => $step === 'опрос' ? $fail : Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => $step === 'результат'
+            ? $fail
+            : Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => $step === 'скачивание' ? $fail : Http::response('содержимое-ролика'),
+    ]);
 }
 
 test('запуск удерживает объявленную цену и ставит задачу выполнения в очередь', function (): void {
@@ -328,27 +376,50 @@ test('ролик прикрепляется из скачанного файла
         ->and(temporaryVideoFilesCount())->toBe($before);
 });
 
-test('причина отказа скачивания доходит до генерации и временного файла не оставляет', function (): void {
-    Http::fake([
-        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
-        'queue.fal.test/*/requests/*' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
-        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => fn (): never => throw new ConnectionException('cURL error 28: Operation timed out'),
-    ]);
-
+test('обрыв связи с провайдером генерацию не завершает, а переносит опрос', function (string $step): void {
     $before = temporaryVideoFilesCount();
-    $generation = queuedVideoGeneration();
+    $generation = runningVideoGeneration();
 
-    app(RunVideoGeneration::class)->handle($generation->id);
+    fakeVideoConnectionFailure($step);
+
     app(PollVideoGeneration::class)->handle($generation->id);
 
     $generation->refresh();
 
-    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
-        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::Timeout)
+    expect($generation->status)->toBe(MediaGenerationStatus::Running)
+        ->and($generation->failure_reason)->toBeNull()
         ->and($generation->resultVideo())->toBeNull()
-        ->and($generation->user->refresh()->balance)->toBe(1_000_000)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->activeHold())->not->toBeNull()
         ->and(temporaryVideoFilesCount())->toBe($before)
+        ->and(videoBalanceMatchesJournal($generation->user))->toBeTrue();
+
+    PollVideoGeneration::assertPushed(
+        fn (PollVideoGeneration $action, array $parameters): bool => $parameters[0] === $generation->id,
+    );
+})->with([
+    'опрос статуса' => 'опрос',
+    'чтение результата' => 'результат',
+    'скачивание файла' => 'скачивание',
+]);
+
+test('восстановившаяся связь доводит генерацию до готового ролика', function (): void {
+    $generation = runningVideoGeneration();
+
+    fakeVideoConnectionFailure(step: 'опрос', failures: 1);
+
+    app(PollVideoGeneration::class)->handle($generation->id);
+
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Running);
+
+    app(PollVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
+        ->and($generation->resultVideo())->not->toBeNull()
+        ->and($generation->charged_amount)->toBe(10_000)
+        ->and($generation->activeHold())->toBeNull()
         ->and(videoBalanceMatchesJournal($generation->user))->toBeTrue();
 });
 
