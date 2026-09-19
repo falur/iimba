@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Maximize, Minimize, Minus, Plus, Scan } from '@lucide/vue';
 import { computed } from 'vue';
-import { Button } from '../components/ui/button';
+import TooltipButton from './TooltipButton.vue';
 import { useEditorSession } from '../composables/use-editor-session';
 
 // Кнопки масштаба и полного экрана у края рабочей области.
@@ -14,14 +14,14 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
     <div
         class="flex items-center gap-1 rounded-full border border-border bg-card/95 px-1.5 py-1 shadow-sm"
     >
-        <Button
+        <TooltipButton
             variant="ghost"
             size="icon-sm"
             title="Уменьшить"
             @click="session.renderer.value?.zoomBy(1 / 1.25)"
         >
             <Minus />
-        </Button>
+        </TooltipButton>
 
         <button
             type="button"
@@ -32,23 +32,23 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
             {{ scalePercent }}%
         </button>
 
-        <Button
+        <TooltipButton
             variant="ghost"
             size="icon-sm"
             title="Увеличить"
             @click="session.renderer.value?.zoomBy(1.25)"
         >
             <Plus />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
             variant="ghost"
             size="icon-sm"
             title="Вписать холст"
             @click="session.renderer.value?.fit()"
         >
             <Scan />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
             variant="ghost"
             size="icon-sm"
             :title="session.isFullscreen.value ? 'Выйти из полного экрана' : 'Во весь экран'"
@@ -56,6 +56,6 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
         >
             <Minimize v-if="session.isFullscreen.value" />
             <Maximize v-else />
-        </Button>
+        </TooltipButton>
     </div>
 </template>

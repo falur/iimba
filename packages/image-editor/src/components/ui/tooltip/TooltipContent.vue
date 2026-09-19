@@ -10,7 +10,9 @@ defineOptions({
 });
 
 const props = withDefaults(
-    defineProps<TooltipContentProps & { class?: HTMLAttributes['class'] }>(),
+    defineProps<
+        TooltipContentProps & { class?: HTMLAttributes['class']; portalTarget?: HTMLElement | null }
+    >(),
     {
         sideOffset: 4,
     },
@@ -18,12 +20,12 @@ const props = withDefaults(
 
 const emits = defineEmits<TooltipContentEmits>();
 
-const delegatedProps = reactiveOmit(props, 'class');
+const delegatedProps = reactiveOmit(props, 'class', 'portalTarget');
 const forwarded = useForwardPropsEmits(delegatedProps, emits);
 </script>
 
 <template>
-    <TooltipPortal>
+    <TooltipPortal :to="portalTarget ?? undefined">
         <TooltipContent
             data-slot="tooltip-content"
             v-bind="{ ...forwarded, ...$attrs }"

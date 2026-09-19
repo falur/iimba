@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AlignCenter, AlignLeft, AlignRight, Bold } from '@lucide/vue';
 import { computed } from 'vue';
-import { Button } from '../../components/ui/button';
+import TooltipButton from '../../components/TooltipButton.vue';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { updateObject } from '../../core/commands';
 import { findObject } from '../../core/document';
@@ -76,7 +76,7 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
             @input="change({ fill: ($event.target as HTMLInputElement).value })"
         />
 
-        <Button
+        <TooltipButton
             variant="ghost"
             size="icon-sm"
             title="Полужирное начертание"
@@ -85,9 +85,9 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
             @click="change({ weight: data.weight === 'bold' ? 'normal' : 'bold' })"
         >
             <Bold />
-        </Button>
+        </TooltipButton>
 
-        <Button
+        <TooltipButton
             v-for="alignment in alignments"
             :key="alignment.value"
             variant="ghost"
@@ -100,6 +100,6 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
             <AlignLeft v-if="alignment.value === 'left'" />
             <AlignCenter v-else-if="alignment.value === 'center'" />
             <AlignRight v-else />
-        </Button>
+        </TooltipButton>
     </div>
 </template>

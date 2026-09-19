@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { handleDeleteShortcut } from '../composables/editor-shortcuts';
 import DraftPrompt from './DraftPrompt.vue';
 import EditorCanvas from './EditorCanvas.vue';
 import EditorMessages from './EditorMessages.vue';
 import EditorSidebar from './EditorSidebar.vue';
 import EditorToolbar from './EditorToolbar.vue';
+import { TooltipProvider } from './ui/tooltip';
 import ZoomControls from './ZoomControls.vue';
 import { useEditorSession } from '../composables/use-editor-session';
 
@@ -19,38 +21,79 @@ const openTabId = ref<string | null>(null);
 onMounted(() => {
     session.fullscreenTarget.value = root.value;
 });
+function onKeydown(event: KeyboardEvent): void {
+    const target = event.target;
+    const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+            target.closest('input, textarea, select, [role="textbox"]') !== null);
+
+    if (
+        handleDeleteShortcut(
+            {
+                key: event.key,
+                platform: root.value?.ownerDocument.defaultView?.navigator.platform ?? '',
+                isEditing,
+                defaultPrevented: event.defaultPrevented,
+                isComposing: event.isComposing,
+                repeat: event.repeat,
+                altKey: event.altKey,
+                ctrlKey: event.ctrlKey,
+                metaKey: event.metaKey,
+                shiftKey: event.shiftKey,
+            },
+            session.stores.document,
+            session.stores.selection,
+        )
+    ) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+}
 </script>
 
 <template>
-    <div
-        ref="root"
-        :class="[
-            'flex size-full min-h-0 flex-col bg-background text-foreground',
-            session.isFullscreen.value ? 'fixed inset-0 z-50' : '',
-        ]"
-    >
-        <EditorToolbar />
+    <TooltipProvider :delay-duration="250">
+        <div
+            ref="root"
+            @keydown="onKeydown"
+            :class="[
+                'flex size-full min-h-0 flex-col bg-background text-foreground',
+                session.isFullscreen.value ? 'fixed inset-0 z-50' : '',
+            ]"
+        >
+            <div class="flex min-h-0 flex-1">
+                <EditorSidebar
+                    v-model:open-tab-id="openTabId"
+                    variant="rail"
+                    class="hidden md:flex"
+                />
 
-        <div class="flex min-h-0 flex-1">
-            <EditorSidebar v-model:open-tab-id="openTabId" variant="rail" class="hidden md:flex" />
+                <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+                    <EditorToolbar />
+                    <div class="relative min-h-0 min-w-0 flex-1">
+                        <EditorCanvas />
 
-            <div class="relative min-h-0 min-w-0 flex-1">
-                <EditorCanvas />
+                        <div
+                            class="pointer-events-none absolute inset-x-3 top-3 flex justify-start"
+                        >
+                            <EditorMessages />
+                        </div>
 
-                <div class="pointer-events-none absolute inset-x-3 top-3 flex justify-start">
-                    <EditorMessages />
-                </div>
+                        <div
+                            class="pointer-events-none absolute inset-0 flex items-center justify-center"
+                        >
+                            <DraftPrompt v-if="session.pendingDraft.value !== null" />
+                        </div>
 
-                <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <DraftPrompt v-if="session.pendingDraft.value !== null" />
-                </div>
-
-                <div class="absolute bottom-3 right-3">
-                    <ZoomControls />
+                        <div class="absolute bottom-3 right-3">
+                            <ZoomControls />
+                        </div>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <EditorSidebar v-model:open-tab-id="openTabId" variant="sheet" class="md:hidden" />
-    </div>
+            <EditorSidebar v-model:open-tab-id="openTabId" variant="sheet" class="md:hidden" />
+        </div>
+    </TooltipProvider>
 </template>

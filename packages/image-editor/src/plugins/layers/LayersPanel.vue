@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronUp, Eye, EyeOff, Lock, LockOpen, Trash2 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import TooltipButton from '../../components/TooltipButton.vue';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { removeObject, reorderObject, updateObject } from '../../core/commands';
 import type { SceneObject } from '../../core/document';
@@ -90,28 +91,31 @@ function commitRename(): void {
                     <span v-else>{{ layer.name }}</span>
                 </button>
 
-                <button
+                <TooltipButton
+                    size="icon-xs"
                     type="button"
                     class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-40"
                     :disabled="index === 0"
-                    :aria-label="`Поднять слой ${layer.name}`"
+                    :title="`Поднять слой ${layer.name}`"
                     @click="moveByList(layer.id, index - 1)"
                 >
                     <ChevronUp class="size-3.5" />
-                </button>
-                <button
+                </TooltipButton>
+                <TooltipButton
+                    size="icon-xs"
                     type="button"
                     class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-40"
                     :disabled="index === layers.length - 1"
-                    :aria-label="`Опустить слой ${layer.name}`"
+                    :title="`Опустить слой ${layer.name}`"
                     @click="moveByList(layer.id, index + 1)"
                 >
                     <ChevronDown class="size-3.5" />
-                </button>
-                <button
+                </TooltipButton>
+                <TooltipButton
+                    size="icon-xs"
                     type="button"
                     class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
-                    :aria-label="
+                    :title="
                         layer.isVisible
                             ? `Скрыть слой ${layer.name}`
                             : `Показать слой ${layer.name}`
@@ -120,11 +124,12 @@ function commitRename(): void {
                 >
                     <Eye v-if="layer.isVisible" class="size-3.5" />
                     <EyeOff v-else class="size-3.5" />
-                </button>
-                <button
+                </TooltipButton>
+                <TooltipButton
+                    size="icon-xs"
                     type="button"
                     class="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
-                    :aria-label="
+                    :title="
                         layer.isLocked
                             ? `Разблокировать слой ${layer.name}`
                             : `Заблокировать слой ${layer.name}`
@@ -133,15 +138,16 @@ function commitRename(): void {
                 >
                     <Lock v-if="layer.isLocked" class="size-3.5" />
                     <LockOpen v-else class="size-3.5" />
-                </button>
-                <button
+                </TooltipButton>
+                <TooltipButton
+                    size="icon-xs"
                     type="button"
                     class="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
-                    :aria-label="`Удалить слой ${layer.name}`"
+                    :title="`Удалить слой ${layer.name}`"
                     @click="remove(layer)"
                 >
                     <Trash2 class="size-3.5" />
-                </button>
+                </TooltipButton>
             </div>
         </li>
 

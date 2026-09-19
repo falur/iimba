@@ -85,6 +85,43 @@ export class SceneRenderer {
 
     private readonly transformer = new Konva.Transformer({
         rotateEnabled: true,
+        rotateAnchorCursor: 'grab',
+        anchorStyleFunc: (anchor) => {
+            if (!anchor.hasName('rotater')) {
+                return;
+            }
+
+            anchor.size({ width: 28, height: 28 });
+            anchor.offset({ x: 14, y: 14 });
+            anchor.cornerRadius(14);
+            anchor.sceneFunc((context, shape) => {
+                context.beginPath();
+                context.arc(14, 14, 13, 0, Math.PI * 2);
+                context.closePath();
+                context.fillStrokeShape(shape);
+
+                context.save();
+                context.setAttr('strokeStyle', '#4f46e5');
+                context.setAttr('lineWidth', 1.8);
+                context.setAttr('lineCap', 'round');
+                context.setAttr('lineJoin', 'round');
+                context.beginPath();
+                context.arc(14, 14, 6, 0, Math.PI * 1.65);
+                context.stroke();
+                context.beginPath();
+                context.moveTo(17, 5);
+                context.lineTo(17, 9);
+                context.lineTo(21, 9);
+                context.stroke();
+                context.restore();
+            });
+            anchor.hitFunc((context, shape) => {
+                context.beginPath();
+                context.arc(14, 14, 14, 0, Math.PI * 2);
+                context.closePath();
+                context.fillStrokeShape(shape);
+            });
+        },
         ignoreStroke: true,
         borderStroke: '#6366f1',
         anchorStroke: '#6366f1',
