@@ -114,8 +114,10 @@ test('ссылки кабинета доходят до разметки с пе
 
     $html = (string) $this->get(route('app'))->assertOk()->getContent();
 
+    // Главной в перечне нет намеренно: логотип шапки кабинета ведёт в сам
+    // кабинет, а не на публичную страницу, и другой ссылки на главную
+    // в кабинете не появляется.
     $addresses = [
-        route('home'),
         route('chats.index'),
         route('images.index'),
         route('videos.index'),
