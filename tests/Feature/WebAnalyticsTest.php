@@ -60,7 +60,7 @@ test('плашка про файлы cookie показывается гостю 
         ->assertOk()
         ->assertSee('iimbaCookieNotice()', escape: false)
         ->assertSee(route('legal.personal-data'), escape: false)
-        ->assertSeeText('Пользуясь сайтом, вы соглашаетесь с этим.')
+        ->assertSeeText('Для улучшения работы сайта мы используем файлы cookie.')
         ->assertSeeText('Принимаю');
 });
 
@@ -69,7 +69,7 @@ test('плашка про файлы cookie показывается в каби
         ->get(route('app'))
         ->assertOk()
         ->assertSee('iimbaCookieNotice()', escape: false)
-        ->assertSeeText('Пользуясь сайтом, вы соглашаетесь с этим.');
+        ->assertSeeText('Для улучшения работы сайта мы используем файлы cookie.');
 });
 
 /**

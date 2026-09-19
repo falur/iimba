@@ -16,8 +16,7 @@
 >
     <div class="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white/95 p-4 shadow-xl backdrop-blur-xl sm:flex-row sm:items-center sm:gap-4 dark:border-zinc-700 dark:bg-zinc-900/95">
         <p class="text-sm text-zinc-600 dark:text-zinc-400">
-            Сайт хранит в браузере файлы cookie: без них не работает вход, а Яндекс.Метрика считает
-            посещения. Пользуясь сайтом, вы соглашаетесь с этим. Что именно собирается, написано в
+            Для улучшения работы сайта мы используем файлы cookie. Подробнее — в
             <a href="{{ route('legal.personal-data') }}" wire:navigate class="underline underline-offset-2 hover:no-underline">Политике обработки персональных данных</a>.
         </p>
 
