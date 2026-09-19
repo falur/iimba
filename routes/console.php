@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -61,6 +62,10 @@ Schedule::call(static function (ReconcilePendingRefunds $reconcilePendingRefunds
 Schedule::call(static function (ResendUnsentRefunds $resendUnsentRefunds): void {
     $resendUnsentRefunds->dispatchJob();
 })->name('refunds:resend-unsent')->everyTenMinutes();
+
+Schedule::call(static function (PruneArticleAttachments $pruneArticleAttachments): void {
+    $pruneArticleAttachments->dispatchJob();
+})->name('articles:prune-attachments')->dailyAt('04:45');
 
 // Панель очередей рисует метрики по снимкам: без них графики пропускной способности
 // и времени ожидания остаются пустыми. Снимок — единственное событие, которое

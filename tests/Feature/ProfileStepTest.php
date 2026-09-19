@@ -120,6 +120,28 @@ test('служебный запрос Livewire не перехватываетс
     expect($response->getContent())->toBe('дальше');
 });
 
+test('загрузка файла Livewire не перехватывается до заполнения профиля', function (string $name): void {
+    // Первый администратор создаётся развёртыванием и шага профиля не проходил,
+    // но в панель попадает. Переадресация на профиль отвечала бы страницей там,
+    // где браузер ждёт JSON: кнопка загрузки молча переставала бы работать,
+    // а вместе с ней — картинка предпоказа и вставка изображений в записку.
+    $user = User::factory()->withoutProfile()->create();
+
+    Auth::login($user);
+
+    $request = Request::create('/livewire/upload-file', 'POST');
+    $request->setRouteResolver(
+        fn (): Route => (new Route('POST', 'livewire/upload-file', []))->name($name),
+    );
+
+    $response = app(RequireCompleteProfile::class)->handle($request, fn (): Response => new Response('дальше'));
+
+    expect($response->getContent())->toBe('дальше');
+})->with([
+    'загрузка файла' => 'livewire.upload-file',
+    'предпросмотр файла' => 'livewire.preview-file',
+]);
+
 test('защищённый адрес перехватывается до заполнения профиля', function (): void {
     $user = User::factory()->withoutProfile()->create();
 

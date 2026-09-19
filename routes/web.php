@@ -8,6 +8,8 @@ use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
+use App\Livewire\Article\Articles;
+use App\Livewire\Article\ShowArticle;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
@@ -24,6 +26,9 @@ Route::get(uri: '/', action: Home::class)->name('home');
 
 Route::get(uri: '/legal/personal-data', action: PersonalData::class)->name('legal.personal-data');
 Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
+
+Route::get(uri: '/articles', action: Articles::class)->name('articles.index');
+Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)->name('articles.show');
 
 Route::get(uri: '/prices', action: Prices::class)->name('prices');
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');

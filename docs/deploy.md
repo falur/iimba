@@ -90,8 +90,9 @@ docker exec iimba-mail-1 cat /tmp/docker-mailserver/opendkim/keys/<домен>/m
 
 В `shared/.env` обязательно заполняются: `APP_KEY`, доступ к кластерам PostgreSQL и Redis,
 `PROXY_URL` (без него запросы к OpenRouter и fal не уходят вовсе), ключи провайдеров и объектного
-хранилища, `ADMIN_EMAIL` и `ADMIN_PASSWORD` — первого администратора создаёт `update:migrate`
-при первом выкате.
+хранилища, `ARTICLES_MCP_TOKEN` (без него точка MCP закрыта для всех и записки пишутся только
+в административной части), `ADMIN_EMAIL` и `ADMIN_PASSWORD` — первого администратора создаёт
+`update:migrate` при первом выкате.
 
 ## Секреты репозитория
 
