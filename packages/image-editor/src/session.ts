@@ -25,6 +25,7 @@ export interface EditorSession {
     /** Элемент, который разворачивается на весь экран. */
     readonly fullscreenTarget: ShallowRef<HTMLElement | null>;
     readonly isFullscreen: Ref<boolean>;
+    readonly activePanelTab: Ref<string | null>;
     notify(message: string): void;
     dismissMessage(index: number): void;
     toggleFullscreen(): Promise<void>;

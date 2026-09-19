@@ -10,6 +10,7 @@ const emit = defineEmits<{ 'update:openTabId': [value: string | null] }>();
 
 const session = useEditorSession();
 const tabs = computed(() => session.registry.panelTabs);
+const navigationTabs = computed(() => tabs.value.filter((tab) => !tab.contextualObjectType));
 const openTab = computed(() => tabs.value.find((tab) => tab.id === props.openTabId) ?? null);
 
 function toggle(id: string): void {
@@ -35,7 +36,7 @@ function toggle(id: string): void {
             aria-label="Разделы редактора"
         >
             <button
-                v-for="tab in tabs"
+                v-for="tab in navigationTabs"
                 :key="tab.id"
                 type="button"
                 role="tab"
@@ -53,7 +54,7 @@ function toggle(id: string): void {
             </button>
 
             <p
-                v-if="tabs.length === 0"
+                v-if="navigationTabs.length === 0"
                 class="px-2 py-3 text-[11px] leading-snug text-muted-foreground"
             >
                 Вкладок нет: редактор собран без плагинов.

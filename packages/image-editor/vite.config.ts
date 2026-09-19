@@ -8,6 +8,7 @@ import { defineConfig } from 'vite-plus';
 // обе задачи: `vp dev` поднимает песочницу из `index.html`, `vp build` собирает
 // библиотеку из `src/index.ts`.
 export default defineConfig({
+    base: './',
     plugins: [vue(), tailwindcss()],
 
     resolve: {
@@ -19,6 +20,7 @@ export default defineConfig({
     // Библиотека собирается самодостаточной, вместе с Vue: приложение подключает
     // один собранный вход и своей копии Vue не держит.
     build: {
+        assetsDir: '',
         lib: {
             entry: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
             name: 'IimbaImageEditor',

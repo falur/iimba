@@ -21,6 +21,21 @@ onMounted(() => {
             selection: session.stores.selection,
             viewport: session.stores.viewport,
             objectTypes: session.registry.objectTypes,
+            onObjectClick: (object) => {
+                const panel = session.registry.panelTabs.find(
+                    (tab) => tab.contextualObjectType === object.type,
+                );
+                if (panel !== undefined) {
+                    session.activePanelTab.value = panel.id;
+                } else if (
+                    session.registry.panelTabs.some(
+                        (tab) =>
+                            tab.id === session.activePanelTab.value && tab.contextualObjectType,
+                    )
+                ) {
+                    session.activePanelTab.value = null;
+                }
+            },
         });
     } catch {
         // Браузер не дал двумерный контекст рисования. Вывода в консоль

@@ -1,4 +1,7 @@
+@import '../assets/fonts/display-fonts.css';
 @import 'tailwindcss';
+@import '../assets/fonts/fonts.css';
+@import '../assets/fonts/decorative-fonts.css';
 
 /* Пакет сканирует только свои исходники: разметка приложения ему не принадлежит,
    и его классы в сборку редактора не попадают. */

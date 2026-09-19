@@ -1,9 +1,10 @@
-import { Type } from '@lucide/vue';
+import { Type, Sparkles } from '@lucide/vue';
+import { DEFAULT_FONTS } from './fonts';
+export { DEFAULT_FONTS } from './fonts';
+import TextEffectsPanel from './TextEffectsPanel.vue';
 import { h } from 'vue';
-import { addObject } from '../../core/commands';
-import { createSceneObject } from '../../core/document';
 import type { EditorContext, EditorPlugin } from '../../core/plugins';
-import { createObjectId } from '../object-id';
+import { insertTextPreset, type TextPreset } from './presets';
 import TextPanel from './TextPanel.vue';
 import TextToolbar from './TextToolbar.vue';
 import type { TextObjectData } from './text-object';
@@ -19,13 +20,6 @@ export interface TextPluginOptions {
     readonly order?: number;
 }
 
-/** Шрифты по умолчанию: те, что есть в системе у большинства. */
-export const DEFAULT_FONTS: readonly string[] = [
-    'Inter, system-ui, sans-serif',
-    'Georgia, serif',
-    'Courier New, monospace',
-];
-
 /**
  * Надписи на холсте: добавление из панели, правка по двойному щелчку прямо
  * на холсте, а шрифт, размер, цвет, начертание и выравнивание — в тулбаре
@@ -38,7 +32,7 @@ export function textPlugin(options: TextPluginOptions = {}): EditorPlugin {
     return {
         id: 'text',
         setup(context: EditorContext) {
-            context.registerObjectType(textObjectType(context.document));
+            context.registerObjectType(textObjectType(context.document, context.notify));
 
             context.registerPanelTab({
                 id: 'text',
@@ -47,10 +41,19 @@ export function textPlugin(options: TextPluginOptions = {}): EditorPlugin {
                 order: options.order ?? 10,
                 panel: () =>
                     h(TextPanel, {
-                        onAdd: () => {
-                            addText(context, defaults);
+                        onAdd: (preset: TextPreset) => {
+                            insertTextPreset(preset, defaults, context.document, context.selection);
                         },
                     }),
+            });
+
+            context.registerPanelTab({
+                id: 'text-effects',
+                contextualObjectType: TEXT_OBJECT_TYPE,
+                title: 'Эффекты',
+                icon: Sparkles,
+                order: (options.order ?? 10) + 1,
+                panel: TextEffectsPanel,
             });
 
             context.registerObjectToolbar({
@@ -61,31 +64,6 @@ export function textPlugin(options: TextPluginOptions = {}): EditorPlugin {
     };
 }
 
-/** Новая надпись в середине холста. */
-function addText(context: EditorContext, defaults: TextObjectData): void {
-    const canvas = context.document.document.canvas;
-    const width = Math.round(canvas.width * 0.6);
-    const height = Math.round(defaults.fontSize * 1.4);
-    const id = createObjectId(TEXT_OBJECT_TYPE);
-
-    context.document.apply((document) =>
-        addObject(
-            document,
-            createSceneObject<TextObjectData>({
-                id,
-                type: TEXT_OBJECT_TYPE,
-                data: { ...defaults },
-                name: defaults.text,
-                x: Math.round((canvas.width - width) / 2),
-                y: Math.round((canvas.height - height) / 2),
-                width,
-                height,
-            }),
-        ),
-    );
-
-    context.selection.select([id]);
-}
-
+export type { TextEffects } from './text-data';
 export type { TextAlign, TextObjectData, TextWeight } from './text-object';
 export { DEFAULT_TEXT_DATA, TEXT_OBJECT_TYPE } from './text-object';

@@ -19,6 +19,8 @@ export interface PanelTabContribution {
     readonly panel: Component;
     /** Место в ленте: меньше — выше. */
     readonly order?: number;
+    /** Контекстная панель объекта, скрытая из ленты разделов. */
+    readonly contextualObjectType?: string;
 }
 
 /** Контролы тулбара для объекта своего типа. */

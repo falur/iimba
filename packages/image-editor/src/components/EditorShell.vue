@@ -16,7 +16,7 @@ import { useEditorSession } from '../composables/use-editor-session';
 const session = useEditorSession();
 
 const root = ref<HTMLElement | null>(null);
-const openTabId = ref<string | null>(null);
+const openTabId = session.activePanelTab;
 
 onMounted(() => {
     session.fullscreenTarget.value = root.value;

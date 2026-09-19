@@ -1,40 +1,21 @@
 <script setup lang="ts">
-import { AlignCenter, AlignLeft, AlignRight, Bold } from '@lucide/vue';
-import { computed } from 'vue';
+import {
+    AlignCenter,
+    AlignLeft,
+    AlignRight,
+    Bold,
+    Italic,
+    Underline,
+    Strikethrough,
+    CaseUpper,
+    WandSparkles,
+} from '@lucide/vue';
 import TooltipButton from '../../components/TooltipButton.vue';
-import { useEditorSession } from '../../composables/use-editor-session';
-import { updateObject } from '../../core/commands';
-import { findObject } from '../../core/document';
-import type { TextAlign, TextObjectData } from './text-object';
+import type { TextAlign } from './text-data';
+import { useSelectedText } from './use-selected-text';
 
-// Контролы тулбара для выделенной надписи: шрифт, размер, цвет, начертание
-// и выравнивание.
 const props = defineProps<{ fonts: readonly string[] }>();
-
-const session = useEditorSession();
-
-const selected = computed(() => {
-    const id = session.stores.selection.singleSelectedId;
-
-    return id === null ? null : findObject(session.stores.document.document, id);
-});
-
-const data = computed<TextObjectData | null>(() =>
-    selected.value === null ? null : (selected.value.data as TextObjectData),
-);
-
-function change(changes: Partial<TextObjectData>): void {
-    const object = selected.value;
-    const current = data.value;
-
-    if (object === null || current === null) {
-        return;
-    }
-
-    session.stores.document.apply((document) =>
-        updateObject<TextObjectData>(document, object.id, { data: { ...current, ...changes } }),
-    );
-}
+const { session, data, change } = useSelectedText();
 
 const alignments: readonly { value: TextAlign; title: string }[] = [
     { value: 'left', title: 'По левому краю' },
@@ -44,7 +25,7 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
 </script>
 
 <template>
-    <div v-if="data !== null" class="flex items-center gap-2 whitespace-nowrap">
+    <div v-if="data !== null" class="flex min-w-0 flex-wrap items-center gap-1.5">
         <span class="text-sm text-muted-foreground">Текст</span>
 
         <select
@@ -53,18 +34,26 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
             :value="data.fontFamily"
             @change="change({ fontFamily: ($event.target as HTMLSelectElement).value })"
         >
-            <option v-for="font in props.fonts" :key="font" :value="font">
+            <option v-if="!props.fonts.includes(data.fontFamily)" :value="data.fontFamily">
+                {{ data.fontFamily.split(',')[0] }}
+            </option>
+            <option
+                v-for="font in props.fonts"
+                :key="font"
+                :value="font"
+                :style="{ fontFamily: font }"
+            >
                 {{ font.split(',')[0] }}
             </option>
         </select>
 
         <input
             type="number"
-            min="8"
-            max="512"
+            min="1"
+            max="2048"
             class="w-16 rounded-md border border-border bg-background px-2 py-1 text-sm tabular-nums"
             aria-label="Размер шрифта"
-            :value="data.fontSize"
+            :value="Math.round(data.fontSize * 10) / 10"
             @change="change({ fontSize: Number(($event.target as HTMLInputElement).value) })"
         />
 
@@ -88,18 +77,57 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
         </TooltipButton>
 
         <TooltipButton
-            v-for="alignment in alignments"
-            :key="alignment.value"
-            variant="ghost"
-            size="icon-sm"
-            :title="alignment.title"
-            :aria-pressed="data.align === alignment.value"
-            :class="data.align === alignment.value ? 'bg-accent' : ''"
-            @click="change({ align: alignment.value })"
+            title="Курсив"
+            :aria-pressed="data.italic"
+            :class="data.italic ? 'bg-accent' : ''"
+            @click="change({ italic: !data.italic })"
+            ><Italic
+        /></TooltipButton>
+        <TooltipButton
+            title="Подчёркнутый"
+            :aria-pressed="data.underline"
+            :class="data.underline ? 'bg-accent' : ''"
+            @click="change({ underline: !data.underline })"
+            ><Underline
+        /></TooltipButton>
+        <TooltipButton
+            title="Зачёркнутый"
+            :aria-pressed="data.strikethrough"
+            :class="data.strikethrough ? 'bg-accent' : ''"
+            @click="change({ strikethrough: !data.strikethrough })"
+            ><Strikethrough
+        /></TooltipButton>
+        <TooltipButton
+            :title="data.uppercase ? 'Вернуть исходный регистр' : 'Все прописные'"
+            :aria-pressed="data.uppercase"
+            :class="data.uppercase ? 'bg-accent' : ''"
+            @click="change({ uppercase: !data.uppercase })"
+            ><CaseUpper
+        /></TooltipButton>
+
+        <TooltipButton
+            v-if="session.activePanelTab.value === 'text'"
+            title="Эффекты текста"
+            @click="session.activePanelTab.value = 'text-effects'"
         >
-            <AlignLeft v-if="alignment.value === 'left'" />
-            <AlignCenter v-else-if="alignment.value === 'center'" />
-            <AlignRight v-else />
+            <WandSparkles />
         </TooltipButton>
+
+        <div class="flex shrink-0 items-center gap-1">
+            <TooltipButton
+                v-for="alignment in alignments"
+                :key="alignment.value"
+                variant="ghost"
+                size="icon-sm"
+                :title="alignment.title"
+                :aria-pressed="data.align === alignment.value"
+                :class="data.align === alignment.value ? 'bg-accent' : ''"
+                @click="change({ align: alignment.value })"
+            >
+                <AlignLeft v-if="alignment.value === 'left'" />
+                <AlignCenter v-else-if="alignment.value === 'center'" />
+                <AlignRight v-else />
+            </TooltipButton>
+        </div>
     </div>
 </template>

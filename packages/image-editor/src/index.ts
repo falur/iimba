@@ -115,7 +115,7 @@ export {
 } from './plugins/image';
 export type { TextPluginOptions } from './plugins/text';
 export { DEFAULT_FONTS, textPlugin } from './plugins/text';
-export type { TextAlign, TextObjectData, TextWeight } from './plugins/text';
+export type { TextAlign, TextObjectData, TextWeight, TextEffects } from './plugins/text';
 export { DEFAULT_TEXT_DATA, TEXT_OBJECT_TYPE } from './plugins/text';
 export type { ExportPluginOptions } from './plugins/export';
 export { exportPlugin } from './plugins/export';
@@ -238,6 +238,7 @@ export function createEditor(
         pendingDraft,
         messages,
         fullscreenTarget,
+        activePanelTab: ref<string | null>(null),
         isFullscreen,
         notify,
         dismissMessage(index: number): void {

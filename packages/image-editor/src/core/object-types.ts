@@ -1,4 +1,5 @@
 import type Konva from 'konva';
+import type { SceneObjectChanges } from './commands';
 import type { SceneObject } from './document';
 
 /**
@@ -10,6 +11,8 @@ export interface SceneObjectRenderer<TData = unknown> {
     create(object: SceneObject<TData>): Konva.Node;
     /** Привести существующий узел к изменившемуся объекту. */
     update(node: Konva.Node, object: SceneObject<TData>): void;
+    previewTransform?(node: Konva.Node, object: SceneObject<TData>, mode: 'width' | 'scale'): void;
+    transformChanges?(node: Konva.Node, object: SceneObject<TData>): SceneObjectChanges<TData>;
 }
 
 /**
@@ -29,6 +32,8 @@ export interface SceneObjectType<TData = unknown> {
      * растянутая фотография — это испорченная фотография.
      */
     readonly keepsAspectRatio?: boolean;
+    /** Менять ширину с переносом содержимого, сохраняя размер шрифта. */
+    readonly resizeMode?: 'reflow';
     readonly renderer: SceneObjectRenderer<TData>;
 }
 

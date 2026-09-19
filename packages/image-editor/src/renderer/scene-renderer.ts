@@ -26,6 +26,7 @@ export interface SceneRendererOptions {
     selection: SelectionStore;
     viewport: ViewportStore;
     objectTypes: SceneObjectTypeRegistry;
+    onObjectClick?(object: SceneObject): void;
 }
 
 /** Настройки снимка холста. */
@@ -255,6 +256,7 @@ export class SceneRenderer {
      * рамка холста и ручки трансформации — это интерфейс, а не изображение.
      */
     public async exportImage(options: ExportOptions = {}): Promise<Blob> {
+        await this.ownerDocument.fonts.ready;
         const format = options.format ?? 'png';
         const canvas = this.options.document.document.canvas;
         const wasOverlayVisible = this.overlayLayer.visible();
@@ -474,9 +476,25 @@ export class SceneRenderer {
             .filter((node): node is Konva.Node => node !== undefined);
 
         this.transformer.nodes(selected);
-        this.transformer.keepRatio(this.keepsAspectRatio());
-        this.transformer.enabledAnchors(this.keepsAspectRatio() ? CORNER_ANCHORS : ALL_ANCHORS);
+        const hasReflow = selected.some((node) => this.reflowsOnResize(node));
+        this.transformer.keepRatio(hasReflow || this.keepsAspectRatio());
+        this.transformer.enabledAnchors(
+            hasReflow
+                ? [...CORNER_ANCHORS, 'middle-left', 'middle-right']
+                : this.keepsAspectRatio()
+                  ? CORNER_ANCHORS
+                  : ALL_ANCHORS,
+        );
+        this.transformer.flipEnabled(!hasReflow);
         this.overlayLayer.batchDraw();
+    }
+
+    private reflowsOnResize(node: Konva.Node): boolean {
+        const object = findObject(this.options.document.document, node.id());
+
+        return (
+            object !== null && this.options.objectTypes.get(object.type)?.resizeMode === 'reflow'
+        );
     }
 
     /** Нужно ли выделению сохранять пропорции: их держат изображения. */
@@ -496,6 +514,29 @@ export class SceneRenderer {
 
     /** Ввод на самом узле: выделение, перетаскивание и прилипание. */
     private bindNodeInput(node: Konva.Node): void {
+        node.on('click tap', () => {
+            const object = findObject(this.options.document.document, node.id());
+            if (object !== null) {
+                this.options.onObjectClick?.(object);
+            }
+        });
+        node.on('transform', () => {
+            const object = findObject(this.options.document.document, node.id());
+            const renderer =
+                object === null ? null : this.options.objectTypes.get(object.type)?.renderer;
+            if (object !== null && renderer?.previewTransform !== undefined) {
+                const anchor = this.transformer.getActiveAnchor();
+                renderer.previewTransform(
+                    node,
+                    object,
+                    anchor === 'middle-left' || anchor === 'middle-right' ? 'width' : 'scale',
+                );
+            } else if (this.reflowsOnResize(node)) {
+                node.width(Math.max(1, node.width() * node.scaleX()));
+                node.scale({ x: 1, y: 1 });
+            }
+        });
+
         node.on('mousedown touchstart', (event) => {
             event.cancelBubble = true;
 
@@ -746,8 +787,18 @@ export class SceneRenderer {
             return;
         }
 
-        const width = Math.max(1, Math.round(object.width * node.scaleX()));
-        const height = Math.max(1, Math.round(object.height * node.scaleY()));
+        const changes = this.options.objectTypes
+            .get(object.type)
+            ?.renderer.transformChanges?.(node, object);
+        const reflows = this.reflowsOnResize(node);
+        const width = Math.max(
+            1,
+            Math.round((reflows ? node.width() : object.width) * node.scaleX()),
+        );
+        const height = Math.max(
+            1,
+            Math.round((reflows ? node.height() : object.height) * node.scaleY()),
+        );
 
         node.scale({ x: 1, y: 1 });
 
@@ -758,6 +809,7 @@ export class SceneRenderer {
                 rotation: node.rotation(),
                 width,
                 height,
+                ...changes,
             }),
         );
     }
