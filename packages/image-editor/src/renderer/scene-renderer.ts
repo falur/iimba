@@ -1,5 +1,6 @@
 import Konva from 'konva';
 import { watch } from 'vue';
+import { selectByMarquee } from '../core/marquee-selection';
 import { updateObject } from '../core/commands';
 import type { EditorDocument, SceneObject } from '../core/document';
 import { findObject } from '../core/document';
@@ -139,6 +140,8 @@ export class SceneRenderer {
         strokeScaleEnabled: false,
     });
 
+    private readonly selectionOutlines = new Konva.Group({ listening: false });
+
     private readonly guideLines = new Konva.Group({ listening: false });
 
     private readonly nodes = new Map<string, Konva.Node>();
@@ -149,6 +152,11 @@ export class SceneRenderer {
 
     /** Начало рамки выделения в координатах сцены; `null` — рамку не тянут. */
     private marqueeStart: Point | null = null;
+    private marqueeBase: string[] = [];
+    private marqueeClickId: string | null = null;
+    private marqueeNode: Konva.Node | null = null;
+    private marqueeDragDistance = 0;
+    private readonly draggingIds = new Set<string>();
 
     /** Точка последнего касания при панораме; `null` — холст не двигают. */
     private panStart: Point | null = null;
@@ -183,11 +191,21 @@ export class SceneRenderer {
         });
 
         this.contentLayer.add(this.background);
-        this.overlayLayer.add(this.border, this.guideLines, this.transformer, this.marquee);
+        this.overlayLayer.add(
+            this.border,
+            this.guideLines,
+            this.selectionOutlines,
+            this.transformer,
+            this.marquee,
+        );
         this.stage.add(this.contentLayer, this.overlayLayer);
 
         this.bindStageInput();
         this.bindTransformer();
+        const ownerWindow = options.container.ownerDocument.defaultView;
+        const finishSelection = () => this.finishMarquee();
+        ownerWindow?.addEventListener('mouseup', finishSelection);
+        this.stopWatchers.push(() => ownerWindow?.removeEventListener('mouseup', finishSelection));
 
         this.stopWatchers.push(
             watch(
@@ -472,10 +490,48 @@ export class SceneRenderer {
     /** Привести трансформер к выделению. */
     private syncSelection(): void {
         const selected = this.options.selection.selectedIds
+            .filter((id) => {
+                const object = findObject(this.options.document.document, id);
+                return object && !object.isLocked && object.isVisible;
+            })
             .map((id) => this.nodes.get(id))
             .filter((node): node is Konva.Node => node !== undefined);
 
         this.transformer.nodes(selected);
+        const multiple = selected.length > 1;
+        this.transformer.borderEnabled(!multiple);
+        this.transformer.resizeEnabled(!multiple);
+        this.transformer.rotateEnabled(!multiple);
+        this.selectionOutlines.destroyChildren();
+        if (multiple) {
+            for (const node of selected) {
+                const box = node.getClientRect({
+                    skipTransform: true,
+                    skipShadow: true,
+                    skipStroke: true,
+                });
+                const transform = node.getTransform();
+                const corners = [
+                    { x: box.x, y: box.y },
+                    { x: box.x + box.width, y: box.y },
+                    { x: box.x + box.width, y: box.y + box.height },
+                    { x: box.x, y: box.y + box.height },
+                ].flatMap((point) => {
+                    const mapped = transform.point(point);
+                    return [mapped.x, mapped.y];
+                });
+                this.selectionOutlines.add(
+                    new Konva.Line({
+                        points: corners,
+                        closed: true,
+                        stroke: '#6366f1',
+                        strokeWidth: 1.5,
+                        strokeScaleEnabled: false,
+                        listening: false,
+                    }),
+                );
+            }
+        }
         const hasReflow = selected.some((node) => this.reflowsOnResize(node));
         this.transformer.keepRatio(hasReflow || this.keepsAspectRatio());
         this.transformer.enabledAnchors(
@@ -514,7 +570,13 @@ export class SceneRenderer {
 
     /** Ввод на самом узле: выделение, перетаскивание и прилипание. */
     private bindNodeInput(node: Konva.Node): void {
-        node.on('click tap', () => {
+        node.on('click tap', (event) => {
+            if (
+                this.options.selection.selectedIds.length !== 1 ||
+                (event.evt instanceof MouseEvent &&
+                    (event.evt.shiftKey || event.evt.metaKey || event.evt.ctrlKey))
+            )
+                return;
             const object = findObject(this.options.document.document, node.id());
             if (object !== null) {
                 this.options.onObjectClick?.(object);
@@ -546,8 +608,13 @@ export class SceneRenderer {
                 event.evt instanceof MouseEvent &&
                 (event.evt.shiftKey || event.evt.metaKey || event.evt.ctrlKey)
             ) {
-                this.options.selection.toggle(id);
-
+                this.marqueeBase = [...this.options.selection.selectedIds];
+                this.marqueeClickId = id;
+                this.marqueeNode = node;
+                this.marqueeDragDistance = node.dragDistance();
+                node.dragDistance(Infinity);
+                this.marqueeStart = this.stagePointerScene();
+                this.marquee.size({ width: 0, height: 0 });
                 return;
             }
 
@@ -557,6 +624,7 @@ export class SceneRenderer {
         });
 
         node.on('dragstart', () => {
+            this.draggingIds.add(node.id());
             this.options.document.begin();
         });
 
@@ -567,7 +635,8 @@ export class SceneRenderer {
         node.on('dragend', () => {
             this.clearGuides();
             this.commitNodeTransform(node);
-            this.options.document.commit();
+            this.draggingIds.delete(node.id());
+            if (this.draggingIds.size === 0) this.options.document.commit();
         });
     }
 
@@ -580,6 +649,12 @@ export class SceneRenderer {
             return;
         }
 
+        if (this.options.selection.selectedIds.length > 1) {
+            this.options.document.apply((value) =>
+                updateObject(value, object.id, { x: node.x(), y: node.y() }),
+            );
+            return;
+        }
         const others: Bounds[] = document.objects
             .filter((other) => other.id !== object.id)
             .map((other) => ({ x: other.x, y: other.y, width: other.width, height: other.height }));
@@ -621,7 +696,13 @@ export class SceneRenderer {
                 return;
             }
 
-            this.options.selection.clear();
+            const additive =
+                event.evt instanceof MouseEvent &&
+                (event.evt.shiftKey || event.evt.metaKey || event.evt.ctrlKey);
+            this.marqueeBase = additive ? [...this.options.selection.selectedIds] : [];
+            this.marqueeClickId = null;
+            if (!additive) this.options.selection.clear();
+            this.marquee.size({ width: 0, height: 0 });
             this.marqueeStart = this.stagePointerScene();
         });
 
@@ -745,19 +826,25 @@ export class SceneRenderer {
             height: this.marquee.height(),
         };
 
+        const start = this.marqueeStart;
         this.marqueeStart = null;
         this.marquee.visible(false);
         this.overlayLayer.batchDraw();
 
-        if (box.width < 2 || box.height < 2) {
+        if (this.marqueeNode) {
+            this.marqueeNode.dragDistance(this.marqueeDragDistance);
+            this.marqueeNode = null;
+        }
+        const clickId = this.marqueeClickId;
+        this.marqueeClickId = null;
+        if (box.width < 2 && box.height < 2) {
+            if (clickId) this.options.selection.toggle(clickId);
             return;
         }
 
-        const selected = this.options.document.document.objects
-            .filter((object) => !object.isLocked && object.isVisible && intersects(box, object))
-            .map((object) => object.id);
+        const selected = selectByMarquee(this.options.document.document.objects, box, start);
 
-        this.options.selection.select(selected);
+        this.options.selection.select([...new Set([...this.marqueeBase, ...selected])]);
     }
 
     /** Ручки трансформации: изменение сворачивается в свойства объекта. */
@@ -841,14 +928,4 @@ export class SceneRenderer {
         this.guideLines.destroyChildren();
         this.overlayLayer.batchDraw();
     }
-}
-
-/** Пересекается ли рамка выделения с объектом. */
-function intersects(box: Bounds, object: Bounds): boolean {
-    return (
-        box.x < object.x + object.width &&
-        box.x + box.width > object.x &&
-        box.y < object.y + object.height &&
-        box.y + box.height > object.y
-    );
 }

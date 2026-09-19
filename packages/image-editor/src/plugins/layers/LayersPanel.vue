@@ -58,8 +58,9 @@ function drop(event: DragEvent): void {
     endDrag();
 }
 
-function select(id: string): void {
-    session.stores.selection.select([id]);
+function select(id: string, event: MouseEvent): void {
+    if (event.shiftKey || event.metaKey || event.ctrlKey) session.stores.selection.toggle(id);
+    else session.stores.selection.select([id]);
 }
 
 function moveByList(id: string, toListIndex: number): void {
@@ -144,7 +145,7 @@ function commitRename(): void {
                     type="button"
                     class="min-w-0 flex-1 truncate text-left text-sm"
                     :aria-pressed="session.stores.selection.isSelected(layer.id)"
-                    @click="select(layer.id)"
+                    @click="select(layer.id, $event)"
                     @dblclick="startRename(layer)"
                 >
                     <input
