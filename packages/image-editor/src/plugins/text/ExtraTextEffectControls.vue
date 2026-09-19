@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import EffectSlider from './EffectSlider.vue';
+import EffectSlider from '../../components/EffectSlider.vue';
 import type { TextEffects } from './text-data';
 defineProps<{ effect: keyof TextEffects; effects: TextEffects }>();
 const emit = defineEmits<{

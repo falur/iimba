@@ -1,13 +1,16 @@
 <script setup lang="ts">
-withDefaults(
+import { ref, watch } from 'vue';
+
+const props = withDefaults(
     defineProps<{
         label: string;
         modelValue: number;
         min?: number;
         max: number;
         step?: number;
+        commitOnChange?: boolean;
     }>(),
-    { min: 0, step: 1 },
+    { min: 0, step: 1, commitOnChange: false },
 );
 
 const emit = defineEmits<{
@@ -15,6 +18,22 @@ const emit = defineEmits<{
     start: [];
     end: [];
 }>();
+const value = ref(props.modelValue);
+watch(
+    () => props.modelValue,
+    (next) => {
+        value.value = next;
+    },
+);
+function input(event: Event): void {
+    value.value = Number((event.target as HTMLInputElement).value);
+    if (!props.commitOnChange) emit('update:modelValue', value.value);
+}
+function commit(): void {
+    if (props.commitOnChange && value.value !== props.modelValue)
+        emit('update:modelValue', value.value);
+    emit('end');
+}
 </script>
 
 <template>
@@ -28,14 +47,12 @@ const emit = defineEmits<{
                 :min="min"
                 :max="max"
                 :step="step"
-                :value="modelValue"
+                :value="value"
                 @pointerdown="emit('start')"
-                @input="
-                    emit('update:modelValue', Number(($event.target as HTMLInputElement).value))
-                "
-                @change="emit('end')"
-                @pointercancel="emit('end')"
-                @blur="emit('end')"
+                @input="input"
+                @change="commit"
+                @pointercancel="commit"
+                @blur="commit"
             />
             <input
                 type="number"
@@ -44,7 +61,7 @@ const emit = defineEmits<{
                 :min="min"
                 :max="max"
                 :step="step"
-                :value="modelValue"
+                :value="value"
                 @change="
                     emit('update:modelValue', Number(($event.target as HTMLInputElement).value))
                 "

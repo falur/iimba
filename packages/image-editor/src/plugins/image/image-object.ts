@@ -1,4 +1,6 @@
 import Konva from 'konva';
+import { ImageNode } from './image-node';
+import { parseImageAppearance, type ImageAppearance } from './appearance';
 import type { SceneObject } from '../../core/document';
 import type { SceneObjectType } from '../../core/object-types';
 
@@ -10,15 +12,13 @@ export interface ImageObjectData {
     /** Адрес изображения: данные самого файла или ссылка на хранилище. */
     src: string;
     origin?: 'generation';
+    appearance?: ImageAppearance;
     /**
      * Просить ли у стороннего источника разрешение на снимок холста.
      * Без него браузер запретит экспорт холста с чужим изображением.
      */
     isCrossOrigin: boolean;
 }
-
-/** Атрибут узла с адресом уже загруженного изображения. */
-const LOADED_SRC_ATTRIBUTE = 'loadedSrc';
 
 /**
  * Тип объекта-изображения: как его данные читаются, сохраняются и рисуются.
@@ -44,6 +44,7 @@ export function imageObjectType(
 
             return {
                 src: source,
+                appearance: parseImageAppearance((data as Partial<ImageObjectData>).appearance),
                 ...((data as Partial<ImageObjectData>).origin === 'generation'
                     ? { origin: 'generation' as const }
                     : {}),
@@ -53,65 +54,23 @@ export function imageObjectType(
         serialize(data: ImageObjectData): unknown {
             return {
                 src: data.src,
+                appearance: parseImageAppearance(data.appearance),
                 isCrossOrigin: data.isCrossOrigin,
                 ...(data.origin === 'generation' ? { origin: data.origin } : {}),
             };
         },
         renderer: {
             create(object: SceneObject<ImageObjectData>): Konva.Node {
-                const node = new Konva.Image({
-                    image: undefined,
-                    width: object.width,
-                    height: object.height,
-                });
-
-                load(node, object.data, onLoadFailed);
-
+                const node = new ImageNode(object.data, onLoadFailed);
+                node.render(object.data, object.width, object.height);
                 return node;
             },
             update(node: Konva.Node, object: SceneObject<ImageObjectData>): void {
-                node.setAttrs({ width: object.width, height: object.height });
-
-                if (
-                    node.getAttr(LOADED_SRC_ATTRIBUTE) !== object.data.src &&
-                    node instanceof Konva.Image
-                ) {
-                    load(node, object.data, onLoadFailed);
-                }
+                if (node instanceof ImageNode)
+                    node.render(object.data, object.width, object.height);
             },
         },
     };
-}
-
-/**
- * Загрузить изображение в узел. Отказ загрузки виден пользователю текстом:
- * вывода в консоль в рабочей сборке нет.
- */
-function load(
-    node: Konva.Image,
-    data: ImageObjectData,
-    onLoadFailed: (message: string) => void,
-): void {
-    node.setAttr(LOADED_SRC_ATTRIBUTE, data.src);
-
-    const element = new Image();
-
-    if (data.isCrossOrigin) {
-        element.crossOrigin = 'anonymous';
-    }
-
-    element.addEventListener('load', () => {
-        if (node.getAttr(LOADED_SRC_ATTRIBUTE) === data.src) {
-            node.image(element);
-            node.getLayer()?.batchDraw();
-        }
-    });
-
-    element.addEventListener('error', () => {
-        onLoadFailed('Изображение не загрузилось. Проверьте ссылку или выберите другой файл.');
-    });
-
-    element.src = data.src;
 }
 
 /** Собственные стороны изображения по его адресу. */

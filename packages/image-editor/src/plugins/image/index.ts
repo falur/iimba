@@ -1,4 +1,4 @@
-import { Image as ImageIcon } from '@lucide/vue';
+import { Image as ImageIcon, Sparkles } from '@lucide/vue';
 import { h } from 'vue';
 import type { EditorContext, EditorPlugin } from '../../core/plugins';
 import { failureReason } from './failure';
@@ -7,6 +7,7 @@ import { DEFAULT_ACCEPTED_TYPES, DEFAULT_MAX_BYTES } from './files';
 import type { GalleryAdapter, GalleryImage } from './gallery-adapter';
 import ImagePanel from './ImagePanel.vue';
 import ImageToolbar from './ImageToolbar.vue';
+import ImageEffectsPanel from './ImageEffectsPanel.vue';
 import { IMAGE_OBJECT_TYPE, imageObjectType } from './image-object';
 import {
     insertGalleryImage,
@@ -82,6 +83,15 @@ export function imagePlugin(options: ImagePluginOptions): EditorPlugin {
                         },
                         onDelete: remove,
                     }),
+            });
+
+            context.registerPanelTab({
+                id: 'image-effects',
+                contextualObjectType: IMAGE_OBJECT_TYPE,
+                title: 'Оформление изображения',
+                icon: Sparkles,
+                order: 21,
+                panel: ImageEffectsPanel,
             });
 
             context.registerObjectToolbar({

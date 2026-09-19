@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { handleDeleteShortcut, handleHistoryShortcut } from '../composables/editor-shortcuts';
+import { LayerClipboard } from '../composables/layer-clipboard';
 import DraftPrompt from './DraftPrompt.vue';
 import EditorCanvas from './EditorCanvas.vue';
 import EditorMessages from './EditorMessages.vue';
@@ -14,6 +15,7 @@ import { useEditorSession } from '../composables/use-editor-session';
 // по центру холст на нейтральной подложке. На узком экране лента с панелью
 // уезжают в нижний лист, а тулбар остаётся прокручиваемой строкой над ним.
 const session = useEditorSession();
+const clipboard = new LayerClipboard();
 
 const root = ref<HTMLElement | null>(null);
 const openTabId = session.activePanelTab;
@@ -42,6 +44,7 @@ function onKeydown(event: KeyboardEvent): void {
         shiftKey: event.shiftKey,
     };
     if (
+        clipboard.handle(input, session.stores.document, session.stores.selection) ||
         handleHistoryShortcut(input, session.stores.document) ||
         handleDeleteShortcut(input, session.stores.document, session.stores.selection)
     ) {

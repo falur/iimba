@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Maximize2, Minimize2, RefreshCcw } from '@lucide/vue';
+import { Maximize2, Minimize2, RefreshCcw, Sparkles } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import TooltipButton from '../../components/TooltipButton.vue';
 import { Button } from '../../components/ui/button';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { updateObject } from '../../core/commands';
@@ -96,6 +97,12 @@ async function replace(event: Event): Promise<void> {
             Заполнить
         </Button>
 
+        <TooltipButton
+            v-if="session.activePanelTab.value !== 'image-effects'"
+            title="Оформление изображения"
+            @click="session.activePanelTab.value = 'image-effects'"
+            ><Sparkles
+        /></TooltipButton>
         <input
             ref="input"
             type="file"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { Button } from '../../components/ui/button';
-import EffectSlider from './EffectSlider.vue';
+import EffectSlider from '../../components/EffectSlider.vue';
 import ExtraTextEffectControls from './ExtraTextEffectControls.vue';
 import { useSelectedText } from './use-selected-text';
 import TextPresetPreview from './TextPresetPreview.vue';
