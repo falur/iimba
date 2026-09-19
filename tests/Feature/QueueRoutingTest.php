@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -56,7 +57,7 @@ function releaseUniqueJobLock(string $action): void
 }
 
 /**
- * Все девять задач расписания: имя события, Action и очередь, в которую
+ * Все десять задач расписания: имя события, Action и очередь, в которую
  * событие обязано её поставить.
  *
  * @return array<string, array<int, mixed>>
@@ -73,6 +74,7 @@ function scheduledJobs(): array
         'досверка платежей' => ['payments:reconcile-pending', ReconcilePendingPayments::class, QueueName::Default],
         'досверка возвратов' => ['refunds:reconcile-pending', ReconcilePendingRefunds::class, QueueName::Default],
         'досылка возвратов' => ['refunds:resend-unsent', ResendUnsentRefunds::class, QueueName::Default],
+        'уборка картинок записок' => ['articles:prune-attachments', PruneArticleAttachments::class, QueueName::Default],
     ];
 }
 

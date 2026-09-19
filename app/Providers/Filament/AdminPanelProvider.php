@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Resources\Articles\ArticleResource;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Filament\Resources\ChatModels\ChatModelResource;
 use App\Filament\Resources\Chats\ChatResource;
@@ -62,6 +63,7 @@ class AdminPanelProvider extends PanelProvider
                     NavigationGroup::make()->items(self::resourceNavigationItems([
                         BalanceOperationResource::class,
                         PaymentResource::class,
+                        ArticleResource::class,
                         UserResource::class,
                         RoleResource::class,
                     ])),

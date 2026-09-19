@@ -1,0 +1,294 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\Article\ArticleWithoutPreviewImageException;
+use App\Actions\Article\BuildArticleSlug;
+use App\Actions\Article\PruneArticleAttachments;
+use App\Actions\Article\SaveArticle;
+use App\Data\Article\ArticleData;
+use App\Models\Article;
+use App\Support\ArticleAttachments;
+use Illuminate\Support\Facades\Storage;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+beforeEach(function (): void {
+    Storage::fake('s3');
+});
+
+/**
+ * Временная картинка, положенная во временный каталог так же, как её кладёт
+ * редактор административной части и инструмент MCP. Возвращает её адрес
+ * для разметки.
+ */
+function storedAttachment(string $extension = 'png', int $width = 16, int $height = 16): string
+{
+    $attachments = app(ArticleAttachments::class);
+
+    return $attachments->url($attachments->store(
+        contents: imageBytes(width: $width, height: $height),
+        extension: $extension,
+    ));
+}
+
+/**
+ * Стороны уменьшенной копии картинки медиатеки в пикселях.
+ *
+ * @return array<int, int>
+ */
+function conversionSize(Media $media, string $conversion): array
+{
+    $size = getimagesize(Storage::disk('s3')->path($media->getPathRelativeToRoot($conversion)));
+
+    return [(int) $size[0], (int) $size[1]];
+}
+
+/**
+ * Данные записки: заполнено ровно то, что задаёт вызывающий. Новая картинка
+ * предпоказа кладётся во временный каталог сама, а `withPreviewImage: false`
+ * оставляет записке ту, что у неё уже есть.
+ */
+function articleData(
+    string $title = 'Моя записка',
+    string $body = 'Текст записки',
+    bool $isPublished = true,
+    ?string $slug = null,
+    ?string $previewImagePath = null,
+    bool $withPreviewImage = true,
+): ArticleData {
+    $attachments = app(ArticleAttachments::class);
+
+    if ($withPreviewImage) {
+        $previewImagePath ??= $attachments->store(contents: imageBytes(width: 32, height: 32), extension: 'png');
+    } else {
+        $previewImagePath = null;
+    }
+
+    return new ArticleData(
+        title: $title,
+        previewText: 'Короткое описание записки',
+        body: $body,
+        isPublished: $isPublished,
+        slug: $slug,
+        previewImagePath: $previewImagePath,
+    );
+}
+
+test('адрес записки строится транслитерацией заголовка в латиницу', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(title: 'Моя записка'));
+
+    expect($article->slug)->toBe('moya-zapiska');
+});
+
+test('записка с занятым адресом получает адрес с номером записки', function (): void {
+    $first = app(SaveArticle::class)->handle(articleData(title: 'Моя записка'));
+    $second = app(SaveArticle::class)->handle(articleData(title: 'Моя записка'));
+
+    expect($first->slug)->toBe('moya-zapiska')
+        ->and($second->slug)->toBe('moya-zapiska-'.$second->id);
+});
+
+test('заголовок без транслитерируемых знаков тоже даёт рабочий адрес', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(title: '!!! ???'));
+
+    expect($article->slug)->toBe((string) $article->id)
+        ->and(Article::query()->where(column: 'slug', operator: '=', value: $article->slug)->exists())->toBeTrue();
+});
+
+test('заданный вручную адрес сохраняется как есть', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(title: 'Моя записка', slug: 'svoy-adres'));
+
+    expect($article->slug)->toBe('svoy-adres');
+});
+
+test('повторное сохранение записки её собственный адрес номером не портит', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(title: 'Моя записка'));
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(title: 'Моя записка', withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->slug)->toBe('moya-zapiska');
+});
+
+test('записка без картинки предпоказа не сохраняется', function (): void {
+    expect(fn (): Article => app(SaveArticle::class)->handle(articleData(withPreviewImage: false)))
+        ->toThrow(ArticleWithoutPreviewImageException::class);
+
+    expect(Article::query()->count())->toBe(0);
+});
+
+test('картинка предпоказа переезжает в медиатеку записки', function (): void {
+    $attachments = app(ArticleAttachments::class);
+    $path = $attachments->store(contents: imageBytes(width: 32, height: 32), extension: 'png');
+
+    $article = app(SaveArticle::class)->handle(articleData(previewImagePath: $path));
+
+    expect($article->previewImage())->not->toBeNull()
+        ->and($attachments->exists($path))->toBeFalse();
+});
+
+test('сохранение переносит временные картинки разметки в медиатеку и переписывает их адреса', function (): void {
+    $address = storedAttachment();
+
+    $article = app(SaveArticle::class)->handle(
+        articleData(body: 'Начало текста
+
+![Схема]('.$address.')
+
+Конец текста'),
+    );
+
+    $media = $article->bodyImages()->first();
+
+    expect($article->bodyImages())->toHaveCount(1)
+        ->and($article->body)->not->toContain(ArticleAttachments::DIRECTORY)
+        ->and($article->body)->toContain($media->getUrl(Article::ARTICLE_CONVERSION))
+        ->and(app(ArticleAttachments::class)->pathFor($address))->not->toBeNull()
+        ->and(Storage::disk('s3')->exists((string) app(ArticleAttachments::class)->pathFor($address)))->toBeFalse();
+});
+
+test('картинка, убранная из текста, из медиатеки исчезает', function (): void {
+    $kept = storedAttachment();
+    $removed = storedAttachment();
+
+    $article = app(SaveArticle::class)->handle(
+        articleData(body: '![Первая]('.$kept.') ![Вторая]('.$removed.')'),
+    );
+
+    expect($article->bodyImages())->toHaveCount(2);
+
+    $survivor = $article->bodyImages()->first();
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(body: '![Первая]('.$survivor->getUrl(Article::ARTICLE_CONVERSION).')', withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->bodyImages())->toHaveCount(1)
+        ->and($article->bodyImages()->first()->getKey())->toBe($survivor->getKey())
+        ->and($article->body)->toContain($survivor->getUrl(Article::ARTICLE_CONVERSION));
+});
+
+test('картинка предпоказа получает копию под карточку плитки', function (): void {
+    $attachments = app(ArticleAttachments::class);
+    $path = $attachments->store(contents: imageBytes(width: 1200, height: 1200), extension: 'png');
+
+    $article = app(SaveArticle::class)->handle(articleData(previewImagePath: $path));
+
+    // Копия карточки собирается очередью, поэтому объект в памяти узнаёт о ней
+    // только перечитанным: страница всё равно берёт записку из базы.
+    $article = $article->fresh();
+    $media = $article->previewImage();
+
+    expect($media->hasGeneratedConversion(Article::CARD_CONVERSION))->toBeTrue()
+        ->and(conversionSize(media: $media, conversion: Article::CARD_CONVERSION))
+        ->toBe([Article::CARD_WIDTH, Article::CARD_HEIGHT])
+        ->and($article->previewCardUrl())->toBe($media->getUrl(Article::CARD_CONVERSION));
+});
+
+test('картинка текста вписывается в ширину колонки и пропорции не рвёт', function (): void {
+    $article = app(SaveArticle::class)->handle(
+        articleData(body: '![Схема]('.storedAttachment(width: 2400, height: 1200).')'),
+    );
+
+    $media = $article->bodyImages()->first();
+
+    expect(conversionSize(media: $media, conversion: Article::ARTICLE_CONVERSION))
+        ->toBe([Article::ARTICLE_MAX_SIDE, intdiv(num1: Article::ARTICLE_MAX_SIDE, num2: 2)])
+        ->and($article->body)->toContain($media->getUrl(Article::ARTICLE_CONVERSION));
+});
+
+test('картинка текста меньше колонки не растягивается', function (): void {
+    $article = app(SaveArticle::class)->handle(
+        articleData(body: '![Схема]('.storedAttachment(width: 400, height: 200).')'),
+    );
+
+    $media = $article->bodyImages()->first();
+
+    expect(conversionSize(media: $media, conversion: Article::ARTICLE_CONVERSION))->toBe([400, 200]);
+});
+
+test('чужой адрес в разметке остаётся нетронутым', function (): void {
+    $article = app(SaveArticle::class)->handle(
+        articleData(body: '![Чужая](https://example.test/images/picture.png)'),
+    );
+
+    expect($article->body)->toContain('https://example.test/images/picture.png')
+        ->and($article->bodyImages())->toHaveCount(0);
+});
+
+test('удаление записки уносит обе её коллекции картинок', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(body: '![Схема]('.storedAttachment().')'));
+
+    $paths = [];
+
+    foreach ([$article->previewImage(), ...$article->bodyImages()->all()] as $media) {
+        $paths[] = $media->getPathRelativeToRoot();
+    }
+
+    expect($paths)->toHaveCount(2);
+
+    $article->delete();
+
+    foreach ($paths as $path) {
+        expect(Storage::disk('s3')->exists($path))->toBeFalse();
+    }
+
+    expect(Article::query()->count())->toBe(0);
+});
+
+test('уборка удаляет временные картинки старше срока и не трогает те, что моложе', function (): void {
+    $attachments = app(ArticleAttachments::class);
+
+    $stale = $attachments->store(contents: imageBytes(width: 8, height: 8), extension: 'png');
+    $fresh = $attachments->store(contents: imageBytes(width: 8, height: 8), extension: 'png');
+
+    touch(
+        Storage::disk('s3')->path($stale),
+        now()->subHours(ArticleAttachments::RETENTION_HOURS + 1)->getTimestamp(),
+    );
+
+    $removed = app(PruneArticleAttachments::class)->handle();
+
+    expect($removed)->toBe(1)
+        ->and($attachments->exists($stale))->toBeFalse()
+        ->and($attachments->exists($fresh))->toBeTrue();
+});
+
+test('адрес за пределами временного каталога переносом не считается', function (string $address): void {
+    expect(app(ArticleAttachments::class)->pathFor($address))->toBeNull();
+})->with([
+    'чужой адрес' => 'https://example.test/images/picture.png',
+    'выход из каталога' => 'https://example.test/'.ArticleAttachments::DIRECTORY.'/../../secret.env',
+    'вложенный путь' => 'https://example.test/'.ArticleAttachments::DIRECTORY.'/nested/picture.png',
+]);
+
+test('опубликованная записка получает дату публикации, снятая с публикации теряет её', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(isPublished: true));
+
+    expect($article->isPublished())->toBeTrue()
+        ->and($article->published_at)->not->toBeNull();
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(isPublished: false, withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->isPublished())->toBeFalse()
+        ->and($article->published_at)->toBeNull();
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(isPublished: true, withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->isPublished())->toBeTrue()
+        ->and($article->published_at)->not->toBeNull();
+});
+
+test('транслитерация адреса живёт одним правилом для обеих точек входа', function (): void {
+    expect(app(BuildArticleSlug::class)->handle('Моя записка'))->toBe('moya-zapiska')
+        ->and(app(BuildArticleSlug::class)->handle('!!!'))->toBe('');
+});

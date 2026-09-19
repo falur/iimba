@@ -11,13 +11,16 @@ use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
 use App\Integrations\YooKassa\YooKassaPaymentProvider;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use RuntimeException;
@@ -41,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->configureRateLimiters();
 
         foreach (['form.input', 'form.textarea'] as $component) {
             TallStackUi::customize($component)
@@ -53,6 +57,18 @@ class AppServiceProvider extends ServiceProvider
             ->block('input.base')
             ->replace(from: 'py-1.5', to: 'py-2.5')
             ->append('pl-3 pr-10');
+    }
+
+    /**
+     * Ограничение частоты обращений к точке MCP. Предел живёт именованным
+     * ограничителем, а не строкой маршрута: тогда он читается из настроек
+     * на каждом обращении, а не однажды при регистрации маршрутов.
+     */
+    protected function configureRateLimiters(): void
+    {
+        RateLimiter::for(name: 'mcp', callback: static fn (Request $request): Limit => Limit::perMinute(
+            config()->integer('articles.mcp_requests_per_minute'),
+        )->by((string) $request->ip()));
     }
 
     /**
