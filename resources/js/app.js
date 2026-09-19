@@ -9,10 +9,12 @@ import 'tallstackui-editor';
 import 'tallstackui-select';
 import 'tallstackui-upload';
 
+import cookieNotice from './cookie-notice';
 import landingDemo from './landing-demo';
 import landingBackground from './landing-background';
 import landingEffects from './landing-effects';
 
+window.iimbaCookieNotice = cookieNotice;
 window.iimbaLandingDemo = landingDemo;
 window.iimbaLandingBackground = landingBackground;
 window.iimbaLandingEffects = landingEffects;
