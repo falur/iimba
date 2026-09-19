@@ -1,6 +1,7 @@
 import { Image as ImageIcon } from '@lucide/vue';
 import { h } from 'vue';
 import type { EditorContext, EditorPlugin } from '../../core/plugins';
+import { failureReason } from './failure';
 import type { ImageFileRules } from './files';
 import { DEFAULT_ACCEPTED_TYPES, DEFAULT_MAX_BYTES } from './files';
 import type { GalleryAdapter, GalleryImage } from './gallery-adapter';
@@ -54,8 +55,10 @@ export function imagePlugin(options: ImagePluginOptions): EditorPlugin {
             const remove = async (image: GalleryImage): Promise<void> => {
                 try {
                     await options.adapter.deleteImage(image.id);
-                } catch {
-                    context.notify(`Картинку «${image.fileName}» удалить не удалось.`);
+                } catch (error) {
+                    context.notify(
+                        failureReason(error, `Картинку «${image.fileName}» удалить не удалось.`),
+                    );
 
                     return;
                 }

@@ -132,3 +132,30 @@ test('тело сверх предела веб-сервера объясняе�
 test('чужая картинка объясняется словами, а не кодом ответа', async () => {
     await expect(adapterWith({}, 404).deleteImage(7)).rejects.toThrow('Запись не найдена');
 });
+
+/** Подменённая сеть, которая до ответа не доходит. */
+function failWith(error: unknown): typeof fetch {
+    return (() => Promise.reject(error)) as unknown as typeof fetch;
+}
+
+test('обрыв сети объясняется словами, а не ошибкой браузера', async () => {
+    await expect(
+        createGalleryAdapter({
+            csrfToken: 'токен',
+            fetchJson: failWith(new TypeError('Failed to fetch')),
+        }).listImages(null),
+    ).rejects.toThrow('Сеть недоступна');
+});
+
+test('неразобранное тело ответа объясняется словами', async () => {
+    const broken = (() =>
+        Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.reject(new SyntaxError('Unexpected token <')),
+        } as unknown as Response)) as unknown as typeof fetch;
+
+    await expect(
+        createGalleryAdapter({ csrfToken: 'токен', fetchJson: broken }).listImages(null),
+    ).rejects.toThrow('Ответ сервера не разобран');
+});

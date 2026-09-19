@@ -25,17 +25,28 @@ export function createJsonRequest(options: RequestOptions): JsonRequest {
     const send = options.fetchJson ?? globalThis.fetch.bind(globalThis);
 
     return async function request(url: string, init?: RequestInit): Promise<unknown> {
-        const response = await send(url, {
-            ...init,
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-                ...(isMutating(init?.method) ? { 'X-CSRF-TOKEN': options.csrfToken } : {}),
-                ...init?.headers,
-            },
-        });
+        let response: Response;
+
+        // Сорвавшийся запрос объясняется словами здесь же: его сообщение
+        // редактор показывает пользователю текстом, а `Failed to fetch`
+        // от браузера ему ничего не говорит.
+        try {
+            response = await send(url, {
+                ...init,
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    ...(typeof init?.body === 'string'
+                        ? { 'Content-Type': 'application/json' }
+                        : {}),
+                    ...(isMutating(init?.method) ? { 'X-CSRF-TOKEN': options.csrfToken } : {}),
+                    ...init?.headers,
+                },
+            });
+        } catch {
+            throw new Error('Сеть недоступна: проверьте соединение и попробуйте ещё раз.');
+        }
 
         if (!response.ok) {
             throw new Error(await describeFailure(response));
@@ -58,7 +69,11 @@ async function readBody(response: Response): Promise<unknown> {
         return null;
     }
 
-    return response.json();
+    try {
+        return await response.json();
+    } catch {
+        throw new Error('Ответ сервера не разобран: попробуйте ещё раз.');
+    }
 }
 
 /**

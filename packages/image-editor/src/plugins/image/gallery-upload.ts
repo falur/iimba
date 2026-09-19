@@ -1,3 +1,4 @@
+import { failureReason } from './failure';
 import type { ImageFileRules, InspectedFile } from './files';
 import { checkImageFile } from './files';
 import type { GalleryAdapter, GalleryImage } from './gallery-adapter';
@@ -19,7 +20,7 @@ export function shouldUpload(file: InspectedFile, rules: ImageFileRules): boolea
 /**
  * Загрузить файл в галерею. Отказ объясняется словами: не прошедшие правила
  * файлы — своей причиной, отказ сервера — его формулировкой, сорвавшаяся
- * отправка — общим объяснением.
+ * отправка — сообщением ошибки, а без него — общим объяснением.
  */
 export async function uploadToGallery(
     adapter: GalleryAdapter,
@@ -32,23 +33,18 @@ export async function uploadToGallery(
         return { isUploaded: false, reason: check.reason };
     }
 
+    const fallback = `Файл «${file.name}» не загрузился: попробуйте ещё раз.`;
+
     let result;
 
     try {
         result = await adapter.uploadImage(file);
-    } catch {
-        return {
-            isUploaded: false,
-            reason: `Файл «${file.name}» не загрузился: попробуйте ещё раз.`,
-        };
+    } catch (error) {
+        return { isUploaded: false, reason: failureReason(error, fallback) };
     }
 
     if (!result.isUploaded || result.image === null) {
-        return {
-            isUploaded: false,
-            reason:
-                result.refusalMessage ?? `Файл «${file.name}» не загрузился: попробуйте ещё раз.`,
-        };
+        return { isUploaded: false, reason: result.refusalMessage ?? fallback };
     }
 
     return { isUploaded: true, image: result.image };

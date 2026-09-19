@@ -149,15 +149,42 @@ test('отказ сервера показывается его же форму�
     );
 });
 
-test('сорвавшаяся отправка объясняется словами, а не молчанием', async () => {
+test('сорвавшаяся отправка показывается сообщением ошибки', async () => {
     const outcome = await uploadToGallery(
-        stubAdapter({ uploadImage: () => Promise.reject(new Error('сеть недоступна')) }),
+        stubAdapter({
+            uploadImage: () =>
+                Promise.reject(
+                    new Error('Картинка слишком большая: в ней больше 80 миллионов точек.'),
+                ),
+        }),
         file('кот.png', 'image/png', 16),
         rules,
     );
 
     expect(outcome.isUploaded).toBe(false);
-    expect(outcome.isUploaded === false ? outcome.reason : '').toContain('кот.png');
+    expect(outcome.isUploaded === false ? outcome.reason : '').toBe(
+        'Картинка слишком большая: в ней больше 80 миллионов точек.',
+    );
+});
+
+test('отказ без сообщения объясняется общим текстом', async () => {
+    const silent = await uploadToGallery(
+        stubAdapter({ uploadImage: () => Promise.reject(new Error('')) }),
+        file('кот.png', 'image/png', 16),
+        rules,
+    );
+
+    expect(silent.isUploaded).toBe(false);
+    expect(silent.isUploaded === false ? silent.reason : '').toContain('кот.png');
+
+    const unknown = await uploadToGallery(
+        stubAdapter({ uploadImage: () => Promise.reject('обрыв связи') }),
+        file('кот.png', 'image/png', 16),
+        rules,
+    );
+
+    expect(unknown.isUploaded).toBe(false);
+    expect(unknown.isUploaded === false ? unknown.reason : '').toContain('кот.png');
 });
 
 test('предельный размер файла галереи — 100 МБ', () => {
