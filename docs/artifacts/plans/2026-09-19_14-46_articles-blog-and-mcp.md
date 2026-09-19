@@ -4,9 +4,9 @@ date: 2026-09-19 14:46
 mode: normal
 plan_size: normal
 decision_mode: recommend_and_ask
-status: meta-reviewed
+status: reviewed
 reviewer: none
-plan_review: docs/artifacts/plan-reviews/2026-09-19_15-00_articles-blog-and-mcp.md
+plan_review: docs/artifacts/plan-reviews/2026-09-19_15-04_articles-blog-and-mcp.md
 plan_review_fix: docs/artifacts/plan-review-fixes/2026-09-19_15-02_articles-blog-and-mcp.md
 test_strategy: phase_tests_final_checks
 logging_strategy: standard
