@@ -99,6 +99,11 @@ export type { ImagePluginOptions } from './plugins/image';
 export { imagePlugin } from './plugins/image';
 export type {
     FileCheck,
+    GalleryAdapter,
+    GalleryImage,
+    GalleryPage,
+    GalleryUploadOutcome,
+    GalleryUploadResult,
     ImageFileRules,
     ImageFitMode,
     ImageObjectData,
@@ -107,11 +112,20 @@ export type {
 export {
     DEFAULT_ACCEPTED_TYPES,
     DEFAULT_MAX_BYTES,
+    GALLERY_QUERY_ROOT,
     IMAGE_OBJECT_TYPE,
     checkImageFile,
     fitImageToCanvas,
+    flattenGalleryPages,
+    galleryPageQuery,
+    galleryQueryKey,
+    galleryUsage,
+    insertGalleryImage,
     insertImage,
     placeImageAt,
+    refreshGallery,
+    shouldUpload,
+    uploadToGallery,
 } from './plugins/image';
 export type { TextPluginOptions } from './plugins/text';
 export { DEFAULT_FONTS, textPlugin } from './plugins/text';

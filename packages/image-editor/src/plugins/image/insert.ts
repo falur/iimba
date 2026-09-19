@@ -4,10 +4,12 @@ import type { EditorContext } from '../../core/plugins';
 import type { Point } from '../../core/viewport';
 import { createObjectId } from '../object-id';
 import type { ImageFileRules } from './files';
-import { checkImageFile } from './files';
 import { fitImageToCanvas, placeImageAt } from './fitting';
+import type { GalleryAdapter, GalleryImage } from './gallery-adapter';
+import { galleryQueryKey } from './gallery-queries';
+import { uploadToGallery } from './gallery-upload';
 import type { ImageObjectData } from './image-object';
-import { IMAGE_OBJECT_TYPE, measureImage, readFileAsDataUrl } from './image-object';
+import { IMAGE_OBJECT_TYPE, measureImage } from './image-object';
 
 /**
  * Положить изображение на холст. Без точки вставки картинка вписывается
@@ -53,30 +55,62 @@ export async function insertImage(
 }
 
 /**
- * Положить на холст файлы с устройства. Файл, не прошедший правила типа
- * и размера, не принимается — с объяснением, что именно не подошло.
+ * Положить на холст картинку галереи. На холст встаёт адрес файла в объектном
+ * хранилище, а не его содержимое: черновик тогда хранит короткую ссылку,
+ * а не картинку целиком. Хранилище лежит на другом домене, поэтому изображение
+ * запрашивается с разрешением стороннего источника — без него браузер
+ * запретит снимок холста.
  */
-export async function insertImageFiles(
+export function insertGalleryImage(
     context: EditorContext,
+    image: GalleryImage,
+    point: Point | null,
+): Promise<string | null> {
+    return insertImage(context, { src: image.url, isCrossOrigin: true }, point, image.fileName);
+}
+
+/**
+ * Провести файлы с устройства через галерею и положить их на холст. Файл,
+ * не прошедший правила типа и размера, до сервера не доходит — с объяснением,
+ * что именно не подошло. После загрузки сетка галереи перечитывается,
+ * и загруженное видно в ней сразу.
+ */
+export async function uploadAndInsertFiles(
+    context: EditorContext,
+    adapter: GalleryAdapter,
     files: readonly File[],
     rules: ImageFileRules,
     point: Point | null,
 ): Promise<void> {
     for (const file of files) {
-        const check = checkImageFile(file, rules);
+        const outcome = await uploadToGallery(adapter, file, rules);
 
-        if (!check.isAccepted) {
-            context.notify(check.reason);
+        if (!outcome.isUploaded) {
+            context.notify(outcome.reason);
 
             continue;
         }
 
-        try {
-            const src = await readFileAsDataUrl(file);
+        await refreshGallery(context);
+        await insertGalleryImage(context, outcome.image, point);
+    }
+}
 
-            await insertImage(context, { src, isCrossOrigin: false }, point, file.name);
-        } catch {
-            context.notify(`Файл «${file.name}» прочитать не удалось.`);
-        }
+/** Перечитать сетку галереи: загруженное и удалённое видно сразу. */
+export function refreshGallery(context: Pick<EditorContext, 'queryClient'>): Promise<void> {
+    return context.queryClient.invalidateQueries({ queryKey: galleryQueryKey() });
+}
+
+/** Загрузка из панели пополняет галерею без изменения сцены. */
+export async function uploadGalleryFiles(
+    context: Pick<EditorContext, 'notify' | 'queryClient'>,
+    adapter: GalleryAdapter,
+    files: readonly File[],
+    rules: ImageFileRules,
+): Promise<void> {
+    for (const file of files) {
+        const outcome = await uploadToGallery(adapter, file, rules);
+        if (!outcome.isUploaded) context.notify(outcome.reason);
+        else await refreshGallery(context);
     }
 }

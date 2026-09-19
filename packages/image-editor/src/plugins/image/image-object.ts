@@ -9,6 +9,7 @@ export const IMAGE_OBJECT_TYPE = 'image';
 export interface ImageObjectData {
     /** Адрес изображения: данные самого файла или ссылка на хранилище. */
     src: string;
+    origin?: 'generation';
     /**
      * Просить ли у стороннего источника разрешение на снимок холста.
      * Без него браузер запретит экспорт холста с чужим изображением.
@@ -43,11 +44,18 @@ export function imageObjectType(
 
             return {
                 src: source,
+                ...((data as Partial<ImageObjectData>).origin === 'generation'
+                    ? { origin: 'generation' as const }
+                    : {}),
                 isCrossOrigin: (data as Partial<ImageObjectData>).isCrossOrigin === true,
             };
         },
         serialize(data: ImageObjectData): unknown {
-            return { src: data.src, isCrossOrigin: data.isCrossOrigin };
+            return {
+                src: data.src,
+                isCrossOrigin: data.isCrossOrigin,
+                ...(data.origin === 'generation' ? { origin: data.origin } : {}),
+            };
         },
         renderer: {
             create(object: SceneObject<ImageObjectData>): Konva.Node {
@@ -104,32 +112,6 @@ function load(
     });
 
     element.src = data.src;
-}
-
-/**
- * Прочитать файл в адрес с данными. Документ живёт в браузере и на сервер
- * не уходит, поэтому изображение хранится прямо в нём: иначе снимок холста
- * и повторное открытие зависели бы от временной ссылки, живущей до перезагрузки.
- */
-export async function readFileAsDataUrl(file: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-
-        reader.addEventListener('load', () => {
-            if (typeof reader.result === 'string') {
-                resolve(reader.result);
-
-                return;
-            }
-
-            reject(new Error('Файл прочитан не текстом.'));
-        });
-        reader.addEventListener('error', () => {
-            reject(new Error('Файл не прочитан.'));
-        });
-
-        reader.readAsDataURL(file);
-    });
 }
 
 /** Собственные стороны изображения по его адресу. */

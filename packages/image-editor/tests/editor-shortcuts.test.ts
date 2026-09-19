@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, expect, test } from 'vitest';
 import {
     handleDeleteShortcut,
+    handleHistoryShortcut,
     type DeleteShortcutInput,
 } from '../src/composables/editor-shortcuts';
 import { createEmptyDocument, createSceneObject } from '../src/core/document';
@@ -81,4 +82,47 @@ test('без выделения клавиша не перехватываетс
     expect(handleDeleteShortcut(shortcut, document, selection)).toBe(false);
     expect(document.document.objects).toHaveLength(3);
     expect(document.canUndo).toBe(false);
+});
+
+test.each(['MacIntel', 'Win32', 'Linux'])(
+    'история с клавиатуры на %s, включая русскую раскладку',
+    (platform) => {
+        const document = useDocumentStore();
+        const initial = document.document;
+        document.apply((value) => ({ ...value, canvas: { ...value.canvas, width: 800 } }));
+        const input = {
+            ...shortcut,
+            platform,
+            code: 'KeyZ',
+            key: 'я',
+            metaKey: platform === 'MacIntel',
+            ctrlKey: platform !== 'MacIntel',
+        };
+        expect(handleHistoryShortcut(input, document)).toBe(true);
+        expect(document.document).toEqual(initial);
+        expect(handleHistoryShortcut({ ...input, shiftKey: true }, document)).toBe(true);
+        expect(document.document.canvas.width).toBe(800);
+        if (platform !== 'MacIntel') {
+            document.undo();
+            expect(handleHistoryShortcut({ ...input, code: 'KeyY', key: 'н' }, document)).toBe(
+                true,
+            );
+            expect(document.document.canvas.width).toBe(800);
+        }
+    },
+);
+
+test.each([
+    { isEditing: true },
+    { isComposing: true },
+    { defaultPrevented: true },
+    { altKey: true },
+    { metaKey: false },
+])('история не перехватывает ввод %j', (changes) => {
+    const document = useDocumentStore();
+    document.apply((value) => ({ ...value, canvas: { ...value.canvas, width: 800 } }));
+    expect(
+        handleHistoryShortcut({ ...shortcut, key: 'z', metaKey: true, ...changes }, document),
+    ).toBe(false);
+    expect(document.document.canvas.width).toBe(800);
 });

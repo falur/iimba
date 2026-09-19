@@ -35,7 +35,7 @@ export function generationsPlugin(options: GenerationsPluginOptions): EditorPlug
                     // Изображение лежит в объектном хранилище, то есть на другом
                     // домене: без разрешения стороннего источника браузер
                     // запретит снимок холста с ним.
-                    { src: image.url, isCrossOrigin: true },
+                    { src: image.url, isCrossOrigin: true, origin: 'generation' },
                     null,
                     generation.prompt,
                 );

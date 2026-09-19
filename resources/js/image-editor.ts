@@ -13,6 +13,7 @@ import {
     type EditorPlugin,
 } from '@iimba/image-editor';
 import { createGenerationsAdapter } from './image-editor/adapter';
+import { createGalleryAdapter } from './image-editor/gallery-adapter';
 import type { MountSettings, MountSourceImage } from './image-editor/settings';
 import { readMountSettings } from './image-editor/settings';
 
@@ -39,7 +40,7 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
     const factories: Record<string, () => EditorPlugin> = {
         generations: () => generationsPlugin({ adapter: createGenerationsAdapter({ csrfToken }) }),
         text: () => textPlugin(),
-        image: () => imagePlugin(),
+        image: () => imagePlugin({ adapter: createGalleryAdapter({ csrfToken }) }),
         layers: () => layersPlugin(),
         canvas_size: () => canvasSizePlugin(),
         export: () => exportPlugin(),

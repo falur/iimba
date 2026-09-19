@@ -5,6 +5,7 @@ import TooltipButton from '../../components/TooltipButton.vue';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { removeObject, reorderObject, updateObject } from '../../core/commands';
 import type { SceneObject } from '../../core/document';
+import { layerTypeLabel } from './layer-type';
 import { documentIndexForListDrop } from './layer-order';
 
 // Список слоёв в обратном порядке: верхний слой — сверху. Этот же список —
@@ -88,7 +89,12 @@ function commitRename(): void {
                         @blur="commitRename"
                         @keyup.enter="commitRename"
                     />
-                    <span v-else>{{ layer.name }}</span>
+                    <span v-else class="flex min-w-0 flex-col"
+                        ><span class="text-[10px] font-medium text-muted-foreground">{{
+                            layerTypeLabel(layer)
+                        }}</span
+                        ><span class="truncate">{{ layer.name }}</span></span
+                    >
                 </button>
 
                 <TooltipButton

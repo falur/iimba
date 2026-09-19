@@ -6,15 +6,18 @@ import { useEditorSession } from '../../composables/use-editor-session';
 import { updateObject } from '../../core/commands';
 import { findObject } from '../../core/document';
 import type { ImageFileRules } from './files';
-import { checkImageFile } from './files';
 import { fitImageToCanvas } from './fitting';
 import type { ImageFitMode } from './fitting';
+import type { GalleryAdapter } from './gallery-adapter';
+import { uploadToGallery } from './gallery-upload';
+import { galleryQueryKey } from './gallery-queries';
 import type { ImageObjectData } from './image-object';
-import { measureImage, readFileAsDataUrl } from './image-object';
+import { measureImage } from './image-object';
 
 // Контролы тулбара для выделенного изображения: замена файла и вписывание
-// в холст по стороне или заполнением.
-const props = defineProps<{ rules: ImageFileRules }>();
+// в холст по стороне или заполнением. Новый файл проходит тем же путём,
+// что и остальные, — через галерею.
+const props = defineProps<{ adapter: GalleryAdapter; rules: ImageFileRules }>();
 
 const session = useEditorSession();
 const input = ref<HTMLInputElement | null>(null);
@@ -55,26 +58,24 @@ async function replace(event: Event): Promise<void> {
         return;
     }
 
-    const check = checkImageFile(file, props.rules);
+    const outcome = await uploadToGallery(props.adapter, file, props.rules);
 
-    if (!check.isAccepted) {
-        session.notify(check.reason);
+    if (!outcome.isUploaded) {
+        session.notify(outcome.reason);
 
         return;
     }
 
-    try {
-        const src = await readFileAsDataUrl(file);
+    await session.queryClient.invalidateQueries({ queryKey: galleryQueryKey() });
 
-        session.stores.document.apply((document) =>
-            updateObject<ImageObjectData>(document, object.id, {
-                data: { src, isCrossOrigin: false },
-                name: file.name,
-            }),
-        );
-    } catch {
-        session.notify(`Файл «${file.name}» прочитать не удалось.`);
-    }
+    session.stores.document.apply((document) =>
+        updateObject<ImageObjectData>(document, object.id, {
+            // Картинка лежит в объектном хранилище, то есть на другом домене:
+            // без разрешения стороннего источника браузер запретит снимок холста.
+            data: { src: outcome.image.url, isCrossOrigin: true },
+            name: outcome.image.fileName,
+        }),
+    );
 }
 </script>
 

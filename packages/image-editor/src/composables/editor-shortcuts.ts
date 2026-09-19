@@ -50,3 +50,19 @@ export function handleDeleteShortcut(
 
     return true;
 }
+
+export function handleHistoryShortcut(
+    input: DeleteShortcutInput & { code?: string },
+    document: DocumentStore,
+): boolean {
+    if (input.isEditing || input.defaultPrevented || input.isComposing || input.altKey)
+        return false;
+    const mac = /mac/i.test(input.platform);
+    if (mac ? !input.metaKey || input.ctrlKey : !input.ctrlKey || input.metaKey) return false;
+    const z = input.code === 'KeyZ' || input.key.toLowerCase() === 'z';
+    const y = input.code === 'KeyY' || input.key.toLowerCase() === 'y';
+    if (z && !input.shiftKey) document.undo();
+    else if ((z && input.shiftKey) || (!mac && y && !input.shiftKey)) document.redo();
+    else return false;
+    return true;
+}

@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\ImageEditor\GalleryImageDeleteController;
+use App\Http\Controllers\ImageEditor\GalleryImageListController;
+use App\Http\Controllers\ImageEditor\GalleryImageUploadController;
 use App\Http\Controllers\ImageEditor\ImageGenerationListController;
 use App\Http\Controllers\ImageEditor\ImageGenerationPriceController;
 use App\Http\Controllers\ImageEditor\ImageGenerationStartController;
@@ -81,5 +84,12 @@ Route::middleware('auth')->group(function (): void {
             ->name('image-generations.store');
         Route::get(uri: '/image-generations/{generation}', action: ImageGenerationStatusController::class)
             ->name('image-generations.show');
+
+        Route::get(uri: '/gallery-images', action: GalleryImageListController::class)
+            ->name('gallery-images.index');
+        Route::post(uri: '/gallery-images', action: GalleryImageUploadController::class)
+            ->name('gallery-images.store');
+        Route::delete(uri: '/gallery-images/{media}', action: GalleryImageDeleteController::class)
+            ->name('gallery-images.destroy');
     });
 });

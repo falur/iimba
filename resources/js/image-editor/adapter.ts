@@ -8,6 +8,8 @@ import type {
     GenerationStartResult,
     GenerationsAdapter,
 } from '@iimba/image-editor';
+import type { RequestOptions } from './request';
+import { createJsonRequest, readArray, readString } from './request';
 
 /** Адреса JSON-контура редактора. */
 export interface GenerationsRoutes {
@@ -27,14 +29,10 @@ export const DEFAULT_ROUTES: GenerationsRoutes = {
 };
 
 /** Из чего собирается адаптер. */
-export interface GenerationsAdapterOptions {
-    /** Токен CSRF из мета-тега страницы: изменяющий запрос без него не проходит. */
-    readonly csrfToken: string;
+export interface GenerationsAdapterOptions extends RequestOptions {
     /** Режим генерации, модели которого показывает форма. */
     readonly mode?: string;
     readonly routes?: GenerationsRoutes;
-    /** Чем выполнять запрос. Подменяется в тестах. */
-    readonly fetchJson?: typeof fetch;
 }
 
 /**
@@ -45,28 +43,7 @@ export interface GenerationsAdapterOptions {
 export function createGenerationsAdapter(options: GenerationsAdapterOptions): GenerationsAdapter {
     const routes = options.routes ?? DEFAULT_ROUTES;
     const mode = options.mode ?? 'text_to_image';
-    const send = options.fetchJson ?? globalThis.fetch.bind(globalThis);
-
-    async function request(url: string, init?: RequestInit): Promise<unknown> {
-        const response = await send(url, {
-            ...init,
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                ...(init?.body === undefined
-                    ? {}
-                    : { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': options.csrfToken }),
-                ...init?.headers,
-            },
-        });
-
-        if (!response.ok) {
-            throw new Error(await describeFailure(response));
-        }
-
-        return response.json();
-    }
+    const request = createJsonRequest(options);
 
     return {
         async listModels(): Promise<readonly GenerationModel[]> {
@@ -109,73 +86,4 @@ export function createGenerationsAdapter(options: GenerationsAdapterOptions): Ge
             return payload as Generation;
         },
     };
-}
-
-/**
- * Отказ маршрута словами пользователя. Неверный ввод приходит с перечнем
- * полей, остальное — кодом ответа: редактор показывает это текстом
- * в своём интерфейсе, а не в консоли браузера.
- */
-async function describeFailure(response: Response): Promise<string> {
-    if (response.status === 404) {
-        return 'Запись не найдена: возможно, её удалили.';
-    }
-
-    if (response.status === 401 || response.status === 419) {
-        return 'Сессия закончилась. Обновите страницу и войдите заново.';
-    }
-
-    if (response.status === 422) {
-        return await describeValidationFailure(response);
-    }
-
-    return `Запрос не выполнен: сервер ответил ${response.status}.`;
-}
-
-/** Первое сообщение о неверном вводе или общее объяснение. */
-async function describeValidationFailure(response: Response): Promise<string> {
-    try {
-        const payload: unknown = await response.json();
-
-        if (typeof payload === 'object' && payload !== null) {
-            const errors = (payload as { errors?: Record<string, string[]> }).errors;
-            const first = errors === undefined ? undefined : Object.values(errors)[0]?.[0];
-
-            if (typeof first === 'string') {
-                return first;
-            }
-
-            const message = (payload as { message?: unknown }).message;
-
-            if (typeof message === 'string') {
-                return message;
-            }
-        }
-    } catch {
-        // Тело ответа не разобрано: остаётся общее объяснение.
-    }
-
-    return 'Запрос не принят: проверьте заполненные поля.';
-}
-
-/** Массив по имени поля или пустой массив, если поля нет. */
-function readArray(payload: unknown, key: string): readonly unknown[] {
-    if (typeof payload !== 'object' || payload === null) {
-        return [];
-    }
-
-    const value = (payload as Record<string, unknown>)[key];
-
-    return Array.isArray(value) ? value : [];
-}
-
-/** Строка по имени поля или `null`. */
-function readString(payload: unknown, key: string): string | null {
-    if (typeof payload !== 'object' || payload === null) {
-        return null;
-    }
-
-    const value = (payload as Record<string, unknown>)[key];
-
-    return typeof value === 'string' && value !== '' ? value : null;
 }

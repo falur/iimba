@@ -86,5 +86,5 @@ test('слишком большой файл отклоняется с назв�
     );
 
     expect(check.isAccepted).toBe(false);
-    expect(check.isAccepted === false ? check.reason : '').toContain('20 МБ');
+    expect(check.isAccepted === false ? check.reason : '').toContain('100 МБ');
 });

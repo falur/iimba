@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { handleDeleteShortcut } from '../composables/editor-shortcuts';
+import { handleDeleteShortcut, handleHistoryShortcut } from '../composables/editor-shortcuts';
 import DraftPrompt from './DraftPrompt.vue';
 import EditorCanvas from './EditorCanvas.vue';
 import EditorMessages from './EditorMessages.vue';
@@ -28,23 +28,22 @@ function onKeydown(event: KeyboardEvent): void {
         (target.isContentEditable ||
             target.closest('input, textarea, select, [role="textbox"]') !== null);
 
+    const input = {
+        key: event.key,
+        code: event.code,
+        platform: root.value?.ownerDocument.defaultView?.navigator.platform ?? '',
+        isEditing,
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing,
+        repeat: event.repeat,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+    };
     if (
-        handleDeleteShortcut(
-            {
-                key: event.key,
-                platform: root.value?.ownerDocument.defaultView?.navigator.platform ?? '',
-                isEditing,
-                defaultPrevented: event.defaultPrevented,
-                isComposing: event.isComposing,
-                repeat: event.repeat,
-                altKey: event.altKey,
-                ctrlKey: event.ctrlKey,
-                metaKey: event.metaKey,
-                shiftKey: event.shiftKey,
-            },
-            session.stores.document,
-            session.stores.selection,
-        )
+        handleHistoryShortcut(input, session.stores.document) ||
+        handleDeleteShortcut(input, session.stores.document, session.stores.selection)
     ) {
         event.preventDefault();
         event.stopPropagation();
