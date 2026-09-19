@@ -26,6 +26,8 @@
         'bg-slate-50 dark:bg-[#080b1a]' => $landing,
         'bg-linear-to-br from-slate-50 via-indigo-50/50 to-white dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-900' => ! $landing,
     ])>
+        <x-yandex-metrika />
+
         <main @class(['flex flex-1 justify-center px-4 py-10', 'items-start' => $landing, 'items-center' => ! $landing])>
             <div @class([
                 'w-full',
@@ -77,6 +79,8 @@
             <span class="mx-2">·</span>
             <a href="{{ route('legal.terms') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
         </footer>
+
+        <x-cookie-notice />
 
         <x-toast />
         <x-dialog />
