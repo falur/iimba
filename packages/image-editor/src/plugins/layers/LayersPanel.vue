@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronUp, Eye, EyeOff, Lock, LockOpen, Trash2 } from '@lucide/vue';
+import {
+    ChevronDown,
+    ChevronUp,
+    GripVertical,
+    Eye,
+    EyeOff,
+    Lock,
+    LockOpen,
+    Trash2,
+} from '@lucide/vue';
 import { computed, ref } from 'vue';
 import TooltipButton from '../../components/TooltipButton.vue';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { removeObject, reorderObject, updateObject } from '../../core/commands';
 import type { SceneObject } from '../../core/document';
 import { layerTypeLabel } from './layer-type';
-import { documentIndexForListDrop } from './layer-order';
+import { documentIndexForListDrop, documentIndexForInsertion } from './layer-order';
 
 // Список слоёв в обратном порядке: верхний слой — сверху. Этот же список —
 // доступная альтернатива холсту: выделение и порядок объектов достижимы
@@ -18,6 +27,36 @@ const layers = computed<readonly SceneObject[]>(() => [...objects.value].reverse
 
 const renamingId = ref<string | null>(null);
 const renameValue = ref('');
+const draggedId = ref<string | null>(null);
+const dropSlot = ref<number | null>(null);
+function startDrag(event: DragEvent, id: string): void {
+    if (!event.dataTransfer) return;
+    draggedId.value = id;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-image-editor-layer', id);
+}
+function overRow(event: DragEvent, index: number): void {
+    if (!draggedId.value) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    dropSlot.value = index + (event.clientY >= rect.top + rect.height / 2 ? 1 : 0);
+}
+function endDrag(): void {
+    draggedId.value = null;
+    dropSlot.value = null;
+}
+function drop(event: DragEvent): void {
+    if (!draggedId.value || dropSlot.value === null) return;
+    event.preventDefault();
+    const id = draggedId.value;
+    const from = layers.value.findIndex((layer) => layer.id === id);
+    if (from >= 0) {
+        const target = documentIndexForInsertion(from, dropSlot.value, layers.value.length);
+        session.stores.document.apply((document) => reorderObject(document, id, target));
+    }
+    endDrag();
+}
 
 function select(id: string): void {
     session.stores.selection.select([id]);
@@ -65,15 +104,42 @@ function commitRename(): void {
 
 <template>
     <ul class="flex flex-col gap-1 p-2" aria-label="Слои сцены">
-        <li v-for="(layer, index) in layers" :key="layer.id">
+        <li
+            v-for="(layer, index) in layers"
+            :key="layer.id"
+            class="relative"
+            @dragover="overRow($event, index)"
+            @drop="drop"
+            @dragend="endDrag"
+        >
+            <span
+                v-if="dropSlot === index"
+                class="pointer-events-none absolute -top-0.5 inset-x-0 z-10 border-t-2 border-primary"
+            />
+            <span
+                v-if="index === layers.length - 1 && dropSlot === layers.length"
+                class="pointer-events-none absolute -bottom-0.5 inset-x-0 z-10 border-t-2 border-primary"
+            />
             <div
                 :class="[
                     'flex items-center gap-1 rounded-md border px-2 py-1.5',
+                    draggedId === layer.id ? 'opacity-40' : '',
                     session.stores.selection.isSelected(layer.id)
                         ? 'border-primary bg-accent'
                         : 'border-transparent hover:bg-accent/60',
                 ]"
             >
+                <TooltipButton
+                    type="button"
+                    size="icon-xs"
+                    draggable="true"
+                    class="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+                    :title="`Перетащить слой ${layer.name}`"
+                    @dragstart="startDrag($event, layer.id)"
+                    @dragend="endDrag"
+                >
+                    <GripVertical class="size-3.5" />
+                </TooltipButton>
                 <button
                     type="button"
                     class="min-w-0 flex-1 truncate text-left text-sm"

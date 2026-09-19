@@ -24,3 +24,8 @@ export function documentIndexForListDrop(toListIndex: number, count: number): nu
 
     return Math.max(documentIndexFromListIndex(target, count), 0);
 }
+
+/** Промежуток вставки учитывает удаление перетаскиваемой строки из списка. */
+export function documentIndexForInsertion(from: number, slot: number, count: number): number {
+    return documentIndexForListDrop(slot > from ? slot - 1 : slot, count);
+}
