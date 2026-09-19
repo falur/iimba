@@ -1,3 +1,4 @@
+import { groupCanvasPresets } from '../src/plugins/canvas-size/presets';
 import { expect, test } from 'vitest';
 import { addObject, updateCanvas } from '../src/core/commands';
 import { createEmptyDocument, createSceneObject, findObject } from '../src/core/document';
@@ -48,4 +49,15 @@ test('у каждого пресета свой идентификатор и п
     expect(DEFAULT_CANVAS_PRESETS.every((preset) => preset.width > 0 && preset.height > 0)).toBe(
         true,
     );
+});
+
+test('группировка сохраняет порядок и поддерживает пресеты без категории', () => {
+    const a = { id: 'a', title: 'Пост', width: 1080, height: 1080, group: 'Instagram' };
+    const b = { id: 'b', title: 'Свой', width: 800, height: 600 };
+    const c = { ...a, id: 'c', title: 'История', height: 1920 };
+    expect(groupCanvasPresets([a, b, c])).toEqual([
+        { title: 'Instagram', presets: [a, c] },
+        { title: 'Другие размеры', presets: [b] },
+    ]);
+    expect(groupCanvasPresets([])).toEqual([]);
 });
