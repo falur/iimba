@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Redo2, Trash2, Undo2 } from '@lucide/vue';
 import { computed } from 'vue';
+import LayerOpacity from './LayerOpacity.vue';
 import TooltipButton from './TooltipButton.vue';
 import { removeSelectedLayers } from '../composables/editor-shortcuts';
 import type { SceneObject } from '../core/document';
@@ -89,6 +90,7 @@ function setCanvasBackground(event: Event): void {
             >
                 <Redo2 />
             </TooltipButton>
+            <LayerOpacity />
             <TooltipButton title="Удалить слой" :disabled="!canAct" @click="remove">
                 <Trash2 />
             </TooltipButton>

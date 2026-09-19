@@ -126,3 +126,21 @@ function relativeIndex(from: number, last: number, move: Exclude<LayerMove, numb
             return 0;
     }
 }
+
+/** Общая непрозрачность выбранных незаблокированных слоёв. */
+export function setObjectsOpacity(
+    document: EditorDocument,
+    ids: readonly string[],
+    opacity: number,
+): EditorDocument {
+    if (!Number.isFinite(opacity)) return document;
+    const value = Math.min(1, Math.max(0, opacity));
+    const selected = new Set(ids);
+    let changed = false;
+    const objects = document.objects.map((object) => {
+        if (!selected.has(object.id) || object.isLocked || object.opacity === value) return object;
+        changed = true;
+        return { ...object, opacity: value };
+    });
+    return changed ? { ...document, objects } : document;
+}
