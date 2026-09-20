@@ -89,10 +89,6 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for(name: 'telegram-mini-app', callback: static fn (Request $request): Limit => Limit::perMinute(
             config()->integer('telegram.mini_app_requests_per_minute'),
         )->by((string) $request->ip()));
-
-        RateLimiter::for(name: 'telegram-webhook', callback: static fn (Request $request): Limit => Limit::perMinute(
-            config()->integer('telegram.webhook_requests_per_minute'),
-        )->by((string) $request->ip()));
     }
 
     /**
