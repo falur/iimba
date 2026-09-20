@@ -24,6 +24,9 @@ enum ImageEditorPlugin: string
     /** Надписи на холсте и их оформление. */
     case Text = 'text';
 
+    /** Рисование: кисть, ластик, пипетка и фигуры. */
+    case Draw = 'draw';
+
     /** Снимок холста в файл и его скачивание. */
     case Export = 'export';
 

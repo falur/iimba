@@ -13,11 +13,13 @@ import {
 } from './core/draft';
 import type { EditorStores } from './core/plugins';
 import { PluginRegistry } from './core/plugins';
+import type { Point } from './core/viewport';
 import type { ExportOptions, SceneRenderer } from './renderer/scene-renderer';
 import type { EditorSession } from './session';
 import { editorSessionKey } from './session';
 import { useDocumentStore } from './stores/document-store';
 import { useSelectionStore } from './stores/selection-store';
+import { useToolStore } from './stores/tool-store';
 import { useViewportStore } from './stores/viewport-store';
 import './styles/index.css';
 import type { CreateEditorOptions, EditorHandle } from './types';
@@ -46,6 +48,13 @@ export type { EditorEventHandler, EditorEventMap } from './core/events';
 export { EditorEventBus } from './core/events';
 export type { SceneObjectRenderer, SceneObjectType } from './core/object-types';
 export { SceneObjectTypeRegistry } from './core/object-types';
+export type {
+    CanvasInput,
+    CanvasInputTarget,
+    CanvasTool,
+    CanvasToolPointer,
+} from './core/canvas-tools';
+export { CanvasToolRegistry, DEFAULT_CANVAS_CURSOR, canvasInputTarget } from './core/canvas-tools';
 export type {
     DeserializationResult,
     SerializedDocument,
@@ -131,6 +140,77 @@ export type { TextPluginOptions } from './plugins/text';
 export { DEFAULT_FONTS, textPlugin } from './plugins/text';
 export type { TextAlign, TextObjectData, TextWeight, TextEffects } from './plugins/text';
 export { DEFAULT_TEXT_DATA, TEXT_OBJECT_TYPE } from './plugins/text';
+export type { DrawingPluginOptions } from './plugins/drawing';
+export { drawingPlugin } from './plugins/drawing';
+export type {
+    DrawingSettingKey,
+    DrawingSettingValue,
+    DrawingSettings,
+    EyedropperDependencies,
+    LineStyle,
+    PathSegment,
+    ShapeDraft,
+    ShapeGeometry,
+    ShapeKind,
+    ShapeObjectData,
+    ShapePart,
+    ShapeSize,
+    ShapeToolDependencies,
+    StrokeObjectData,
+} from './plugins/drawing';
+export {
+    BRUSH_TOOL_ID,
+    DEFAULT_DRAWING_SETTINGS,
+    DEFAULT_STROKE_DATA,
+    ERASABLE_OBJECT_TYPES,
+    ERASER_TOOL_ID,
+    EYEDROPPER_TOOL_ID,
+    LINE_STYLES,
+    LINE_STYLE_LABELS,
+    MAX_GRID_LINES,
+    MAX_SHAPE_SIDES,
+    MAX_STROKE_WIDTH,
+    MIN_GRID_LINES,
+    MIN_SHAPE_SIDES,
+    MIN_STROKE_WIDTH,
+    SHAPE_KINDS,
+    SHAPE_KIND_LABELS,
+    SHAPE_LAYER_NAME,
+    SHAPE_OBJECT_TYPE,
+    SHAPE_TOOL_ID,
+    STROKE_LAYER_NAME,
+    STROKE_OBJECT_TYPE,
+    brushTool,
+    changeObjectSetting,
+    closesCurve,
+    curveFromPoints,
+    dashPattern,
+    eraserTool,
+    eyedropperTool,
+    hasFill,
+    isDrawnByClicks,
+    isErasable,
+    isShapeKind,
+    objectSettingKeys,
+    readObjectSetting,
+    normalizeStrokePoints,
+    objectsUnderEraser,
+    opacityFromTransparency,
+    parseLineStyle,
+    parseShapeData,
+    parseStrokeData,
+    serializeShapeData,
+    serializeStrokeData,
+    shapeFromDrag,
+    shapeGeometry,
+    shapeObjectType,
+    shapeTool,
+    simplifyPoints,
+    smoothPoint,
+    strokeObjectType,
+    transparencyFromOpacity,
+    visibleSettingKeys,
+} from './plugins/drawing';
 export type { ExportPluginOptions } from './plugins/export';
 export { exportPlugin } from './plugins/export';
 export type { ExportFormat, ExportScaleLimits, ExportSettings } from './plugins/export';
@@ -186,9 +266,11 @@ export { editorSessionKey } from './session';
 export { useEditorSession } from './composables/use-editor-session';
 export type { DocumentStore } from './stores/document-store';
 export type { SelectionStore } from './stores/selection-store';
+export type { ToolStore } from './stores/tool-store';
 export type { ViewportStore } from './stores/viewport-store';
 export { useDocumentStore } from './stores/document-store';
 export { useSelectionStore } from './stores/selection-store';
+export { useToolStore } from './stores/tool-store';
 export { useViewportStore } from './stores/viewport-store';
 
 /**
@@ -214,6 +296,7 @@ export function createEditor(
         document: useDocumentStore(pinia),
         selection: useSelectionStore(pinia),
         viewport: useViewportStore(pinia),
+        tools: useToolStore(pinia),
     };
 
     const messages = ref<string[]>([]);
@@ -233,7 +316,9 @@ export function createEditor(
         return scene.exportImage(exportOptions);
     };
 
-    const registry = new PluginRegistry(stores, queryClient, notify, snapshot);
+    const pickColor = (point: Point): string | null => renderer.value?.pickColor(point) ?? null;
+
+    const registry = new PluginRegistry(stores, queryClient, notify, snapshot, pickColor);
 
     const draftKey = options.draftKey ?? DRAFT_STORAGE_KEY;
     const draftStorage: DraftStorage | null =
@@ -345,6 +430,7 @@ export function createEditor(
             stopSelectionEvents();
             stopDocumentEvents();
             registry.destroy();
+            stores.tools.destroy();
             app.unmount();
             container.innerHTML = '';
         },

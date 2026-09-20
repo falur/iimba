@@ -1,12 +1,15 @@
 import type { QueryClient } from '@tanstack/vue-query';
 import type { Component } from 'vue';
+import type { CanvasTool } from './canvas-tools';
 import type { EditorEventHandler, EditorEventMap } from './events';
 import { EditorEventBus } from './events';
 import type { SceneObjectType } from './object-types';
 import { SceneObjectTypeRegistry } from './object-types';
+import type { Point } from './viewport';
 import type { ExportOptions } from '../renderer/scene-renderer';
 import type { DocumentStore } from '../stores/document-store';
 import type { SelectionStore } from '../stores/selection-store';
+import type { ToolStore } from '../stores/tool-store';
 import type { ViewportStore } from '../stores/viewport-store';
 
 /** Вкладка боковой панели, которую приносит плагин. */
@@ -51,6 +54,8 @@ export interface EditorContext {
     readonly document: DocumentStore;
     readonly selection: SelectionStore;
     readonly viewport: ViewportStore;
+    /** Инструменты холста: какой выбран и каким курсором он ведёт. */
+    readonly tools: ToolStore;
     /** Клиент запросов редактора: он нужен плагинам с серверными данными. */
     readonly queryClient: QueryClient;
     /**
@@ -65,7 +70,17 @@ export interface EditorContext {
      * а не изображение.
      */
     exportImage(options?: ExportOptions): Promise<Blob>;
+    /**
+     * Цвет точки холста без служебного слоя; `null` — браузер запретил читать
+     * точки холста или холст ещё не смонтирован.
+     */
+    pickColor(point: Point): string | null;
     registerObjectType(type: SceneObjectType): void;
+    /**
+     * Зарегистрировать инструмент холста. Пока он выбран, ввод холста идёт
+     * ему целиком; снятие плагина снимает и инструмент, и его выбор.
+     */
+    registerCanvasTool(tool: CanvasTool): void;
     registerPanelTab(tab: PanelTabContribution): void;
     registerObjectToolbar(toolbar: ObjectToolbarContribution): void;
     registerToolbarAction(action: ToolbarActionContribution): void;
@@ -89,6 +104,7 @@ export interface EditorStores {
     readonly document: DocumentStore;
     readonly selection: SelectionStore;
     readonly viewport: ViewportStore;
+    readonly tools: ToolStore;
 }
 
 /**
@@ -115,6 +131,7 @@ export class PluginRegistry {
         private readonly notifyUser: (message: string) => void = () => undefined,
         private readonly snapshot: (options?: ExportOptions) => Promise<Blob> = () =>
             Promise.reject(new Error('Холст ещё не смонтирован: снимать нечего.')),
+        private readonly readColor: (point: Point) => string | null = () => null,
     ) {}
 
     /**
@@ -177,13 +194,18 @@ export class PluginRegistry {
             document: this.stores.document,
             selection: this.stores.selection,
             viewport: this.stores.viewport,
+            tools: this.stores.tools,
             queryClient: this.queryClient,
             notify: (message) => {
                 this.notifyUser(message);
             },
             exportImage: (exportOptions) => this.snapshot(exportOptions),
+            pickColor: (point) => this.readColor(point),
             registerObjectType: (type) => {
                 teardowns.push(this.objectTypes.register(type));
+            },
+            registerCanvasTool: (tool) => {
+                teardowns.push(this.stores.tools.register(tool));
             },
             registerPanelTab: (tab) => {
                 this.tabs.push(tab);

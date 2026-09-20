@@ -9,6 +9,7 @@ import type { EditorContext, EditorPlugin, EditorStores } from '../src/core/plug
 import { PluginRegistry } from '../src/core/plugins';
 import { useDocumentStore } from '../src/stores/document-store';
 import { useSelectionStore } from '../src/stores/selection-store';
+import { useToolStore } from '../src/stores/tool-store';
 import { useViewportStore } from '../src/stores/viewport-store';
 
 const Stub = defineComponent({ template: '<div />' });
@@ -23,6 +24,7 @@ function createRegistry(): { registry: PluginRegistry; stores: EditorStores } {
         document: useDocumentStore(),
         selection: useSelectionStore(),
         viewport: useViewportStore(),
+        tools: useToolStore(),
     };
 
     return { registry: new PluginRegistry(stores, new QueryClient()), stores };

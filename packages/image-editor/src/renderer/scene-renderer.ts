@@ -1,6 +1,8 @@
 import Konva from 'konva';
 import { watch } from 'vue';
 import { selectByMarquee } from '../core/marquee-selection';
+import type { CanvasInput } from '../core/canvas-tools';
+import { canvasInputTarget } from '../core/canvas-tools';
 import { updateObject } from '../core/commands';
 import type { EditorDocument, SceneObject } from '../core/document';
 import { findObject } from '../core/document';
@@ -17,6 +19,7 @@ import {
 } from '../core/viewport';
 import type { DocumentStore } from '../stores/document-store';
 import type { SelectionStore } from '../stores/selection-store';
+import type { ToolStore } from '../stores/tool-store';
 import type { ViewportStore } from '../stores/viewport-store';
 
 /** Из чего рендерер собирается. */
@@ -26,6 +29,7 @@ export interface SceneRendererOptions {
     document: DocumentStore;
     selection: SelectionStore;
     viewport: ViewportStore;
+    tools: ToolStore;
     objectTypes: SceneObjectTypeRegistry;
     onObjectClick?(object: SceneObject): void;
 }
@@ -161,6 +165,15 @@ export class SceneRenderer {
     /** Точка последнего касания при панораме; `null` — холст не двигают. */
     private panStart: Point | null = null;
 
+    /** Ведёт ли инструмент действие прямо сейчас: указатель нажат и не отпущен. */
+    private isToolPointerDown = false;
+
+    /**
+     * Последняя точка указателя в координатах сцены. Отпускание за пределами
+     * холста приходит от окна, где спросить положение уже не у кого.
+     */
+    private lastToolPoint: Point | null = null;
+
     /** Расстояние между пальцами на прошлом шаге щипка. */
     private pinchDistance: number | null = null;
 
@@ -203,9 +216,14 @@ export class SceneRenderer {
         this.bindStageInput();
         this.bindTransformer();
         const ownerWindow = options.container.ownerDocument.defaultView;
-        const finishSelection = () => this.finishMarquee();
-        ownerWindow?.addEventListener('mouseup', finishSelection);
-        this.stopWatchers.push(() => ownerWindow?.removeEventListener('mouseup', finishSelection));
+        // Отпускание за пределами холста заканчивает и рамку выделения,
+        // и действие инструмента: иначе штрих остался бы незакрытым.
+        const finishPointer = () => {
+            this.finishToolPointer();
+            this.finishMarquee();
+        };
+        ownerWindow?.addEventListener('mouseup', finishPointer);
+        this.stopWatchers.push(() => ownerWindow?.removeEventListener('mouseup', finishPointer));
 
         this.stopWatchers.push(
             watch(
@@ -226,6 +244,29 @@ export class SceneRenderer {
                         options.viewport.offsetY,
                     ] as const,
                 () => this.applyViewport(),
+                { immediate: true },
+            ),
+            // Выбранный инструмент забирает холст себе: выделение снимается,
+            // ручки и рамка пропадают, узлы перестают ловить указатель.
+            watch(
+                () => options.tools.activeToolId,
+                (activeToolId) => {
+                    this.isToolPointerDown = false;
+
+                    if (activeToolId !== null) {
+                        options.selection.clear();
+                    }
+
+                    this.contentLayer.listening(activeToolId === null);
+                    this.syncSelection();
+                },
+                { immediate: true },
+            ),
+            watch(
+                () => options.tools.cursor,
+                (cursor) => {
+                    options.container.style.cursor = cursor;
+                },
                 { immediate: true },
             ),
         );
@@ -299,10 +340,48 @@ export class SceneRenderer {
     }
 
     /**
+     * Цвет точки холста без служебного слоя: граница холста, ручки и рамка
+     * выделения живут отдельным слоем и в пипетку не попадают. Возвращает
+     * `null`, когда браузер запретил читать точки холста, — так он поступает
+     * с изображением из стороннего источника без разрешения на чтение.
+     */
+    public pickColor(point: Point): string | null {
+        const scale = this.stage.scaleX();
+        const canvas = this.contentLayer.getCanvas();
+        const ratio = canvas.getPixelRatio();
+        const x = Math.round((point.x * scale + this.stage.x()) * ratio);
+        const y = Math.round((point.y * scale + this.stage.y()) * ratio);
+
+        try {
+            const pixel = this.contentLayer.getContext().getImageData(x, y, 1, 1).data;
+
+            return `#${[pixel[0], pixel[1], pixel[2]]
+                .map((channel) => (channel ?? 0).toString(16).padStart(2, '0'))
+                .join('')}`;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      * Обработать нажатие клавиши: масштаб и панорама работают и без мыши.
      * Возвращает `true`, если клавиша обработана.
      */
     public handleKey(event: KeyboardEvent): boolean {
+        if (this.options.tools.activeToolId !== null) {
+            if (this.options.tools.handleKey(event.key)) {
+                return true;
+            }
+
+            // Инструмент остаётся выбранным: Escape отменяет начатое им
+            // действие, а не сам режим рисования.
+            if (event.key === 'Escape') {
+                this.cancelToolAction();
+
+                return true;
+            }
+        }
+
         switch (event.key) {
             case '+':
             case '=':
@@ -343,6 +422,7 @@ export class SceneRenderer {
     }
 
     public destroy(): void {
+        this.cancelToolAction();
         this.resizeObserver.disconnect();
         this.ownerDocument.removeEventListener('fullscreenchange', this.onFullscreenChange);
 
@@ -489,6 +569,16 @@ export class SceneRenderer {
 
     /** Привести трансформер к выделению. */
     private syncSelection(): void {
+        // Ручки трансформации и рамка выделения при активном инструменте
+        // не показываются: холст принадлежит ему целиком.
+        if (this.options.tools.activeToolId !== null) {
+            this.transformer.nodes([]);
+            this.selectionOutlines.destroyChildren();
+            this.overlayLayer.batchDraw();
+
+            return;
+        }
+
         const selected = this.options.selection.selectedIds
             .filter((id) => {
                 const object = findObject(this.options.document.document, id);
@@ -676,6 +766,10 @@ export class SceneRenderer {
     /** Ввод на сцене: выделение рамкой, панорама, масштаб. */
     private bindStageInput(): void {
         this.stage.on('mousedown touchstart', (event) => {
+            if (this.routeToolPointerDown(event.evt)) {
+                return;
+            }
+
             if (
                 event.target !== this.stage &&
                 event.target !== this.background &&
@@ -706,7 +800,7 @@ export class SceneRenderer {
             this.marqueeStart = this.stagePointerScene();
         });
 
-        this.stage.on('mousemove touchmove', () => {
+        this.stage.on('mousemove touchmove', (event) => {
             const pointer = this.stage.getPointerPosition();
 
             if (pointer === null) {
@@ -720,13 +814,31 @@ export class SceneRenderer {
                 return;
             }
 
+            if (this.moveToolPointer(event.evt)) {
+                return;
+            }
+
             this.updateMarquee();
         });
 
         this.stage.on('mouseup touchend', () => {
             this.panStart = null;
             this.pinchDistance = null;
+            this.finishToolPointer();
             this.finishMarquee();
+        });
+
+        this.stage.on('dblclick dbltap', (event) => {
+            const point = this.stagePointerScene();
+
+            if (this.options.tools.activeToolId === null || point === null) {
+                return;
+            }
+
+            this.options.tools.doubleClick({
+                point,
+                isShiftPressed: isShiftPressed(event.evt),
+            });
         });
 
         this.stage.on('wheel', (event) => {
@@ -738,6 +850,7 @@ export class SceneRenderer {
                 return;
             }
 
+            this.cancelToolAction();
             this.applyZoom(event.evt.deltaY < 0 ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP, pointer);
         });
 
@@ -749,6 +862,7 @@ export class SceneRenderer {
             }
 
             event.evt.preventDefault();
+            this.cancelToolAction();
             this.marqueeStart = null;
             this.marquee.visible(false);
 
@@ -767,6 +881,100 @@ export class SceneRenderer {
 
             this.pinchDistance = distance;
         });
+    }
+
+    /**
+     * Отдать нажатие выбранному инструменту. Возвращает `true`, когда ввод
+     * разобран режимом инструмента и обычному выделению он уже не достанется.
+     */
+    private routeToolPointerDown(event: MouseEvent | TouchEvent): boolean {
+        const tools = this.options.tools;
+
+        if (tools.activeToolId === null) {
+            return false;
+        }
+
+        const target = canvasInputTarget(describeCanvasInput(event), true);
+
+        if (target === 'viewport') {
+            this.cancelToolAction();
+
+            if (event instanceof MouseEvent && event.button === 1) {
+                this.panStart = this.stage.getPointerPosition();
+            }
+
+            return true;
+        }
+
+        if (target !== 'tool') {
+            return true;
+        }
+
+        const point = this.stagePointerScene();
+
+        if (point === null) {
+            return true;
+        }
+
+        this.isToolPointerDown = true;
+        this.lastToolPoint = point;
+        tools.pointerDown({ point, isShiftPressed: isShiftPressed(event) });
+
+        return true;
+    }
+
+    /**
+     * Отдать движение выбранному инструменту. Движение идёт ему и без нажатия:
+     * фигура, которая строится точками, тянется за указателем между щелчками.
+     */
+    private moveToolPointer(event: MouseEvent | TouchEvent): boolean {
+        const tools = this.options.tools;
+
+        if (tools.activeToolId === null) {
+            return false;
+        }
+
+        if (canvasInputTarget(describeCanvasInput(event), true) === 'viewport') {
+            this.cancelToolAction();
+
+            return true;
+        }
+
+        const point = this.stagePointerScene();
+
+        if (point === null) {
+            return true;
+        }
+
+        this.lastToolPoint = point;
+        tools.pointerMove({ point, isShiftPressed: isShiftPressed(event) });
+
+        return true;
+    }
+
+    /** Закончить действие инструмента отпусканием указателя. */
+    private finishToolPointer(): void {
+        if (!this.isToolPointerDown) {
+            return;
+        }
+
+        this.isToolPointerDown = false;
+
+        const point = this.stagePointerScene() ?? this.lastToolPoint;
+
+        if (point === null) {
+            this.cancelToolAction();
+
+            return;
+        }
+
+        this.options.tools.pointerUp({ point, isShiftPressed: false });
+    }
+
+    /** Отменить незавершённое действие инструмента: оно в историю не попадает. */
+    private cancelToolAction(): void {
+        this.isToolPointerDown = false;
+        this.options.tools.cancelAction();
     }
 
     /** Точка касания в координатах рабочей области. */
@@ -928,4 +1136,20 @@ export class SceneRenderer {
         this.guideLines.destroyChildren();
         this.overlayLayer.batchDraw();
     }
+}
+
+/**
+ * Ввод браузера в том виде, в каком его понимает ядро: кнопка мыши либо число
+ * касаний. Перо и одиночное касание приходят сюда левой кнопкой.
+ */
+function describeCanvasInput(event: MouseEvent | TouchEvent): CanvasInput {
+    if ('touches' in event) {
+        return { touches: event.touches.length };
+    }
+
+    return { button: event.button };
+}
+
+function isShiftPressed(event: MouseEvent | TouchEvent): boolean {
+    return event.shiftKey === true;
 }

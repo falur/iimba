@@ -56,7 +56,15 @@ test('раздел открывается отдельным адресом и �
 
     $settings = Livewire::actingAs(editorSectionUser())->test(ImageEditor::class)->instance()->mountSettings();
 
-    expect($settings->plugins)->toBe(ImageEditorPlugin::cases())
+    expect($settings->plugins)->toBe([
+        ImageEditorPlugin::CanvasSize,
+        ImageEditorPlugin::Layers,
+        ImageEditorPlugin::Image,
+        ImageEditorPlugin::Text,
+        ImageEditorPlugin::Draw,
+        ImageEditorPlugin::Export,
+        ImageEditorPlugin::Generations,
+    ])
         ->and($settings->sourceImage)->toBeNull();
 
     // Холст получает весь экран: ни шапки, ни подвала на странице нет.

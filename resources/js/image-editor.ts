@@ -4,6 +4,7 @@ import {
     createEditor,
     createSceneObject,
     createEmptyDocument,
+    drawingPlugin,
     exportPlugin,
     generationsPlugin,
     imagePlugin,
@@ -40,6 +41,7 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
     const factories: Record<string, () => EditorPlugin> = {
         generations: () => generationsPlugin({ adapter: createGenerationsAdapter({ csrfToken }) }),
         text: () => textPlugin(),
+        draw: () => drawingPlugin(),
         image: () => imagePlugin({ adapter: createGalleryAdapter({ csrfToken }) }),
         layers: () => layersPlugin(),
         canvas_size: () => canvasSizePlugin(),

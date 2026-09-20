@@ -1,6 +1,7 @@
 import {
     canvasSizePlugin,
     createEditor,
+    drawingPlugin,
     exportPlugin,
     generationsPlugin,
     imagePlugin,
@@ -21,6 +22,7 @@ if (container !== null) {
         plugins: [
             generationsPlugin({ adapter: stubGenerationsAdapter(), pollIntervalMs: 1500 }),
             textPlugin(),
+            drawingPlugin(),
             imagePlugin({ adapter: stubGalleryAdapter() }),
             layersPlugin(),
             canvasSizePlugin(),

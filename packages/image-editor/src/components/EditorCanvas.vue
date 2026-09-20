@@ -20,6 +20,7 @@ onMounted(() => {
             document: session.stores.document,
             selection: session.stores.selection,
             viewport: session.stores.viewport,
+            tools: session.stores.tools,
             objectTypes: session.registry.objectTypes,
             onObjectClick: (object) => {
                 const panel = session.registry.panelTabs.find(
