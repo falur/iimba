@@ -100,11 +100,17 @@ class AppServiceProvider extends ServiceProvider
      * Laravel не подхватываются: каждый регистрируется событием менеджера
      * SocialiteProviders под именем, которое совпадает со значением
      * `App\Enums\SocialProvider` и с ключом раздела `services`.
+     *
+     * Одноклассники и Mail работают тем же драйвером VK ID: протокол согласия
+     * у них общий, и способ входа выбирает параметр страницы согласия. Своё имя
+     * драйвера каждому нужно ради своей настройки — у них разные адреса возврата.
      */
     protected function registerSocialiteDrivers(): void
     {
         Event::listen(static function (SocialiteWasCalled $event): void {
             $event->extendSocialite(providerName: SocialProvider::VkId->value, providerClass: VkIdProvider::class);
+            $event->extendSocialite(providerName: SocialProvider::OkRu->value, providerClass: VkIdProvider::class);
+            $event->extendSocialite(providerName: SocialProvider::MailRu->value, providerClass: VkIdProvider::class);
             $event->extendSocialite(providerName: SocialProvider::Yandex->value, providerClass: YandexProvider::class);
         });
     }

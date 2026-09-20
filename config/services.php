@@ -48,8 +48,13 @@ return [
     | что провайдер не настроен: вход через него невозможен, и кнопки на
     | странице входа нет.
     |
+    | Одноклассники и Mail — те же учётные данные VK ID: одно приложение VK ID
+    | пускает человека по любому из трёх аккаунтов, и способ выбирается
+    | параметром страницы согласия. Раздел у каждого свой, потому что адрес
+    | возврата у них разный, а Socialite ищет настройку по имени драйвера.
+    |
     | Адрес возврата задан путём — он превращается в полный по `APP_URL`,
-    | поэтому окружения не расходятся. Таймаут обращения общий на обоих
+    | поэтому окружения не расходятся. Таймаут обращения общий на всех
     | провайдеров: возврата ждёт человек на странице.
     |
     */
@@ -58,6 +63,20 @@ return [
         'client_id' => (string) env(key: 'VKID_CLIENT_ID', default: ''),
         'client_secret' => (string) env(key: 'VKID_CLIENT_SECRET', default: ''),
         'redirect' => (string) env(key: 'VKID_REDIRECT_URI', default: '/auth/vkid/callback'),
+        'guzzle' => ['timeout' => (int) env(key: 'SOCIAL_LOGIN_TIMEOUT', default: 15)],
+    ],
+
+    'ok_ru' => [
+        'client_id' => (string) env(key: 'VKID_CLIENT_ID', default: ''),
+        'client_secret' => (string) env(key: 'VKID_CLIENT_SECRET', default: ''),
+        'redirect' => (string) env(key: 'OK_RU_REDIRECT_URI', default: '/auth/ok_ru/callback'),
+        'guzzle' => ['timeout' => (int) env(key: 'SOCIAL_LOGIN_TIMEOUT', default: 15)],
+    ],
+
+    'mail_ru' => [
+        'client_id' => (string) env(key: 'VKID_CLIENT_ID', default: ''),
+        'client_secret' => (string) env(key: 'VKID_CLIENT_SECRET', default: ''),
+        'redirect' => (string) env(key: 'MAIL_RU_REDIRECT_URI', default: '/auth/mail_ru/callback'),
         'guzzle' => ['timeout' => (int) env(key: 'SOCIAL_LOGIN_TIMEOUT', default: 15)],
     ],
 
