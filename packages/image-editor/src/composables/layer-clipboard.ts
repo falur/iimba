@@ -31,7 +31,8 @@ export class LayerClipboard {
                 selection.isSelected(object.id),
             );
             if (objects.length === 0) return false;
-            this.objects = structuredClone(objects);
+            // Документ сериализуем в JSON; это также снимает вложенные Vue Proxy.
+            this.objects = JSON.parse(JSON.stringify(objects)) as SceneObject[];
             this.pasteCount = 0;
             return true;
         }

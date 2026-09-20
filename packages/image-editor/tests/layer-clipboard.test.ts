@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, expect, test } from 'vitest';
+import { reactive } from 'vue';
 import { LayerClipboard } from '../src/composables/layer-clipboard';
 import { createEmptyDocument, createSceneObject } from '../src/core/document';
 import { useDocumentStore } from '../src/stores/document-store';
@@ -101,4 +102,37 @@ test('буфер независим от изменений оригинала �
     expect(
         new LayerClipboard().handle({ ...input, code: 'KeyV', key: 'v' }, document, selection),
     ).toBe(false);
+});
+
+test('копирует реактивные слои и вложенные настройки без связи с оригиналом', () => {
+    const clipboard = new LayerClipboard();
+    const document = useDocumentStore();
+    const selection = useSelectionStore();
+    const appearance = reactive({ mask: 'triangle', blur: 3 });
+    const image = reactive(
+        createSceneObject({
+            id: 'reactive-image',
+            type: 'image',
+            data: { src: '/image.png', appearance },
+        }),
+    );
+    const text = createSceneObject({
+        id: 'reactive-text',
+        type: 'text',
+        data: reactive({ text: 'Привет', fontSize: 48 }),
+    });
+    document.setDocument({ ...createEmptyDocument(), objects: [image, text] });
+    selection.select([image.id, text.id]);
+    expect(clipboard.handle(input, document, selection)).toBe(true);
+    appearance.blur = 12;
+    text.data.text = 'Изменённый текст';
+    expect(clipboard.handle({ ...input, code: 'KeyV', key: 'v' }, document, selection)).toBe(true);
+    expect(document.document.objects.slice(2).map((object) => object.data)).toEqual([
+        { src: '/image.png', appearance: { mask: 'triangle', blur: 3 } },
+        { text: 'Привет', fontSize: 48 },
+    ]);
+    document.undo();
+    expect(document.document.objects).toHaveLength(2);
+    document.redo();
+    expect(document.document.objects).toHaveLength(4);
 });
