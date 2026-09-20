@@ -17,6 +17,7 @@ use App\Models\AudioModel;
 use App\Models\AudioVoice;
 use App\Models\User;
 use App\Support\ApplicationSettings;
+use App\Support\AudioPriceRules;
 use Illuminate\Database\QueryException;
 
 test('фабрика заводит модель озвучки, готовую к новым запросам', function (): void {
@@ -216,3 +217,13 @@ test('перечисления домена знают об аудио', functio
         ->and(AudioKind::cases())->toHaveCount(3)
         ->and(AudioPriceFormula::cases())->toHaveCount(4);
 });
+
+test('перечень голосов моделей со свободным полем голоса задан настройкой приложения', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->voicesOf($modelCode))->not->toBeEmpty();
+})->with([
+    'fal-ai/elevenlabs/tts/eleven-v3',
+    'fal-ai/elevenlabs/tts/multilingual-v2',
+    'fal-ai/elevenlabs/tts/turbo-v2.5',
+    'fal-ai/minimax/speech-2.8-hd',
+    'fal-ai/minimax/speech-2.8-turbo',
+]);

@@ -59,7 +59,7 @@ final class Audios extends Component
     /** Язык, по которому отбираются голоса; пустая строка — все языки. */
     public string $language = '';
 
-    #[Validate('required|string|min:1|max:20000', as: 'текст')]
+    #[Validate('required|string|min:1', as: 'текст')]
     public string $prompt = '';
 
     #[Validate('nullable|string|max:5000', as: 'текст песни')]

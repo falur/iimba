@@ -19,20 +19,13 @@ use Spatie\LaravelData\Data;
  */
 final class AudioGenerationRequestData extends Data
 {
-    /**
-     * Верхний предел длины текста на стороне приложения. Свой предел модель
-     * объявляет схемой и он строже; этот бережёт запрос от текста, которого
-     * не примет ни одна модель.
-     */
-    public const int MAX_PROMPT_CHARACTERS = 20000;
-
     /** Наибольшая длина текста песни. */
     public const int MAX_LYRICS_CHARACTERS = 5000;
 
     public function __construct(
         #[Required, IntegerType]
         public int $audioModelId,
-        #[Required, StringType, Max(self::MAX_PROMPT_CHARACTERS)]
+        #[Required, StringType]
         public string $prompt,
         #[Nullable, StringType, Max(self::MAX_LYRICS_CHARACTERS)]
         public ?string $lyrics = null,

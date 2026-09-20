@@ -264,6 +264,21 @@ test('текст длиннее предела модели объясняетс
     expect(AudioGeneration::query()->count())->toBe(0);
 });
 
+test('модель без объявленного предела принимает текст любой длины', function (): void {
+    $voice = sectionSpeechVoice(100);
+    $model = $voice->audioModel;
+    $model->max_prompt_characters = null;
+    $model->save();
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->set('prompt', str_repeat('а', 20_001))
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    expect(AudioGeneration::query()->count())->toBe(1);
+});
+
 test('длительность вне границ модели объясняется на своём поле', function (): void {
     $music = AudioModel::factory()->music()->create(['provider_unit_price' => 20_000]);
 

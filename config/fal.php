@@ -990,8 +990,9 @@ return [
     | варианта и счёт за оба. Имена полей у моделей разные, поэтому они
     | перечисляются, а не выводятся.
     |
-    | `voices` задаёт перечень голосов там, где владелец хочет предложить
-    | больше, чем объявила схема модели. Пустой перечень означает, что голоса
+    | `voices` задаёт перечень голосов там, где схема модели его не объявляет,
+    | то есть поле голоса у неё свободная строка, или где владелец хочет
+    | предложить больше объявленного. Пустой перечень означает, что голоса
     | берутся из схемы: её перечисление, а при его отсутствии — единственное
     | значение поля голоса по умолчанию.
     |
@@ -1006,6 +1007,7 @@ return [
             'formula' => 'per_kilocharacter',
             'expected_unit' => '1000 characters',
             'expected_price' => '0.10',
+            'voices' => ['Rachel'],
         ],
 
         'fal-ai/elevenlabs/tts/multilingual-v2' => [
@@ -1013,6 +1015,7 @@ return [
             'formula' => 'per_kilocharacter',
             'expected_unit' => '1000 characters',
             'expected_price' => '0.10',
+            'voices' => ['Rachel'],
         ],
 
         'fal-ai/elevenlabs/tts/turbo-v2.5' => [
@@ -1020,6 +1023,7 @@ return [
             'formula' => 'per_kilocharacter',
             'expected_unit' => '1000 characters',
             'expected_price' => '0.05',
+            'voices' => ['Rachel'],
         ],
 
         'fal-ai/minimax/speech-2.8-hd' => [
@@ -1028,6 +1032,7 @@ return [
             'expected_unit' => '1000 characters',
             'expected_price' => '0.10',
             'fixed' => ['output_format' => 'url'],
+            'voices' => ['Wise_Woman'],
         ],
 
         'fal-ai/minimax/speech-2.8-turbo' => [
@@ -1036,6 +1041,7 @@ return [
             'expected_unit' => '1000 characters',
             'expected_price' => '0.06',
             'fixed' => ['output_format' => 'url'],
+            'voices' => ['Wise_Woman'],
         ],
 
         'fal-ai/inworld-tts' => [

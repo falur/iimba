@@ -70,7 +70,7 @@
                             {{ mb_strlen($prompt) }}@if ($this->selectedModel?->max_prompt_characters !== null)/{{ $this->selectedModel->max_prompt_characters }}@endif знаков
                         </span>
                     </div>
-                    <textarea x-ref="audioPrompt" id="audio-prompt" wire:model.live.debounce.750ms="prompt" rows="6" maxlength="20000"
+                    <textarea x-ref="audioPrompt" id="audio-prompt" wire:model.live.debounce.750ms="prompt" rows="6"
                         placeholder="{{ $this->selectedKind === \App\Enums\AudioKind::Speech ? 'Введите текст, который нужно озвучить…' : 'Опишите звучание: инструменты, темп, настроение…' }}"
                         class="block w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm leading-relaxed placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:placeholder:text-zinc-500"></textarea>
                     <x-error property="prompt" />
