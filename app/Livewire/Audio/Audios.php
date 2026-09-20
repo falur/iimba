@@ -65,6 +65,7 @@ final class Audios extends Component
     #[Validate('nullable|string|max:5000', as: 'текст песни')]
     public string $lyrics = '';
 
+    #[Validate(as: 'длительность')]
     public ?int $durationSeconds = null;
 
     private Guard $guard;
@@ -90,22 +91,48 @@ final class Audios extends Component
 
     /**
      * Чужая генерация не открывается: для пользователя её не существует.
+     *
+     * Вид открытой генерации выставляется до подбора модели: модели
+     * отбираются по виду, и подбор, сделанный раньше, оставил бы в форме
+     * модель чужого вида — с её полями, её голосом и её ценой.
      */
     public function mount(?AudioGeneration $generation = null): void
     {
+        if ($generation instanceof AudioGeneration) {
+            if (! $generation->belongsToUser($this->account())) {
+                abort(404);
+            }
+
+            $this->generationId = $generation->id;
+            $this->showGeneration = true;
+            $this->kind = $generation->kind->value;
+        }
+
         $this->selectFirstModel();
+    }
 
-        if (! $generation instanceof AudioGeneration) {
-            return;
+    /**
+     * Границы длительности проверяет сервер, а не только разметка поля:
+     * значение приходит с клиента, и атрибуты `min` и `max` его не держат.
+     * Без проверки длительность вне границ модели дошла бы до запуска
+     * и вернулась бы отказом «модель недоступна» — советом, который ошибку
+     * в собственном поле не исправляет.
+     *
+     * @return array<string, string>
+     */
+    protected function rules(): array
+    {
+        $audioModel = $this->selectedModel();
+
+        if (! $audioModel instanceof AudioModel || ! $audioModel->offersDuration()) {
+            return [];
         }
 
-        if (! $generation->belongsToUser($this->account())) {
-            abort(404);
-        }
-
-        $this->generationId = $generation->id;
-        $this->showGeneration = true;
-        $this->kind = $generation->kind->value;
+        return ['durationSeconds' => sprintf(
+            'required|integer|min:%d|max:%d',
+            (int) $audioModel->duration_min,
+            (int) $audioModel->duration_max,
+        )];
     }
 
     /**
@@ -253,6 +280,12 @@ final class Audios extends Component
 
     /**
      * Выбор модели подставляет её длительность по умолчанию и первый голос.
+     *
+     * Ошибка длительности снимается вместе с подстановкой: сообщение называет
+     * границу прежней модели, а подставленное значение заведомо верное.
+     * Само присваивание проверку не запускает — она идёт только на правку
+     * поля пользователем, — поэтому чужое сообщение висело бы над верным
+     * значением до следующего ввода.
      */
     public function selectModel(int $audioModelId): void
     {
@@ -267,6 +300,8 @@ final class Audios extends Component
         $this->durationSeconds = $audioModel instanceof AudioModel
             ? $this->listAvailableAudioModels->defaultDurationSeconds($audioModel)
             : null;
+
+        $this->resetErrorBag('durationSeconds');
 
         $this->selectFirstVoice();
 

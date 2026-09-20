@@ -66,6 +66,24 @@ test('своя генерация открывается со своими де�
         ->assertSeeText('Проверка озвучки');
 });
 
+test('генерация чужого вида открывает форму на своём виде и своей модели', function (): void {
+    $voice = sectionSpeechVoice();
+    $music = AudioModel::factory()->music()->create(['provider_unit_price' => 20_000]);
+
+    $user = User::factory()->create();
+    $generation = AudioGeneration::factory()->for($user)->for($music, 'audioModel')->create([
+        'kind' => AudioKind::Music,
+        'audio_voice_id' => null,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test(Audios::class, ['generation' => $generation])
+        ->assertSet('kind', AudioKind::Music->value)
+        ->assertSet('audioModelId', $music->id)
+        ->assertSet('audioVoiceId', null)
+        ->assertSet('audioModelId', fn (?int $audioModelId): bool => $audioModelId !== $voice->audio_model_id);
+});
+
 test('форма открывается на озвучке с первой моделью и её голосом', function (): void {
     $voice = sectionSpeechVoice();
 
@@ -242,6 +260,53 @@ test('текст длиннее предела модели объясняетс
         ->set('prompt', str_repeat('а', 101))
         ->call('startGeneration')
         ->assertHasErrors('prompt');
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('длительность вне границ модели объясняется на своём поле', function (): void {
+    $music = AudioModel::factory()->music()->create(['provider_unit_price' => 20_000]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->set('prompt', 'Спокойная гитара')
+        ->set('durationSeconds', (int) $music->duration_max + 1)
+        ->call('startGeneration')
+        ->assertHasErrors(['durationSeconds' => 'max'])
+        ->assertHasNoErrors('prompt');
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('смена модели снимает ошибку длительности прежней модели', function (): void {
+    AudioModel::factory()->soundEffect()->create(['provider_unit_price' => 20_000, 'sort_order' => 0]);
+    $wider = AudioModel::factory()->soundEffect()->create([
+        'provider_unit_price' => 20_000,
+        'sort_order' => 1,
+        'duration_max' => 300,
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::SoundEffect->value)
+        ->set('durationSeconds', 50)
+        ->assertHasErrors('durationSeconds')
+        ->call('selectModel', $wider->id)
+        ->assertSet('durationSeconds', 30)
+        ->assertHasNoErrors('durationSeconds');
+});
+
+test('пустая длительность у предлагающей её модели генерацию не запускает', function (): void {
+    AudioModel::factory()->music()->create(['provider_unit_price' => 20_000]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->set('prompt', 'Спокойная гитара')
+        ->set('durationSeconds', null)
+        ->call('startGeneration')
+        ->assertHasErrors(['durationSeconds' => 'required']);
 
     expect(AudioGeneration::query()->count())->toBe(0);
 });
