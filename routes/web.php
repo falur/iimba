@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\Auth\SocialCallbackController;
+use App\Http\Controllers\Auth\SocialRedirectController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
 use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
@@ -42,6 +44,17 @@ Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotification
 
 Route::middleware('guest')->group(function (): void {
     Route::get(uri: '/login', action: Login::class)->name('login');
+
+    // Быстрый вход через соцсеть: обе стороны обмена — переадресации браузера,
+    // а не страницы. Сегмент `{provider}` связывается значением перечисления,
+    // поэтому чужое имя провайдера даёт 404 до контроллера. Частоту обращений
+    // ограничивает точка входа: она бережёт канал, а не данные.
+    Route::middleware('throttle:social-login')->group(function (): void {
+        Route::get(uri: '/auth/{provider}/redirect', action: SocialRedirectController::class)
+            ->name('auth.social.redirect');
+        Route::get(uri: '/auth/{provider}/callback', action: SocialCallbackController::class)
+            ->name('auth.social.callback');
+    });
 });
 
 Route::middleware('auth')->group(function (): void {
