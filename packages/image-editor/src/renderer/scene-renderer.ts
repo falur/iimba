@@ -218,8 +218,8 @@ export class SceneRenderer {
         const ownerWindow = options.container.ownerDocument.defaultView;
         // Отпускание за пределами холста заканчивает и рамку выделения,
         // и действие инструмента: иначе штрих остался бы незакрытым.
-        const finishPointer = () => {
-            this.finishToolPointer();
+        const finishPointer = (event: MouseEvent) => {
+            this.finishToolPointer(event);
             this.finishMarquee();
         };
         ownerWindow?.addEventListener('mouseup', finishPointer);
@@ -821,10 +821,10 @@ export class SceneRenderer {
             this.updateMarquee();
         });
 
-        this.stage.on('mouseup touchend', () => {
+        this.stage.on('mouseup touchend', (event) => {
             this.panStart = null;
             this.pinchDistance = null;
-            this.finishToolPointer();
+            this.finishToolPointer(event.evt);
             this.finishMarquee();
         });
 
@@ -952,8 +952,12 @@ export class SceneRenderer {
         return true;
     }
 
-    /** Закончить действие инструмента отпусканием указателя. */
-    private finishToolPointer(): void {
+    /**
+     * Закончить действие инструмента отпусканием указателя. Состояние `Shift`
+     * берётся из самого отпускания: без него фигура теряла бы равные стороны
+     * и кратный угол ровно в тот момент, когда её отпускают.
+     */
+    private finishToolPointer(event: MouseEvent | TouchEvent): void {
         if (!this.isToolPointerDown) {
             return;
         }
@@ -968,7 +972,7 @@ export class SceneRenderer {
             return;
         }
 
-        this.options.tools.pointerUp({ point, isShiftPressed: false });
+        this.options.tools.pointerUp({ point, isShiftPressed: isShiftPressed(event) });
     }
 
     /** Отменить незавершённое действие инструмента: оно в историю не попадает. */

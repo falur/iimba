@@ -8,7 +8,11 @@ import ColorSwatches from './ColorSwatches.vue';
 const props = withDefaults(defineProps<{ modelValue: string | null; compact?: boolean }>(), {
     compact: false,
 });
-const emit = defineEmits<{ 'update:modelValue': [value: string | null] }>();
+const emit = defineEmits<{
+    'update:modelValue': [value: string | null];
+    start: [];
+    end: [];
+}>();
 
 const DEFAULT_FILL = '#ffffff';
 </script>
@@ -46,7 +50,9 @@ const DEFAULT_FILL = '#ffffff';
             :compact="props.compact"
             :label="'Цвет заливки'"
             :model-value="props.modelValue"
+            @start="emit('start')"
             @update:model-value="emit('update:modelValue', $event)"
+            @end="emit('end')"
         />
     </div>
 </template>

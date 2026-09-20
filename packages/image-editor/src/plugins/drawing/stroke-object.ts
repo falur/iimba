@@ -14,6 +14,9 @@ import {
 } from './stroke-data';
 import { clamp } from './values';
 
+/** Имя свойства узла, в котором лежат уже наложенные на него данные штриха. */
+const APPLIED_DATA_ATTRIBUTE = 'appliedStrokeData';
+
 /**
  * Штрих кисти на сцене. Обводка масштабируется вместе с объектом: штрих —
  * часть рисунка, и растянутый мазок обязан остаться тем же мазком.
@@ -36,7 +39,13 @@ export function strokeObjectType(): SceneObjectType<StrokeObjectData> {
                 return line;
             },
             update(node: Konva.Node, object: SceneObject<StrokeObjectData>): void {
-                if (node instanceof Konva.Line) {
+                // Рендерер обновляет каждый объект сцены на любое изменение
+                // документа, а мягкий край стоит кэша узла и прогона размытия:
+                // штрих, чьи данные те же, перестраивать незачем.
+                if (
+                    node instanceof Konva.Line &&
+                    node.getAttr(APPLIED_DATA_ATTRIBUTE) !== object.data
+                ) {
                     applyStrokeData(node, object.data);
                 }
             },
@@ -77,6 +86,7 @@ export function strokeObjectType(): SceneObjectType<StrokeObjectData> {
 /** Привести узел холста к данным штриха. */
 function applyStrokeData(line: Konva.Line, data: StrokeObjectData): void {
     line.setAttrs({
+        [APPLIED_DATA_ATTRIBUTE]: data,
         points: data.points,
         stroke: data.color,
         strokeWidth: data.width,

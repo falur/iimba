@@ -164,6 +164,43 @@ export function cornerRadiusOf(cornerRadius: number, size: ShapeSize): number {
 }
 
 /**
+ * Радиус, с которым дуга помещается в угол между двумя сторонами. Скругление
+ * задаётся рамкой целиком, а стороны контура бывают куда короче её — у хвоста
+ * выноски вдвое короче. Дуга, не уместившаяся в свои стороны, уводит контур
+ * далеко за рамку, поэтому радиус зажимается тем, что до середин сторон дуга
+ * не дотягивается: для прямого угла это ровно половина более короткой стороны.
+ */
+export function fittingCornerRadius(
+    previous: Point,
+    corner: Point,
+    next: Point,
+    radius: number,
+): number {
+    const back = { x: previous.x - corner.x, y: previous.y - corner.y };
+    const forward = { x: next.x - corner.x, y: next.y - corner.y };
+    const backLength = Math.hypot(back.x, back.y);
+    const forwardLength = Math.hypot(forward.x, forward.y);
+
+    if (backLength === 0 || forwardLength === 0) {
+        return 0;
+    }
+
+    const cosine = (back.x * forward.x + back.y * forward.y) / (backLength * forwardLength);
+    const sine = Math.abs(back.x * forward.y - back.y * forward.x) / (backLength * forwardLength);
+
+    // Стороны лежат на одной прямой: угла нет и скруглять нечего.
+    if (sine === 0) {
+        return cosine > 0 ? 0 : radius;
+    }
+
+    // Точка касания дуги отстоит от угла на `radius / tan(угол / 2)`,
+    // а дальше середины стороны ей уходить нельзя.
+    const tangentOfHalf = sine / (1 + cosine);
+
+    return Math.min(radius, (Math.min(backLength, forwardLength) / 2) * tangentOfHalf);
+}
+
+/**
  * Ось линии и стрелки. Точки хранятся долями рамки, поэтому линия, проведённая
  * справа налево, остаётся собой и после переноса, поворота и масштабирования.
  */

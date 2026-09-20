@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, expect, test } from 'vitest';
 import { reactive } from 'vue';
 import type { CanvasToolPointer } from '../src/core/canvas-tools';
+import { addObject, updateObject } from '../src/core/commands';
 import type { SceneObject } from '../src/core/document';
 import { createSceneObject } from '../src/core/document';
 import {
@@ -12,12 +13,21 @@ import {
 import type { DrawingSettings } from '../src/plugins/drawing/settings';
 import { DEFAULT_DRAWING_SETTINGS, visibleSettingKeys } from '../src/plugins/drawing/settings';
 import type { ShapeObjectData } from '../src/plugins/drawing/shape-data';
-import { DEFAULT_SHAPE_DATA, SHAPE_OBJECT_TYPE } from '../src/plugins/drawing/shape-data';
+import {
+    DEFAULT_SHAPE_DATA,
+    MAX_GRID_LINES,
+    MAX_SHAPE_SIDES,
+    SHAPE_OBJECT_TYPE,
+} from '../src/plugins/drawing/shape-data';
 import type { ShapePart } from '../src/plugins/drawing/shape-geometry';
-import { shapeGeometry } from '../src/plugins/drawing/shape-geometry';
+import { fittingCornerRadius, shapeGeometry } from '../src/plugins/drawing/shape-geometry';
 import { shapeTool } from '../src/plugins/drawing/shape-tool';
 import type { StrokeObjectData } from '../src/plugins/drawing/stroke-data';
-import { STROKE_OBJECT_TYPE } from '../src/plugins/drawing/stroke-data';
+import {
+    MAX_STROKE_WIDTH,
+    MIN_STROKE_WIDTH,
+    STROKE_OBJECT_TYPE,
+} from '../src/plugins/drawing/stroke-data';
 import { BRUSH_TOOL_ID, SHAPE_TOOL_ID } from '../src/plugins/drawing/tool-ids';
 import { useDocumentStore } from '../src/stores/document-store';
 import { useSelectionStore } from '../src/stores/selection-store';
@@ -288,3 +298,171 @@ test('правка из тулбара ложится в данные объек
         data: { ...shape.data, fillColor: null },
     });
 });
+
+test('правка оформления зажимает число в его пределы', () => {
+    const stroke = createSceneObject<StrokeObjectData>({
+        id: 'штрих',
+        type: STROKE_OBJECT_TYPE,
+        data: {
+            points: [0, 0, 10, 10],
+            color: '#000000',
+            width: 8,
+            softness: 0,
+            lineStyle: 'solid',
+        },
+    });
+
+    // Числовое поле отдаёт набранное руками значение как есть: атрибуты
+    // `min` и `max` браузер применяет только к стрелкам и проверке формы.
+    expect(changeObjectSetting(stroke, 'strokeWidth', 5000)).toEqual({
+        data: { ...stroke.data, width: MAX_STROKE_WIDTH },
+    });
+    expect(changeObjectSetting(stroke, 'strokeWidth', 0)).toEqual({
+        data: { ...stroke.data, width: MIN_STROKE_WIDTH },
+    });
+    expect(changeObjectSetting(stroke, 'softness', 300)).toEqual({
+        data: { ...stroke.data, softness: 100 },
+    });
+
+    // Нечисловое значение оставляет прежнее: очищенное поле не должно терять
+    // настройку.
+    expect(changeObjectSetting(stroke, 'strokeWidth', Number('вот столько'))).toEqual({
+        data: { ...stroke.data, width: 8 },
+    });
+
+    const shape = createSceneObject<ShapeObjectData>({
+        id: 'фигура',
+        type: SHAPE_OBJECT_TYPE,
+        data: shapeData({ kind: 'grid' }),
+    });
+
+    expect(changeObjectSetting(shape, 'rows', 200)).toEqual({
+        data: { ...shape.data, rows: MAX_GRID_LINES },
+    });
+    expect(changeObjectSetting(shape, 'columns', 0)).toEqual({
+        data: { ...shape.data, columns: 1 },
+    });
+    expect(changeObjectSetting(shape, 'sides', 50)).toEqual({
+        data: { ...shape.data, sides: MAX_SHAPE_SIDES },
+    });
+    expect(changeObjectSetting(shape, 'cornerRadius', 400)).toEqual({
+        data: { ...shape.data, cornerRadius: 100 },
+    });
+});
+
+test('движение ползунка в тулбаре оставляет один шаг истории', () => {
+    const store = useDocumentStore();
+    const stroke = createSceneObject<StrokeObjectData>({
+        id: 'штрих',
+        type: STROKE_OBJECT_TYPE,
+        opacity: 1,
+        data: {
+            points: [0, 0, 10, 10],
+            color: '#000000',
+            width: 8,
+            softness: 0,
+            lineStyle: 'solid',
+        },
+    });
+
+    store.apply((document) => addObject(document, stroke));
+
+    // Нажатие на ползунок открывает транзакцию, отпускание закрывает: сколько
+    // бы промежуточных значений браузер ни прислал между ними, отменяется
+    // одно движение целиком.
+    store.begin();
+
+    for (const transparency of [10, 20, 30, 40, 50]) {
+        store.apply((document) =>
+            updateObject(
+                document,
+                stroke.id,
+                changeObjectSetting(stroke, 'transparency', transparency),
+            ),
+        );
+    }
+
+    store.commit();
+
+    expect(store.document.objects[0]?.opacity).toBeCloseTo(0.5);
+
+    store.undo();
+
+    expect(store.document.objects[0]?.opacity).toBe(1);
+});
+
+test('скругление угла не уходит дальше середин его сторон', () => {
+    // Прямой угол с длинными сторонами скругление берёт как есть.
+    expect(fittingCornerRadius({ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, 50)).toBe(50);
+
+    const geometry = shapeGeometry(shapeData({ kind: 'callout', cornerRadius: 100 }), 200, 200);
+    const part = geometry.parts[0];
+
+    if (part?.type !== 'polyline') {
+        throw new Error('Выноска рисуется одной замкнутой ломаной.');
+    }
+
+    const radius = part.cornerRadius ?? 0;
+    const corners = cornersOf(part.points);
+
+    expect(radius).toBe(100);
+
+    // Стороны хвоста выноски вдвое короче запрошенного радиуса: дуга, взятая
+    // как есть, коснулась бы их далеко за серединами и увела контур за рамку.
+    for (const [index, corner] of corners.entries()) {
+        const previous = corners[(index + corners.length - 1) % corners.length];
+        const next = corners[(index + 1) % corners.length];
+
+        if (previous === undefined || next === undefined) {
+            throw new Error('У каждого угла есть соседи: ломаная замкнута.');
+        }
+
+        const fitting = fittingCornerRadius(previous, corner, next, radius);
+        const half =
+            Math.min(
+                Math.hypot(previous.x - corner.x, previous.y - corner.y),
+                Math.hypot(next.x - corner.x, next.y - corner.y),
+            ) / 2;
+
+        expect(fitting).toBeLessThanOrEqual(radius);
+        expect(tangentDistance(previous, corner, next, fitting)).toBeLessThanOrEqual(half + 1e-9);
+    }
+
+    // У острия хвоста стороны короче всего, и от запрошенного радиуса остаётся
+    // десятая доля.
+    const tip = fittingCornerRadius(
+        { x: 84, y: 160 },
+        { x: 60, y: 200 },
+        { x: 44, y: 160 },
+        radius,
+    );
+
+    expect(tip).toBeCloseTo(10.7, 1);
+});
+
+/** Углы замкнутой ломаной парами координат. */
+function cornersOf(points: readonly number[]): { x: number; y: number }[] {
+    const corners: { x: number; y: number }[] = [];
+
+    for (let index = 0; index + 1 < points.length; index += 2) {
+        corners.push({ x: points[index] ?? 0, y: points[index + 1] ?? 0 });
+    }
+
+    return corners;
+}
+
+/** Насколько далеко от угла дуга такого радиуса касается его сторон. */
+function tangentDistance(
+    previous: { x: number; y: number },
+    corner: { x: number; y: number },
+    next: { x: number; y: number },
+    radius: number,
+): number {
+    const back = { x: previous.x - corner.x, y: previous.y - corner.y };
+    const forward = { x: next.x - corner.x, y: next.y - corner.y };
+    const lengths = Math.hypot(back.x, back.y) * Math.hypot(forward.x, forward.y);
+    const cosine = (back.x * forward.x + back.y * forward.y) / lengths;
+    const sine = Math.abs(back.x * forward.y - back.y * forward.x) / lengths;
+
+    return (radius * (1 + cosine)) / sine;
+}

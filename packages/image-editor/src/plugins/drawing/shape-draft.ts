@@ -15,6 +15,18 @@ export interface ShapeDraft {
 /** Шаг, которым `Shift` держит угол линии. */
 const ANGLE_STEP_DEGREES = 15;
 
+/** Короче этой тяги в пикселях сцены фигуры ещё нет. */
+const MIN_DRAG_DISTANCE = 1;
+
+/**
+ * Выродилась ли тяга. Щелчок без движения оставил бы фигуру нулевого размера:
+ * на холсте её не видно и указателем не поймать, а в слоях, истории
+ * и сохранённом документе она есть.
+ */
+export function isDegenerateDrag(anchor: Point, pointer: Point): boolean {
+    return Math.hypot(pointer.x - anchor.x, pointer.y - anchor.y) < MIN_DRAG_DISTANCE;
+}
+
 /**
  * Фигура по опорному и противоположному углу. `Shift` делает стороны равными,
  * а у линии — угол кратным пятнадцати градусам: разметка чаще идёт по осям

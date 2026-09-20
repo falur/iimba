@@ -9,7 +9,7 @@ import { closeThreshold, closesCurve, curveFromPoints } from './curve-draft';
 import type { DrawingSettings } from './settings';
 import type { ShapeObjectData } from './shape-data';
 import { SHAPE_LAYER_NAME, SHAPE_OBJECT_TYPE } from './shape-data';
-import { shapeFromDrag } from './shape-draft';
+import { isDegenerateDrag, shapeFromDrag } from './shape-draft';
 import { isDrawnByClicks } from './shape-geometry';
 import { opacityFromTransparency } from './stroke-data';
 import { SHAPE_TOOL_ID } from './tool-ids';
@@ -230,8 +230,17 @@ export function shapeTool(dependencies: ShapeToolDependencies): CanvasTool {
             }
 
             const id = objectId;
+            const origin = anchor;
 
             if (id === null) {
+                return;
+            }
+
+            // Щелчок без протягивания фигурой не считается: построение
+            // отменяется целиком — так же, как у кривой из одной точки.
+            if (origin !== null && isDegenerateDrag(origin, pointer.point)) {
+                cancelDrawing();
+
                 return;
             }
 

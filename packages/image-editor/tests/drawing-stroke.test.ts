@@ -1,7 +1,9 @@
+import Konva from 'konva';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { reactive } from 'vue';
 import type { CanvasToolPointer } from '../src/core/canvas-tools';
+import { createSceneObject } from '../src/core/document';
 import { brushTool } from '../src/plugins/drawing/brush-tool';
 import {
     flattenPoints,
@@ -15,10 +17,12 @@ import type { DrawingSettings } from '../src/plugins/drawing/settings';
 import { DEFAULT_DRAWING_SETTINGS } from '../src/plugins/drawing/settings';
 import type { StrokeObjectData } from '../src/plugins/drawing/stroke-data';
 import {
+    STROKE_OBJECT_TYPE,
     opacityFromTransparency,
     parseStrokeData,
     serializeStrokeData,
 } from '../src/plugins/drawing/stroke-data';
+import { strokeObjectType } from '../src/plugins/drawing/stroke-object';
 import { useDocumentStore } from '../src/stores/document-store';
 
 beforeEach(() => {
@@ -262,4 +266,60 @@ test('стиль линии задаёт чередование в долях т
     expect(dashPattern('dash-dot', 10)).toEqual([40, 15, 1, 15]);
     expect(parseLineStyle('штриховая')).toBe('solid');
     expect(parseLineStyle('dots')).toBe('dots');
+});
+
+/**
+ * Узел штриха без холста. Конструктор Konva требует canvas, которого в тестах
+ * нет, а проверяется здесь одно: решает ли рендерер перестраивать узел.
+ */
+function strokeNode() {
+    const attrs = new Map<string, unknown>();
+    const node = Object.create(Konva.Line.prototype) as Konva.Line;
+    const setAttrs = vi.fn((values: Record<string, unknown>) => {
+        for (const [name, value] of Object.entries(values)) {
+            attrs.set(name, value);
+        }
+
+        return node;
+    });
+
+    Object.assign(node, {
+        setAttrs,
+        getAttr: (name: string) => attrs.get(name),
+        filters: () => node,
+        clearCache: () => node,
+    });
+
+    return { node, setAttrs };
+}
+
+test('штрих с прежними данными узел не перестраивает', () => {
+    const type = strokeObjectType();
+    const object = createSceneObject<StrokeObjectData>({
+        id: 'штрих',
+        type: STROKE_OBJECT_TYPE,
+        width: 100,
+        data: {
+            points: [0, 0, 100, 0],
+            color: '#000000',
+            width: 8,
+            softness: 0,
+            lineStyle: 'solid',
+        },
+    });
+    const { node, setAttrs } = strokeNode();
+
+    type.renderer.update(node, object);
+
+    expect(setAttrs).toHaveBeenCalledTimes(1);
+
+    // Рендерер зовёт обновление для каждого объекта на любое изменение
+    // документа, а мягкий край стоит кэша узла и прогона размытия.
+    type.renderer.update(node, object);
+
+    expect(setAttrs).toHaveBeenCalledTimes(1);
+
+    type.renderer.update(node, { ...object, data: { ...object.data, color: '#ff0000' } });
+
+    expect(setAttrs).toHaveBeenCalledTimes(2);
 });

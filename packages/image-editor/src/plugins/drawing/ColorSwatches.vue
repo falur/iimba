@@ -5,7 +5,13 @@ const props = withDefaults(
     defineProps<{ label: string; modelValue: string; compact?: boolean }>(),
     { compact: false },
 );
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
+// Поле своего цвета меняет значение непрерывно, пока его тянут: кто выбирает
+// цвет, тот и решает, считать ли это движение одной правкой.
+const emit = defineEmits<{
+    'update:modelValue': [value: string];
+    start: [];
+    end: [];
+}>();
 
 const SWATCHES = [
     '#000000',
@@ -57,7 +63,10 @@ function pick(color: string): void {
                 class="size-6 cursor-pointer rounded border border-border bg-background p-0"
                 :aria-label="`${props.label}: свой цвет`"
                 :value="props.modelValue"
+                @pointerdown="emit('start')"
                 @input="pick(($event.target as HTMLInputElement).value)"
+                @change="emit('end')"
+                @blur="emit('end')"
             />
         </div>
     </div>

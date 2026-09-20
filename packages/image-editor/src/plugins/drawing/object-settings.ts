@@ -3,14 +3,24 @@ import type { SceneObject } from '../../core/document';
 import type { DrawingSettingKey } from './settings';
 import { visibleSettingKeys } from './settings';
 import type { ShapeObjectData } from './shape-data';
-import { SHAPE_OBJECT_TYPE, isShapeKind } from './shape-data';
+import {
+    MAX_GRID_LINES,
+    MAX_SHAPE_SIDES,
+    MIN_GRID_LINES,
+    MIN_SHAPE_SIDES,
+    SHAPE_OBJECT_TYPE,
+    isShapeKind,
+} from './shape-data';
 import type { StrokeObjectData } from './stroke-data';
 import {
+    MAX_STROKE_WIDTH,
+    MIN_STROKE_WIDTH,
     STROKE_OBJECT_TYPE,
     opacityFromTransparency,
     transparencyFromOpacity,
 } from './stroke-data';
 import { BRUSH_TOOL_ID, SHAPE_TOOL_ID } from './tool-ids';
+import { boundedInteger, boundedNumber } from './values';
 
 /** Значение настройки оформления: цвет, число или отсутствие заливки. */
 export type DrawingSettingValue = string | number | null;
@@ -113,7 +123,7 @@ export function changeObjectSetting(
     const stroke = strokeDataOf(object);
 
     if (stroke !== null) {
-        return { data: { ...stroke, ...strokeChange(key, value) } };
+        return { data: { ...stroke, ...strokeChange(stroke, key, value) } };
     }
 
     const shape = shapeDataOf(object);
@@ -122,11 +132,16 @@ export function changeObjectSetting(
         return {};
     }
 
-    return { data: { ...shape, ...shapeChange(key, value) } };
+    return { data: { ...shape, ...shapeChange(shape, key, value) } };
 }
 
-/** Поле штриха, которое меняет эта настройка. */
+/**
+ * Поле штриха, которое меняет эта настройка. Числа зажимаются в свои пределы
+ * теми же помощниками, что и разбор сохранённого документа: поле ввода отдаёт
+ * набранное руками значение как есть, а нечисловое оставляет прежнее.
+ */
 function strokeChange(
+    stroke: StrokeObjectData,
     key: DrawingSettingKey,
     value: DrawingSettingValue,
 ): Partial<StrokeObjectData> {
@@ -134,9 +149,11 @@ function strokeChange(
         case 'strokeColor':
             return { color: String(value) };
         case 'strokeWidth':
-            return { width: Number(value) };
+            return {
+                width: boundedNumber(value, stroke.width, MIN_STROKE_WIDTH, MAX_STROKE_WIDTH),
+            };
         case 'softness':
-            return { softness: Number(value) };
+            return { softness: boundedNumber(value, stroke.softness, 0, 100) };
         case 'lineStyle':
             return { lineStyle: String(value) as StrokeObjectData['lineStyle'] };
         default:
@@ -144,27 +161,42 @@ function strokeChange(
     }
 }
 
-/** Поле фигуры, которое меняет эта настройка. */
-function shapeChange(key: DrawingSettingKey, value: DrawingSettingValue): Partial<ShapeObjectData> {
+/** Поле фигуры, которое меняет эта настройка; числа так же зажимаются. */
+function shapeChange(
+    shape: ShapeObjectData,
+    key: DrawingSettingKey,
+    value: DrawingSettingValue,
+): Partial<ShapeObjectData> {
     switch (key) {
         case 'strokeColor':
             return { strokeColor: String(value) };
         case 'strokeWidth':
-            return { strokeWidth: Number(value) };
+            return {
+                strokeWidth: boundedNumber(
+                    value,
+                    shape.strokeWidth,
+                    MIN_STROKE_WIDTH,
+                    MAX_STROKE_WIDTH,
+                ),
+            };
         case 'lineStyle':
             return { lineStyle: String(value) as ShapeObjectData['lineStyle'] };
         case 'fillColor':
             return { fillColor: value === null ? null : String(value) };
         case 'sides':
-            return { sides: Number(value) };
+            return {
+                sides: boundedInteger(value, shape.sides, MIN_SHAPE_SIDES, MAX_SHAPE_SIDES),
+            };
         case 'rays':
-            return { rays: Number(value) };
+            return { rays: boundedInteger(value, shape.rays, MIN_SHAPE_SIDES, MAX_SHAPE_SIDES) };
         case 'cornerRadius':
-            return { cornerRadius: Number(value) };
+            return { cornerRadius: boundedNumber(value, shape.cornerRadius, 0, 100) };
         case 'rows':
-            return { rows: Number(value) };
+            return { rows: boundedInteger(value, shape.rows, MIN_GRID_LINES, MAX_GRID_LINES) };
         case 'columns':
-            return { columns: Number(value) };
+            return {
+                columns: boundedInteger(value, shape.columns, MIN_GRID_LINES, MAX_GRID_LINES),
+            };
         default:
             return {};
     }

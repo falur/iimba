@@ -34,6 +34,19 @@ function commit(): void {
         emit('update:modelValue', value.value);
     emit('end');
 }
+/**
+ * Значение из числового поля. Пределы `min` и `max` браузер применяет
+ * к стрелкам и проверке формы, а набранное руками число отдаёт как есть,
+ * поэтому поле зажимает его само и показывает зажатым.
+ */
+function changeNumber(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const next = Math.min(props.max, Math.max(props.min, Number(input.value)));
+
+    input.value = String(next);
+    value.value = next;
+    if (next !== props.modelValue) emit('update:modelValue', next);
+}
 </script>
 
 <template>
@@ -62,9 +75,7 @@ function commit(): void {
                 :max="max"
                 :step="step"
                 :value="value"
-                @change="
-                    emit('update:modelValue', Number(($event.target as HTMLInputElement).value))
-                "
+                @change="changeNumber"
             />
         </span>
     </label>

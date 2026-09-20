@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, watch } from 'vue';
 import { useEditorSession } from '../../composables/use-editor-session';
 import { updateObject } from '../../core/commands';
 import { findObject } from '../../core/document';
@@ -60,7 +60,9 @@ function fillValue(): string | null {
 function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
     const object = selected.value;
 
-    if (object === null) {
+    // Правка, ничего не меняющая, шага истории не занимает: зажатое в предел
+    // значение часто равно прежнему.
+    if (object === null || readObjectSetting(object, key) === next) {
         return;
     }
 
@@ -68,6 +70,42 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
         updateObject(document, object.id, changeObjectSetting(object, key, next)),
     );
 }
+
+/**
+ * Значение из числового поля. Пределы `min` и `max` браузер применяет
+ * к стрелкам и проверке формы, а набранное руками число отдаёт как есть,
+ * поэтому поле зажимает его само и показывает зажатым.
+ */
+function changeNumber(key: DrawingSettingKey, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const next = Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value)));
+
+    input.value = String(next);
+    change(key, next);
+}
+
+// Ползунок и поле своего цвета шлют десятки промежуточных значений за одно
+// движение. Без транзакции каждое стало бы отдельным шагом истории и вытеснило
+// бы из неё всё, что пользователь делал раньше, поэтому правка открывается
+// нажатием и закрывается отпусканием — как у прозрачности слоя.
+let isAdjusting = false;
+
+function startAdjusting(): void {
+    if (!isAdjusting) {
+        session.stores.document.begin();
+        isAdjusting = true;
+    }
+}
+
+function endAdjusting(): void {
+    if (isAdjusting) {
+        session.stores.document.commit();
+        isAdjusting = false;
+    }
+}
+
+watch(() => session.stores.selection.singleSelectedId, endAdjusting);
+onBeforeUnmount(endAdjusting);
 </script>
 
 <template>
@@ -79,7 +117,9 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 compact
                 label="Обводка"
                 :model-value="colorValue('strokeColor')"
+                @start="startAdjusting"
                 @update:model-value="change('strokeColor', $event)"
+                @end="endAdjusting"
             />
         </div>
 
@@ -92,7 +132,7 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 :min="MIN_STROKE_WIDTH"
                 :max="MAX_STROKE_WIDTH"
                 :value="numberValue('strokeWidth')"
-                @change="change('strokeWidth', Number(($event.target as HTMLInputElement).value))"
+                @change="changeNumber('strokeWidth', $event)"
             />
         </label>
 
@@ -105,7 +145,11 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 min="0"
                 max="100"
                 :value="numberValue('transparency')"
+                @pointerdown="startAdjusting"
                 @input="change('transparency', Number(($event.target as HTMLInputElement).value))"
+                @change="endAdjusting"
+                @pointercancel="endAdjusting"
+                @blur="endAdjusting"
             />
         </label>
 
@@ -118,7 +162,11 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 min="0"
                 max="100"
                 :value="numberValue('softness')"
+                @pointerdown="startAdjusting"
                 @input="change('softness', Number(($event.target as HTMLInputElement).value))"
+                @change="endAdjusting"
+                @pointercancel="endAdjusting"
+                @blur="endAdjusting"
             />
         </label>
 
@@ -134,7 +182,9 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
             <FillSwatches
                 compact
                 :model-value="fillValue()"
+                @start="startAdjusting"
                 @update:model-value="change('fillColor', $event)"
+                @end="endAdjusting"
             />
         </div>
 
@@ -147,7 +197,7 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 :min="MIN_SHAPE_SIDES"
                 :max="MAX_SHAPE_SIDES"
                 :value="numberValue('sides')"
-                @change="change('sides', Number(($event.target as HTMLInputElement).value))"
+                @change="changeNumber('sides', $event)"
             />
         </label>
 
@@ -160,7 +210,7 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 :min="MIN_SHAPE_SIDES"
                 :max="MAX_SHAPE_SIDES"
                 :value="numberValue('rays')"
-                @change="change('rays', Number(($event.target as HTMLInputElement).value))"
+                @change="changeNumber('rays', $event)"
             />
         </label>
 
@@ -173,7 +223,11 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 min="0"
                 max="100"
                 :value="numberValue('cornerRadius')"
+                @pointerdown="startAdjusting"
                 @input="change('cornerRadius', Number(($event.target as HTMLInputElement).value))"
+                @change="endAdjusting"
+                @pointercancel="endAdjusting"
+                @blur="endAdjusting"
             />
         </label>
 
@@ -186,7 +240,7 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 :min="MIN_GRID_LINES"
                 :max="MAX_GRID_LINES"
                 :value="numberValue('rows')"
-                @change="change('rows', Number(($event.target as HTMLInputElement).value))"
+                @change="changeNumber('rows', $event)"
             />
         </label>
 
@@ -199,7 +253,7 @@ function change(key: DrawingSettingKey, next: DrawingSettingValue): void {
                 :min="MIN_GRID_LINES"
                 :max="MAX_GRID_LINES"
                 :value="numberValue('columns')"
-                @change="change('columns', Number(($event.target as HTMLInputElement).value))"
+                @change="changeNumber('columns', $event)"
             />
         </label>
     </div>

@@ -194,6 +194,41 @@ test('фигура ложится одним шагом истории и ост
     expect(store.document.objects).toHaveLength(0);
 });
 
+test('Shift держит стороны равными и в момент отпускания кнопки', () => {
+    const store = useDocumentStore();
+    const selection = useSelectionStore();
+    const tool = shapeTool({
+        documentStore: store,
+        selection,
+        settings: settings({ shapeKind: 'rectangle' }),
+        finish: () => undefined,
+    });
+
+    tool.pointerDown(pointer(0, 0));
+    tool.pointerMove(pointer(30, 80, true));
+    tool.pointerUp(pointer(30, 80, true));
+
+    expect(store.document.objects[0]).toMatchObject({ width: 80, height: 80 });
+});
+
+test('щелчок без протягивания фигуры не оставляет', () => {
+    const store = useDocumentStore();
+    const selection = useSelectionStore();
+    const tool = shapeTool({
+        documentStore: store,
+        selection,
+        settings: settings({ shapeKind: 'rectangle' }),
+        finish: () => undefined,
+    });
+
+    tool.pointerDown(pointer(10, 10));
+    tool.pointerUp(pointer(10, 10));
+
+    expect(store.document.objects).toHaveLength(0);
+    expect(store.canUndo).toBe(false);
+    expect(selection.selectedIds).toEqual([]);
+});
+
 test('отменённая фигура не оставляет ни объекта, ни шага истории', () => {
     const store = useDocumentStore();
     const selection = useSelectionStore();

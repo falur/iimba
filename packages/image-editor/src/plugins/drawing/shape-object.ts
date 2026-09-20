@@ -5,7 +5,7 @@ import { dashPattern } from './line-style';
 import type { ShapeObjectData } from './shape-data';
 import { SHAPE_OBJECT_TYPE, parseShapeData, serializeShapeData } from './shape-data';
 import type { ShapeGeometry, ShapePart } from './shape-geometry';
-import { shapeGeometry } from './shape-geometry';
+import { fittingCornerRadius, shapeGeometry } from './shape-geometry';
 
 /** Имя свойства узла, в котором лежит готовый рисунок фигуры. */
 const GEOMETRY_ATTRIBUTE = 'shapeGeometry';
@@ -164,8 +164,9 @@ function drawPath(context: Konva.Context, part: Extract<ShapePart, { type: 'path
 
 /**
  * Замкнутая ломаная со скруглёнными углами: дуга вписывается в каждый угол
- * между соседними сторонами, а радиус ограничен их половинами — иначе соседние
- * дуги наехали бы друг на друга.
+ * между соседними сторонами и не уходит дальше их середин — иначе соседние
+ * дуги наехали бы друг на друга, а у короткой стороны контур и вовсе уполз бы
+ * за рамку фигуры.
  */
 function drawRoundedPolygon(
     context: Konva.Context,
@@ -191,10 +192,11 @@ function drawRoundedPolygon(
     );
 
     for (let index = 0; index < count; index += 1) {
+        const previous = corners[index % count];
         const current = corners[(index + 1) % count];
         const next = corners[(index + 2) % count];
 
-        if (current === undefined || next === undefined) {
+        if (previous === undefined || current === undefined || next === undefined) {
             continue;
         }
 
@@ -203,7 +205,7 @@ function drawRoundedPolygon(
             current.y,
             (current.x + next.x) / 2,
             (current.y + next.y) / 2,
-            radius,
+            fittingCornerRadius(previous, current, next, radius),
         );
     }
 
