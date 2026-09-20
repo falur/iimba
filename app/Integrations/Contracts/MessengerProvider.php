@@ -6,6 +6,7 @@ namespace App\Integrations\Contracts;
 
 use App\Data\Telegram\BotMessageData;
 use App\Data\Telegram\BotMessageResultData;
+use App\Data\Telegram\BotUpdatesData;
 use App\Data\Telegram\MiniAppLaunchData;
 use App\Data\Telegram\WebhookRegistrationResultData;
 
@@ -27,14 +28,19 @@ interface MessengerProvider
     public function sendMessage(BotMessageData $message): BotMessageResultData;
 
     /**
-     * Зарегистрировать у Telegram адрес вебхука приложения вместе с секретным
-     * заголовком и перечнем нужных видов обновлений. Секрет и перечень —
-     * протокольные подробности, и вызывающий о них не знает.
+     * Забрать у Telegram очередную порцию обновлений, начиная с указанного
+     * номера. Ожидание держит соединение открытым до появления обновления
+     * или до конца отведённого срока: так порция приходит сразу, а не по
+     * расписанию опроса.
+     *
+     * Недоступность возвращается как `null`: отличать её от отказа вызывающему
+     * незачем — он одинаково подождёт и спросит снова.
      */
-    public function registerWebhook(string $url): WebhookRegistrationResultData;
+    public function fetchUpdates(?int $offset, int $waitSeconds): ?BotUpdatesData;
 
     /**
-     * Снять регистрацию вебхука: обновления перестают приходить.
+     * Снять регистрацию вебхука. Telegram не отдаёт обновления опросом, пока
+     * за ботом числится адрес вебхука, поэтому снятие предшествует опросу.
      */
     public function removeWebhook(): WebhookRegistrationResultData;
 

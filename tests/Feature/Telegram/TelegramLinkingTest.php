@@ -2,23 +2,24 @@
 
 declare(strict_types=1);
 
+use App\Actions\Telegram\PollBotUpdates;
 use App\Actions\Telegram\SendBotMessage;
 use App\Enums\QueueName;
-use App\Http\Middleware\VerifyTelegramWebhookSecret;
 use App\Livewire\App\EditProfile;
 use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Support\TelegramLinkTokens;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
     Config::set('telegram.bot_token', '4242:test-bot-token');
     Config::set('telegram.bot_username', 'iimba_bot');
-    Config::set('telegram.webhook_secret', 'webhook-secret');
+    Config::set('telegram.api_url', 'https://telegram.test');
+    Config::set('telegram.proxy', 'http://proxy.test:4888');
+    Config::set('telegram.poll_wait_seconds', 30);
     Config::set('telegram.link_token_lifetime_minutes', 15);
 
     Queue::fake();
@@ -91,14 +92,15 @@ function groupMembershipUpdate(string $status, int $telegramUserId = 777_000_111
 }
 
 /**
- * Обращение вебхука с верным секретным заголовком.
+ * Обновление, забранное опросом: ровно так оно и приходит к приложению.
  *
  * @param  array<string, mixed>  $update
  */
-function webhook(array $update, string $secret = 'webhook-secret'): TestResponse
+function deliver(array $update): void
 {
-    return test()->withHeaders([VerifyTelegramWebhookSecret::HEADER => $secret])
-        ->postJson(route('telegram.webhook'), $update);
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [$update]])]);
+
+    app(PollBotUpdates::class)->handle();
 }
 
 test('выдача токена гасит прежний токен аккаунта', function (): void {
@@ -137,7 +139,7 @@ test('запуск с действующим токеном подключает
     $account = profiledUser();
     $token = app(TelegramLinkTokens::class)->issue($account->id);
 
-    webhook(startUpdate($token))->assertNoContent();
+    deliver(startUpdate($token));
 
     $account = $account->fresh() ?? $account;
 
@@ -154,7 +156,7 @@ test('запуск с просроченным токеном аккаунта �
 
     $this->travel(16)->minutes();
 
-    webhook(startUpdate($token))->assertNoContent();
+    deliver(startUpdate($token));
 
     expect($account->fresh()?->telegramAccount)->toBeNull()
         ->and(TelegramAccount::query()->count())->toBe(0);
@@ -163,7 +165,7 @@ test('запуск с просроченным токеном аккаунта �
 });
 
 test('запуск с неизвестным токеном аккаунта не подключает', function (): void {
-    webhook(startUpdate('никакого-такого-токена-нет'))->assertNoContent();
+    deliver(startUpdate('никакого-такого-токена-нет'));
 
     expect(TelegramAccount::query()->count())->toBe(0);
 
@@ -171,7 +173,7 @@ test('запуск с неизвестным токеном аккаунта н�
 });
 
 test('запуск без токена аккаунта не подключает, но здоровается', function (): void {
-    webhook(startUpdate())->assertNoContent();
+    deliver(startUpdate());
 
     expect(TelegramAccount::query()->count())->toBe(0);
 
@@ -182,7 +184,7 @@ test('блокировка бота помечает подключение мо
     $account = profiledUser();
     TelegramAccount::factory()->for($account)->create(['telegram_user_id' => 777_000_111]);
 
-    webhook(membershipUpdate('kicked'))->assertNoContent();
+    deliver(membershipUpdate('kicked'));
 
     expect($account->fresh()?->telegramAccount?->isMuted())->toBeTrue()
         ->and($account->fresh()?->isTelegramMessageRecipient())->toBeFalse();
@@ -192,7 +194,7 @@ test('разблокировка бота снимает отметку молч
     $account = profiledUser();
     TelegramAccount::factory()->for($account)->muted()->create(['telegram_user_id' => 777_000_111]);
 
-    webhook(membershipUpdate('member'))->assertNoContent();
+    deliver(membershipUpdate('member'));
 
     expect($account->fresh()?->telegramAccount?->isMuted())->toBeFalse()
         ->and($account->fresh()?->isTelegramMessageRecipient())->toBeTrue();
@@ -202,7 +204,7 @@ test('обновление из группового чата отметку м�
     $account = profiledUser();
     TelegramAccount::factory()->for($account)->create(['telegram_user_id' => 777_000_111]);
 
-    webhook(groupMembershipUpdate('kicked'))->assertNoContent();
+    deliver(groupMembershipUpdate('kicked'));
 
     expect($account->fresh()?->telegramAccount?->isMuted())->toBeFalse()
         ->and($account->fresh()?->isTelegramMessageRecipient())->toBeTrue();
@@ -212,31 +214,9 @@ test('обновление о чужом, ничего не подключавш
     $account = profiledUser();
     TelegramAccount::factory()->for($account)->create(['telegram_user_id' => 777_000_111]);
 
-    webhook(membershipUpdate(status: 'kicked', telegramUserId: 555_000_222))->assertNoContent();
+    deliver(membershipUpdate(status: 'kicked', telegramUserId: 555_000_222));
 
     expect($account->fresh()?->telegramAccount?->isMuted())->toBeFalse();
-});
-
-test('вебхук без секретного заголовка закрыт', function (): void {
-    Log::spy();
-
-    $this->postJson(route('telegram.webhook'), startUpdate())->assertUnauthorized();
-
-    expect(TelegramAccount::query()->count())->toBe(0);
-
-    Log::shouldHaveReceived('warning')->once();
-});
-
-test('вебхук с чужим секретным заголовком закрыт', function (): void {
-    webhook(update: startUpdate(), secret: 'чужой-секрет')->assertUnauthorized();
-
-    expect(TelegramAccount::query()->count())->toBe(0);
-});
-
-test('пустой секрет закрывает вебхук для всех', function (): void {
-    Config::set('telegram.webhook_secret', '');
-
-    webhook(update: startUpdate(), secret: '')->assertUnauthorized();
 });
 
 test('отключение снимает подключение и гасит токен', function (): void {

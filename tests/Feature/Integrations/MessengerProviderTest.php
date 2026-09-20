@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Data\Telegram\BotMessageButtonData;
 use App\Data\Telegram\BotMessageData;
 use App\Enums\BotMessageOutcome;
+use App\Enums\BotUpdateKind;
 use App\Integrations\Contracts\MessengerProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -13,7 +14,6 @@ use Illuminate\Support\Facades\Http;
 
 beforeEach(function (): void {
     Config::set('telegram.bot_token', '4242:test-bot-token');
-    Config::set('telegram.webhook_secret', 'webhook-secret');
     Config::set('telegram.api_url', 'https://telegram.test');
     Config::set('telegram.proxy', 'http://proxy.test:4888');
     Config::set('telegram.launch_data_lifetime_minutes', 60);
@@ -228,33 +228,56 @@ test('просроченные данные запуска не проходят
     expect(app(MessengerProvider::class)->verifyLaunchData($initData))->toBeNull();
 });
 
-test('регистрация вебхука называет Telegram адрес, секрет и нужные обновления', function (): void {
-    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => true])]);
+test('опрос называет Telegram отметку продолжения, ожидание и нужные обновления', function (): void {
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => []])]);
 
-    $result = app(MessengerProvider::class)->registerWebhook('https://app.test/telegram/webhook');
-
-    expect($result->isApplied)->toBeTrue();
+    expect(app(MessengerProvider::class)->fetchUpdates(offset: 42, waitSeconds: 30))->not->toBeNull();
 
     Http::assertSent(function (Request $request): bool {
         $body = $request->data();
 
-        return $request->url() === 'https://telegram.test/bot4242:test-bot-token/setWebhook'
-            && $body['url'] === 'https://app.test/telegram/webhook'
-            && $body['secret_token'] === 'webhook-secret'
+        return $request->url() === 'https://telegram.test/bot4242:test-bot-token/getUpdates'
+            && $body['offset'] === 42
+            && $body['timeout'] === 30
             && $body['allowed_updates'] === ['message', 'my_chat_member'];
     });
 });
 
-test('без секрета вебхук не регистрируется: маршрут остался бы закрытым для всех', function (): void {
-    Config::set('telegram.webhook_secret', '');
-    Http::fake();
+test('первый опрос идёт без отметки продолжения: Telegram отдаёт накопленное', function (): void {
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => []])]);
 
-    $result = app(MessengerProvider::class)->registerWebhook('https://app.test/telegram/webhook');
+    app(MessengerProvider::class)->fetchUpdates(offset: null, waitSeconds: 30);
 
-    expect($result->isApplied)->toBeFalse()
-        ->and($result->description)->toContain('Секрет вебхука не задан');
+    Http::assertSent(fn (Request $request): bool => ! array_key_exists('offset', $request->data()));
+});
 
-    Http::assertNothingSent();
+test('порция опроса разбирается, а отметку продолжения двигают все пришедшие обновления', function (): void {
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [
+        [
+            'update_id' => 10,
+            'message' => [
+                'from' => ['id' => 777_000_111, 'first_name' => 'Иван'],
+                'chat' => ['id' => 777_000_111, 'type' => 'private'],
+                'text' => '/start токен-подключения',
+            ],
+        ],
+        // Неинтересный вид: разбору не подлежит, но полученным считается.
+        ['update_id' => 11, 'edited_message' => ['text' => 'правка']],
+    ]])]);
+
+    $updates = app(MessengerProvider::class)->fetchUpdates(offset: null, waitSeconds: 30);
+
+    expect($updates?->updates)->toHaveCount(1)
+        ->and($updates?->updates[0]->kind)->toBe(BotUpdateKind::Start)
+        ->and($updates?->updates[0]->startToken)->toBe('токен-подключения')
+        ->and($updates?->updates[0]->identity->telegramUserId)->toBe(777_000_111)
+        ->and($updates?->nextOffset)->toBe(12);
+});
+
+test('недоступность Telegram при опросе приходит пустым ответом', function (): void {
+    Http::fake(['telegram.test/*' => fn (): never => throw new ConnectionException('proxy timeout')]);
+
+    expect(app(MessengerProvider::class)->fetchUpdates(offset: null, waitSeconds: 30))->toBeNull();
 });
 
 test('снятие вебхука уходит отдельным обращением', function (): void {
@@ -266,14 +289,14 @@ test('снятие вебхука уходит отдельным обращен
         === 'https://telegram.test/bot4242:test-bot-token/deleteWebhook');
 });
 
-test('отказ Telegram в регистрации вебхука приходит с причиной', function (): void {
+test('отказ Telegram в снятии вебхука приходит с причиной', function (): void {
     Http::fake(['telegram.test/*' => Http::response([
         'ok' => false,
-        'description' => 'Bad Request: bad webhook: HTTPS url must be provided',
-    ], 400)]);
+        'description' => 'Unauthorized',
+    ], 401)]);
 
-    $result = app(MessengerProvider::class)->registerWebhook('http://app.test/telegram/webhook');
+    $result = app(MessengerProvider::class)->removeWebhook();
 
     expect($result->isApplied)->toBeFalse()
-        ->and($result->description)->toBe('Bad Request: bad webhook: HTTPS url must be provided');
+        ->and($result->description)->toBe('Unauthorized');
 });
