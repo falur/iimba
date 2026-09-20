@@ -80,12 +80,16 @@ final class PollBotUpdates
     /**
      * Номер, с которого спрашивается следующая порция. Пустая отметка означает
      * первый запуск: Telegram отдаст всё, что у него накопилось.
+     *
+     * Число принимается и строкой: хранилище Redis возвращает числовые значения
+     * в их строковом виде, и строгая проверка на целое отбросила бы отметку —
+     * Telegram отдавал бы одну и ту же порцию снова и снова.
      */
     private function offset(): ?int
     {
         $offset = $this->cache->get(self::OFFSET_KEY);
 
-        return is_int($offset) ? $offset : null;
+        return is_numeric($offset) ? (int) $offset : null;
     }
 
     public function getCommandSignature(): string

@@ -21,6 +21,7 @@ beforeEach(function (): void {
     Config::set('telegram.proxy', 'http://proxy.test:4888');
     Config::set('telegram.poll_wait_seconds', 30);
     Config::set('telegram.link_token_lifetime_minutes', 15);
+    Config::set('telegram.reply_cooldown_seconds', 10);
 
     Queue::fake();
 });
@@ -170,6 +171,48 @@ test('запуск с неизвестным токеном аккаунта н�
     expect(TelegramAccount::query()->count())->toBe(0);
 
     SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('запуск по использованной ссылке здоровается, а не отчитывает', function (): void {
+    $account = profiledUser();
+    $token = app(TelegramLinkTokens::class)->issue($account->id);
+
+    deliver(startUpdate($token));
+
+    // Ссылка одноразовая, и обмен её уже погасил. Человек, открывший бота
+    // по ней ещё раз, получает приветствие с кнопкой: отповедь на ровном
+    // месте ему ничего не объясняет.
+    test()->travel(11)->seconds();
+    deliver(startUpdate($token));
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 2, function (
+        SendBotMessage $action,
+        array $parameters,
+    ): bool {
+        [, $text] = $parameters;
+
+        return ! str_contains($text, 'больше не действует');
+    });
+});
+
+test('подряд идущие обращения второго ответа не вызывают', function (): void {
+    // Страховка от лавины: сбой доставки, из-за которого одно обращение
+    // разбирается по кругу, не должен заваливать человека сообщениями.
+    deliver(startUpdate());
+    deliver(startUpdate());
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('придержанный паузой запуск ссылку не гасит', function (): void {
+    $account = profiledUser();
+    $token = app(TelegramLinkTokens::class)->issue($account->id);
+
+    deliver(startUpdate());
+    deliver(startUpdate($token));
+
+    expect(TelegramAccount::query()->count())->toBe(0)
+        ->and(app(TelegramLinkTokens::class)->redeem($token))->toBe($account->id);
 });
 
 test('запуск без токена аккаунта не подключает, но здоровается', function (): void {

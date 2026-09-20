@@ -154,12 +154,22 @@ final class TelegramMessengerProvider implements MessengerProvider
         $hash = $fields['hash'] ?? null;
 
         if ($hash === null || ! $this->hasValidSignature(fields: $fields, hash: $hash, token: $token)) {
+            $this->refuseLaunch('подпись данных запуска не сошлась с ключом бота');
+
             return null;
         }
 
         $authorizedAt = $this->authorizedAtOf($fields);
 
-        if (! $authorizedAt instanceof CarbonImmutable || $this->hasExpired($authorizedAt)) {
+        if (! $authorizedAt instanceof CarbonImmutable) {
+            $this->refuseLaunch('в данных запуска нет отметки времени');
+
+            return null;
+        }
+
+        if ($this->hasExpired($authorizedAt)) {
+            $this->refuseLaunch('данные запуска просрочены');
+
             return null;
         }
 
@@ -167,6 +177,8 @@ final class TelegramMessengerProvider implements MessengerProvider
         $telegramUserId = is_array($user) && is_int($user['id'] ?? null) ? $user['id'] : null;
 
         if ($telegramUserId === null) {
+            $this->refuseLaunch('в данных запуска нет идентификатора человека');
+
             return null;
         }
 
@@ -178,6 +190,18 @@ final class TelegramMessengerProvider implements MessengerProvider
             username: $this->stringOf(payload: $user, key: 'username'),
             startParam: $fields['start_param'] ?? null,
         );
+    }
+
+    /**
+     * Причина отказа во входе из встроенного приложения. Наружу она не уходит:
+     * ответ один на все причины, — но без неё разбор отказа на рабочем сервере
+     * сводится к гаданию. Сами данные запуска в журнал не попадают.
+     */
+    private function refuseLaunch(string $reason): void
+    {
+        $this->logger->warning(message: 'Вход из встроенного приложения отклонён.', context: [
+            'reason' => $reason,
+        ]);
     }
 
     /**
