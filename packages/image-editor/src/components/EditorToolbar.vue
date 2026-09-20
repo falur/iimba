@@ -45,36 +45,37 @@ function setCanvasBackground(event: Event): void {
 
 <template>
     <div
-        class="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-card px-3 py-2"
+        class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2"
         role="toolbar"
         aria-label="Свойства выделения и общие действия"
     >
-        <component :is="typeControls" v-if="typeControls !== null" />
+        <div class="min-w-0 flex-1 overflow-x-auto [&>div]:flex-nowrap">
+            <component :is="typeControls" v-if="typeControls !== null" />
 
-        <div
-            v-else-if="selected === null"
-            class="flex items-center gap-2 whitespace-nowrap text-sm"
-        >
-            <span class="text-muted-foreground">Холст</span>
-            <span class="tabular-nums"
-                >{{ document.canvas.width }} × {{ document.canvas.height }}</span
+            <div
+                v-else-if="selected === null"
+                class="flex items-center gap-2 whitespace-nowrap text-sm"
             >
-            <label class="flex items-center gap-1.5">
-                <span class="text-muted-foreground">Фон</span>
-                <input
-                    type="color"
-                    class="size-6 cursor-pointer rounded border border-border bg-transparent"
-                    :value="document.canvas.background"
-                    aria-label="Цвет фона холста"
-                    @input="setCanvasBackground"
-                />
-            </label>
-        </div>
+                <span class="text-muted-foreground">Холст</span>
+                <span class="tabular-nums"
+                    >{{ document.canvas.width }} × {{ document.canvas.height }}</span
+                >
+                <label class="flex items-center gap-1.5">
+                    <span class="text-muted-foreground">Фон</span>
+                    <input
+                        type="color"
+                        class="size-6 cursor-pointer rounded border border-border bg-transparent"
+                        :value="document.canvas.background"
+                        aria-label="Цвет фона холста"
+                        @input="setCanvasBackground"
+                    />
+                </label>
+            </div>
 
-        <div v-else class="whitespace-nowrap text-sm text-muted-foreground">
-            {{ selected.name }}
+            <div v-else class="whitespace-nowrap text-sm text-muted-foreground">
+                {{ selected.name }}
+            </div>
         </div>
-
         <div class="ml-auto flex shrink-0 items-center gap-1">
             <TooltipButton
                 title="Назад в истории"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { X } from '@lucide/vue';
 import { useEditorSession } from '../composables/use-editor-session';
 
 // Лента вкладок с раскрывающейся панелью. Вкладки приносят плагины: ядро
@@ -21,8 +22,10 @@ function toggle(id: string): void {
 <template>
     <div
         :class="[
-            'flex border-border bg-card',
-            variant === 'rail' ? 'h-full flex-row border-r' : 'w-full flex-col-reverse border-t',
+            'shrink-0 border-border bg-card',
+            variant === 'rail'
+                ? 'flex h-full flex-row border-r'
+                : 'relative flex w-full flex-col-reverse border-t',
         ]"
     >
         <div
@@ -64,12 +67,28 @@ function toggle(id: string): void {
         <div
             v-if="openTab !== null"
             :class="[
-                'min-w-0 overflow-auto border-border',
-                variant === 'rail' ? 'w-72 border-l' : 'max-h-[45dvh] w-full border-b',
+                'min-w-0 overflow-auto overscroll-contain border-border',
+                variant === 'rail'
+                    ? 'w-72 border-l'
+                    : 'absolute inset-x-0 bottom-full z-30 max-h-[55dvh] w-full border-t bg-card shadow-lg',
             ]"
             role="tabpanel"
             :aria-label="openTab.title"
         >
+            <div
+                v-if="variant === 'sheet'"
+                class="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-3"
+            >
+                <span class="text-sm font-medium">{{ openTab.title }}</span>
+                <button
+                    type="button"
+                    class="flex size-11 items-center justify-center"
+                    aria-label="Закрыть панель"
+                    @click="emit('update:openTabId', null)"
+                >
+                    <X class="size-5" />
+                </button>
+            </div>
             <component :is="openTab.panel" />
         </div>
     </div>

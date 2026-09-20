@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 import { toScenePoint } from '../core/viewport';
 import { SceneRenderer } from '../renderer/scene-renderer';
 import { useEditorSession } from '../composables/use-editor-session';
@@ -8,6 +9,7 @@ import { useEditorSession } from '../composables/use-editor-session';
 // он привязан к элементу DOM, а не к сеансу.
 const session = useEditorSession();
 const host = ref<HTMLDivElement | null>(null);
+const isWideScreen = useMediaQuery('(min-width: 768px) and (pointer: fine)');
 
 onMounted(() => {
     if (host.value === null) {
@@ -23,6 +25,7 @@ onMounted(() => {
             tools: session.stores.tools,
             objectTypes: session.registry.objectTypes,
             onObjectClick: (object) => {
+                if (!isWideScreen.value) return;
                 const panel = session.registry.panelTabs.find(
                     (tab) =>
                         tab.contextualObjectType === object.type ||

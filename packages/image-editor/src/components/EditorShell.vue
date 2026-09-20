@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
+import MobileCanvasControls from './MobileCanvasControls.vue';
 import { handleDeleteShortcut, handleHistoryShortcut } from '../composables/editor-shortcuts';
 import { LayerClipboard } from '../composables/layer-clipboard';
 import DraftPrompt from './DraftPrompt.vue';
@@ -16,6 +18,7 @@ import { useEditorSession } from '../composables/use-editor-session';
 // уезжают в нижний лист, а тулбар остаётся прокручиваемой строкой над ним.
 const session = useEditorSession();
 const clipboard = new LayerClipboard();
+const isWideScreen = useMediaQuery('(min-width: 768px) and (pointer: fine)');
 
 const root = ref<HTMLElement | null>(null);
 const openTabId = session.activePanelTab;
@@ -23,6 +26,7 @@ const openTabId = session.activePanelTab;
 watch(
     () => session.stores.selection.singleSelectedId,
     (id) => {
+        if (!isWideScreen.value) return;
         const object = session.stores.document.document.objects.find((item) => item.id === id);
         const panel = session.registry.panelTabs.find(
             (tab) => object && tab.selectionObjectTypes?.includes(object.type),
@@ -83,16 +87,12 @@ function onKeydown(event: KeyboardEvent): void {
             ref="root"
             @keydown="onKeydown"
             :class="[
-                'flex size-full min-h-0 flex-col bg-background text-foreground',
+                'relative flex size-full min-h-0 flex-col bg-background text-foreground max-md:[&_input]:text-base max-md:[&_select]:text-base max-md:[&_textarea]:text-base',
                 session.isFullscreen.value ? 'fixed inset-0 z-50' : '',
             ]"
         >
             <div class="flex min-h-0 flex-1">
-                <EditorSidebar
-                    v-model:open-tab-id="openTabId"
-                    variant="rail"
-                    class="hidden md:flex"
-                />
+                <EditorSidebar v-if="isWideScreen" v-model:open-tab-id="openTabId" variant="rail" />
 
                 <div class="flex min-h-0 min-w-0 flex-1 flex-col">
                     <EditorToolbar />
@@ -111,14 +111,22 @@ function onKeydown(event: KeyboardEvent): void {
                             <DraftPrompt v-if="session.pendingDraft.value !== null" />
                         </div>
 
-                        <div class="absolute bottom-3 right-3">
-                            <ZoomControls />
+                        <div
+                            class="absolute flex items-center gap-2"
+                            :class="
+                                isWideScreen
+                                    ? 'bottom-3 right-3'
+                                    : 'inset-x-2 bottom-2 justify-between'
+                            "
+                        >
+                            <MobileCanvasControls v-if="!isWideScreen" />
+                            <ZoomControls :compact="!isWideScreen" />
                         </div>
                     </div>
                 </div>
             </div>
 
-            <EditorSidebar v-model:open-tab-id="openTabId" variant="sheet" class="md:hidden" />
+            <EditorSidebar v-if="!isWideScreen" v-model:open-tab-id="openTabId" variant="sheet" />
         </div>
     </TooltipProvider>
 </template>

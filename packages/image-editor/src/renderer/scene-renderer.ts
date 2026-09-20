@@ -1,3 +1,9 @@
+import {
+    routesTouchToViewport,
+    routesMouseToViewport,
+    touchNavigationFrame,
+    type TouchNavigationFrame,
+} from '../core/touch-navigation';
 import Konva from 'konva';
 import { watch } from 'vue';
 import { selectByMarquee } from '../core/marquee-selection';
@@ -10,13 +16,7 @@ import type { SceneObjectTypeRegistry } from '../core/object-types';
 import type { Bounds, Guide } from '../core/snapping';
 import { snapBounds } from '../core/snapping';
 import type { Point, ViewportState } from '../core/viewport';
-import {
-    distanceBetween,
-    fitToContainer,
-    midpointBetween,
-    toScenePoint,
-    zoomAt,
-} from '../core/viewport';
+import { fitToContainer, toScenePoint, zoomAt } from '../core/viewport';
 import type { DocumentStore } from '../stores/document-store';
 import type { SelectionStore } from '../stores/selection-store';
 import type { ToolStore } from '../stores/tool-store';
@@ -174,8 +174,8 @@ export class SceneRenderer {
      */
     private lastToolPoint: Point | null = null;
 
-    /** Расстояние между пальцами на прошлом шаге щипка. */
-    private pinchDistance: number | null = null;
+    private viewportTouchActive = false;
+    private touchFrame: TouchNavigationFrame | null = null;
 
     /**
      * Трогал ли пользователь масштаб или панораму сам. Пока не трогал, холст
@@ -213,6 +213,8 @@ export class SceneRenderer {
         );
         this.stage.add(this.contentLayer, this.overlayLayer);
 
+        this.bindTouchNavigation();
+        this.bindMobileMouseNavigation();
         this.bindStageInput();
         this.bindTransformer();
         const ownerWindow = options.container.ownerDocument.defaultView;
@@ -466,6 +468,10 @@ export class SceneRenderer {
         const height = Math.max(container.clientHeight, 1);
 
         this.stage.size({ width, height });
+        const touchControls =
+            container.ownerDocument.defaultView?.matchMedia('(pointer: coarse), (max-width: 767px)')
+                .matches === true;
+        this.transformer.anchorSize(touchControls ? 18 : 10);
         viewport.setContainerSize(width, height);
 
         if (isInitial || !this.isViewportUserControlled) {
@@ -726,6 +732,7 @@ export class SceneRenderer {
         });
 
         node.on('dragend', () => {
+            if (this.viewportTouchActive) return;
             this.clearGuides();
             this.commitNodeTransform(node);
             this.draggingIds.delete(node.id());
@@ -764,6 +771,138 @@ export class SceneRenderer {
         this.options.document.apply((value) =>
             updateObject(value, object.id, { x: snapped.x, y: snapped.y }),
         );
+    }
+
+    /** Захват до Konva не даёт панораме и pinch начинать перемещение слоя. */
+    private bindTouchNavigation(): void {
+        const container = this.options.container;
+        const frameOf = (event: TouchEvent) =>
+            touchNavigationFrame(
+                Array.from(event.touches)
+                    .map((touch) => this.touchPoint(touch))
+                    .filter((point): point is Point => point !== null),
+            );
+        const stop = (event: TouchEvent) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
+        const cancelObjectGesture = () => {
+            this.viewportTouchActive = true;
+            this.cancelToolAction();
+            for (const node of this.nodes.values()) node.stopDrag();
+            this.transformer.stopTransform();
+            this.draggingIds.clear();
+            this.options.document.cancel();
+            this.syncDocument(this.options.document.document);
+            this.marqueeStart = null;
+            this.marquee.visible(false);
+            if (this.marqueeNode) this.marqueeNode.dragDistance(this.marqueeDragDistance);
+            this.marqueeNode = null;
+            this.panStart = null;
+        };
+        const start = (event: TouchEvent) => {
+            if (
+                !this.viewportTouchActive &&
+                !routesTouchToViewport(
+                    event.touches.length,
+                    this.options.viewport.touchMode,
+                    this.options.tools.activeToolId !== null,
+                )
+            )
+                return;
+            stop(event);
+            if (!this.viewportTouchActive) cancelObjectGesture();
+            this.touchFrame = frameOf(event);
+        };
+        const move = (event: TouchEvent) => {
+            if (!this.viewportTouchActive) return;
+            stop(event);
+            const next = frameOf(event);
+            const previous = this.touchFrame;
+            if (next && previous && next.count === previous.count) {
+                if (next.count === 2 && previous.distance > 0 && next.distance > 0) {
+                    this.applyZoom(next.distance / previous.distance, previous.center);
+                }
+                this.panBy(next.center.x - previous.center.x, next.center.y - previous.center.y);
+            }
+            this.touchFrame = next;
+        };
+        const end = (event: TouchEvent) => {
+            if (!this.viewportTouchActive && event.type === 'touchcancel') cancelObjectGesture();
+            if (!this.viewportTouchActive) return;
+            stop(event);
+            this.touchFrame = frameOf(event);
+            if (event.touches.length === 0) {
+                this.viewportTouchActive = false;
+                this.touchFrame = null;
+            }
+        };
+        container.addEventListener('touchstart', start, { capture: true, passive: false });
+        container.addEventListener('touchmove', move, { capture: true, passive: false });
+        container.addEventListener('touchend', end, { capture: true, passive: false });
+        container.addEventListener('touchcancel', end, { capture: true, passive: false });
+        this.stopWatchers.push(() => {
+            container.removeEventListener('touchstart', start, true);
+            container.removeEventListener('touchmove', move, true);
+            container.removeEventListener('touchend', end, true);
+            container.removeEventListener('touchcancel', end, true);
+        });
+    }
+
+    /** Мобильный переключатель действует и для мыши в узком окне или на планшете. */
+    private bindMobileMouseNavigation(): void {
+        const container = this.options.container;
+        const ownerWindow = container.ownerDocument.defaultView;
+        if (!ownerWindow) return;
+        const desktop = ownerWindow.matchMedia('(min-width: 768px) and (pointer: fine)');
+        let previous: Point | null = null;
+        const shouldPan = (event: MouseEvent) =>
+            routesMouseToViewport(
+                !desktop.matches,
+                event.button,
+                this.options.viewport.touchMode,
+                this.options.tools.activeToolId !== null,
+            );
+        const stop = (event: MouseEvent) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        };
+        const start = (event: MouseEvent) => {
+            if (!shouldPan(event)) return;
+            stop(event);
+            previous = { x: event.clientX, y: event.clientY };
+        };
+        const move = (event: MouseEvent) => {
+            if (!previous) return;
+            stop(event);
+            this.panBy(event.clientX - previous.x, event.clientY - previous.y);
+            previous = { x: event.clientX, y: event.clientY };
+        };
+        const end = (event: MouseEvent) => {
+            if (!previous) return;
+            stop(event);
+            previous = null;
+        };
+        const click = (event: MouseEvent) => {
+            if (shouldPan(event)) stop(event);
+        };
+        const cancel = () => {
+            previous = null;
+        };
+        container.addEventListener('mousedown', start, true);
+        container.addEventListener('click', click, true);
+        container.addEventListener('dblclick', click, true);
+        ownerWindow.addEventListener('mousemove', move, true);
+        ownerWindow.addEventListener('mouseup', end, true);
+        ownerWindow.addEventListener('blur', cancel);
+        this.stopWatchers.push(() => {
+            container.removeEventListener('mousedown', start, true);
+            container.removeEventListener('click', click, true);
+            container.removeEventListener('dblclick', click, true);
+            ownerWindow.removeEventListener('mousemove', move, true);
+            ownerWindow.removeEventListener('mouseup', end, true);
+            ownerWindow.removeEventListener('blur', cancel);
+        });
     }
 
     /** Ввод на сцене: выделение рамкой, панорама, масштаб. */
@@ -826,7 +965,6 @@ export class SceneRenderer {
 
         this.stage.on('mouseup touchend', (event) => {
             this.panStart = null;
-            this.pinchDistance = null;
             this.finishToolPointer(event.evt);
             this.finishMarquee();
         });
@@ -855,34 +993,6 @@ export class SceneRenderer {
 
             this.cancelToolAction();
             this.applyZoom(event.evt.deltaY < 0 ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP, pointer);
-        });
-
-        this.stage.on('touchmove', (event) => {
-            const touches = event.evt.touches;
-
-            if (touches.length !== 2) {
-                return;
-            }
-
-            event.evt.preventDefault();
-            this.cancelToolAction();
-            this.marqueeStart = null;
-            this.marquee.visible(false);
-
-            const first = this.touchPoint(touches[0]);
-            const second = this.touchPoint(touches[1]);
-
-            if (first === null || second === null) {
-                return;
-            }
-
-            const distance = distanceBetween(first, second);
-
-            if (this.pinchDistance !== null && this.pinchDistance > 0) {
-                this.applyZoom(distance / this.pinchDistance, midpointBetween(first, second));
-            }
-
-            this.pinchDistance = distance;
         });
     }
 
@@ -1069,6 +1179,7 @@ export class SceneRenderer {
         });
 
         this.transformer.on('transformend', () => {
+            if (this.viewportTouchActive) return;
             for (const node of this.transformer.nodes()) {
                 this.commitNodeTransform(node);
             }

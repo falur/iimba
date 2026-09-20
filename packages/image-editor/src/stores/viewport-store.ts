@@ -13,6 +13,7 @@ export const useViewportStore = defineStore('image-editor-viewport', () => {
     const offsetY = ref(0);
     const containerWidth = ref(0);
     const containerHeight = ref(0);
+    const touchMode = ref<'pan' | 'select'>('pan');
 
     function setScale(next: number): void {
         scale.value = next;
@@ -34,6 +35,7 @@ export const useViewportStore = defineStore('image-editor-viewport', () => {
         offsetY,
         containerWidth,
         containerHeight,
+        touchMode,
         setScale,
         setOffset,
         setContainerSize,

@@ -5,6 +5,7 @@ import TooltipButton from './TooltipButton.vue';
 import { useEditorSession } from '../composables/use-editor-session';
 
 // Кнопки масштаба и полного экрана у края рабочей области.
+defineProps<{ compact?: boolean }>();
 const session = useEditorSession();
 
 const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 100));
@@ -12,7 +13,12 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
 
 <template>
     <div
-        class="flex items-center gap-1 rounded-full border border-border bg-card/95 px-1.5 py-1 shadow-sm"
+        class="flex shrink-0 items-center rounded-full border border-border bg-card/95 shadow-sm"
+        :class="
+            compact
+                ? 'gap-0 p-1 [&_button]:h-9 [&_button]:min-h-9 [&_button]:min-w-8 [&_button]:rounded-full'
+                : 'gap-1 px-1.5 py-1'
+        "
     >
         <TooltipButton
             variant="ghost"
@@ -25,7 +31,8 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
 
         <button
             type="button"
-            class="min-w-12 rounded px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
+            class="rounded px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
+            :class="compact ? 'w-9' : 'min-w-12'"
             title="Вписать холст"
             @click="session.renderer.value?.fit()"
         >

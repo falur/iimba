@@ -35,7 +35,7 @@ const tools = session.stores.tools;
 
 // На узком экране панель живёт в нижнем листе и закрывает его при выборе
 // инструмента: иначе холст остался бы наполовину закрытым.
-const isWideScreen = useMediaQuery('(min-width: 768px)');
+const isWideScreen = useMediaQuery('(min-width: 768px) and (pointer: fine)');
 
 const TOOLS = [
     { id: BRUSH_TOOL_ID, title: 'Кисть', icon: Brush },

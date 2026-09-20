@@ -24,6 +24,7 @@ const session = useEditorSession();
             <span v-if="disabled" class="inline-flex shrink-0" tabindex="0" :aria-label="title">
                 <Button
                     v-bind="$attrs"
+                    class="min-h-11 min-w-11 md:min-h-0 md:min-w-0"
                     :variant="variant"
                     :size="size"
                     :disabled="disabled"
@@ -32,7 +33,14 @@ const session = useEditorSession();
                     <slot />
                 </Button>
             </span>
-            <Button v-else v-bind="$attrs" :variant="variant" :size="size" :aria-label="title">
+            <Button
+                v-else
+                v-bind="$attrs"
+                class="min-h-11 min-w-11 md:min-h-0 md:min-w-0"
+                :variant="variant"
+                :size="size"
+                :aria-label="title"
+            >
                 <slot />
             </Button>
         </TooltipTrigger>
