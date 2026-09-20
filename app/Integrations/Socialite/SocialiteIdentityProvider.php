@@ -11,6 +11,7 @@ use App\Integrations\Contracts\SocialIdentityProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Contracts\Factory as Socialite;
+use Laravel\Socialite\Two\AbstractProvider;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -48,7 +49,16 @@ final class SocialiteIdentityProvider implements SocialIdentityProvider
 
     public function consentUrl(SocialProvider $provider): string
     {
-        return $this->socialite->driver($provider->value)->redirect()->getTargetUrl();
+        $driver = $this->socialite->driver($provider->value);
+        $vkIdAuthenticationProvider = $provider->vkIdAuthenticationProvider();
+
+        // Одноклассники и Mail отличаются от ВКонтакте только этим параметром:
+        // приложение VK ID у всех троих одно, и оно же решает, чей вход открыть.
+        if ($vkIdAuthenticationProvider !== null && $driver instanceof AbstractProvider) {
+            $driver->with(['provider' => $vkIdAuthenticationProvider]);
+        }
+
+        return $driver->redirect()->getTargetUrl();
     }
 
     public function identity(SocialProvider $provider): SocialIdentityResultData

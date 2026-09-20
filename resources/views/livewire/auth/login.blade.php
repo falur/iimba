@@ -28,14 +28,7 @@
             {{-- Ссылка уходит обычным переходом браузера: следом идёт переадресация на чужой домен. --}}
             <div class="mt-6 space-y-3">
                 @foreach ($socialProviders as $socialProvider)
-                    <x-button
-                        :href="route('auth.social.redirect', $socialProvider)"
-                        :text="'Войти через '.$socialProvider->title()"
-                        outline
-                        color="zinc"
-                        round="xl"
-                        class="w-full dark:text-zinc-200! dark:border-zinc-600! dark:hover:bg-zinc-800!"
-                    />
+                    <x-social-login-button :provider="$socialProvider" />
                 @endforeach
             </div>
         @endif
