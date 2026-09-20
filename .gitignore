@@ -23,6 +23,7 @@ yarn-error.log
 /.vscode
 /.zed
 .DS_Store
+/storage/media-library
 
 # Настоящий инвентарь Ansible: адрес сервера и открытые ключи доступа.
 /deploy/production/inventory.yml
