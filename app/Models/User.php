@@ -38,6 +38,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string|null $remember_token
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property-read Collection<int, SocialAccount> $socialAccounts
  * @property-read Collection<int, BalanceOperation> $balanceOperations
  * @property-read Collection<int, Payment> $payments
  * @property-read Collection<int, PaymentRefund> $paymentRefunds
@@ -76,6 +77,17 @@ class User extends Authenticatable implements HasName
             'permanent_login_code_enabled' => 'boolean',
             'balance' => 'integer',
         ];
+    }
+
+    /**
+     * Привязки профилей соцсетей к аккаунту: по ним человек входит быстрым
+     * входом, не запрашивая код.
+     *
+     * @return HasMany<SocialAccount, $this>
+     */
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(SocialAccount::class);
     }
 
     /**
