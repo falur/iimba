@@ -11,6 +11,8 @@ use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Support\MiniAppLink;
 use App\Support\TelegramLinkTokens;
+use Illuminate\Config\Repository as Config;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -31,17 +33,19 @@ final class HandleBotUpdate
     /** Подключение состоялось: сообщение подтверждает, что бот может писать. */
     private const string LINKED = 'Аккаунт подключён. Сюда будут приходить сообщения о готовых генерациях.';
 
-    /** Токен не подошёл: ссылка одноразовая и живёт минуты. */
-    private const string TOKEN_REJECTED = 'Ссылка подключения больше не действует. Откройте профиль на сайте и нажмите «Подключить Telegram» ещё раз.';
-
     /** Подпись кнопки открытия встроенного приложения. */
     private const string ENTRY_BUTTON_LABEL = 'Открыть кабинет';
+
+    /** Ключ паузы между ответами одному человеку. */
+    private const string COOLDOWN_KEY = 'telegram:bot:answered:';
 
     public function __construct(
         private readonly TelegramLinkTokens $linkTokens,
         private readonly LinkTelegramAccount $linkTelegramAccount,
         private readonly SendBotMessage $sendBotMessage,
         private readonly MiniAppLink $miniAppLink,
+        private readonly Cache $cache,
+        private readonly Config $config,
     ) {}
 
     public function handle(BotUpdateData $update): void
@@ -54,24 +58,23 @@ final class HandleBotUpdate
     }
 
     /**
-     * Запуск бота. С действующим токеном он подключает аккаунт, с негодным
-     * зовёт повторить подключение из кабинета, без токена просто здоровается.
+     * Запуск бота. С действующим токеном он подключает аккаунт, иначе просто
+     * здоровается: ссылка одноразовая, и человек, открывший бота повторно,
+     * получает приветствие с кнопкой, а не отповедь про недействительную
+     * ссылку — подключение к этому моменту у него, скорее всего, уже есть.
      */
     private function start(BotUpdateData $update): void
     {
-        if ($update->startToken === null) {
-            $this->greet(telegramUserId: $update->identity->telegramUserId, text: self::GREETING);
-
+        // Пауза проверяется до обмена токена: иначе придержанный запуск сжёг бы
+        // ссылку, ничего не подключив.
+        if (! $this->isAnswerAllowed($update->identity->telegramUserId)) {
             return;
         }
 
-        $account = $this->accountOf($update->startToken);
+        $account = $update->startToken === null ? null : $this->accountOf($update->startToken);
 
         if (! $account instanceof User) {
-            $this->sendBotMessage->dispatchJob(
-                telegramUserId: $update->identity->telegramUserId,
-                text: self::TOKEN_REJECTED,
-            );
+            $this->greet(telegramUserId: $update->identity->telegramUserId, text: self::GREETING);
 
             return;
         }
@@ -82,6 +85,20 @@ final class HandleBotUpdate
             account: $account,
             identity: $update->identity,
             confirmationText: self::LINKED,
+        );
+    }
+
+    /**
+     * Не слишком ли часто бот отвечает этому человеку. Страховка от лавины:
+     * сбой доставки, из-за которого одно и то же обращение разбирается
+     * по кругу, не должен заваливать человека сообщениями.
+     */
+    private function isAnswerAllowed(int $telegramUserId): bool
+    {
+        return $this->cache->add(
+            key: self::COOLDOWN_KEY.$telegramUserId,
+            value: true,
+            ttl: $this->config->integer('telegram.reply_cooldown_seconds'),
         );
     }
 

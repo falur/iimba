@@ -7,6 +7,7 @@ use App\Actions\Telegram\SendBotMessage;
 use App\Enums\QueueName;
 use App\Models\TelegramAccount;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -91,4 +92,16 @@ test('обновление, забранное опросом, доходит д
     expect(TelegramAccount::query()->count())->toBe(0);
 
     SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('отметка продолжения читается и строкой: так её отдаёт Redis', function (): void {
+    // Хранилище Redis возвращает числовые значения в их строковом виде. Строгая
+    // проверка на целое отбросила бы отметку, и Telegram отдавал бы одну и ту же
+    // порцию снова и снова.
+    Cache::put('telegram:bot:updates-offset', '8');
+    pollResponse(updateId: 9);
+
+    app(PollBotUpdates::class)->handle();
+
+    Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 8);
 });
