@@ -1,8 +1,6 @@
 @props(['title' => null])
 
-{{-- Макет редактора изображений: ни шапки, ни подвала — холст занимает весь экран
-     и на компьютере, и на телефоне. Компоненты TallStackUI страница не использует:
-     интерфейс редактора приходит собранным пакетом со своими стилями. --}}
+{{-- Общая шапка сайта остаётся над редактором; холст занимает оставшуюся высоту. --}}
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
     <head>
@@ -19,10 +17,17 @@
         <x-theme-script />
 
         @fonts
-        @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/image-editor.ts'])
+        @vite(['resources/js/image-editor.ts', 'resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body x-data="iimbaTheme()" class="h-dvh overflow-hidden bg-zinc-100 font-sans text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
-        {{ $slot }}
+    <body x-data="iimbaTheme()" class="flex h-dvh flex-col overflow-hidden pb-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)] lg:pb-0 bg-zinc-100 font-sans text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
+        <x-app-header />
+
+        <main class="min-h-0 w-full flex-1">
+            {{ $slot }}
+        </main>
+
+        <x-toast />
+        <x-dialog />
     </body>
 </html>

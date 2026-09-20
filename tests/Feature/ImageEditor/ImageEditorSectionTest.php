@@ -72,8 +72,12 @@ test('раздел открывается отдельным адресом и �
     // в составе плагинов тоже нет.
     expect($settings->plugins)->not->toContain(ImageEditorPlugin::Stock);
 
-    // Холст получает весь экран: ни шапки, ни подвала на странице нет.
-    $response->assertDontSee(route('prices'), escape: false)
+    // Общая навигация и аккаунт доступны над редактором; подвала нет.
+    $response->assertSee(route('chats.index'), escape: false)
+        ->assertSee(route('images.index'), escape: false)
+        ->assertSee(route('videos.index'), escape: false)
+        ->assertSee('Меню аккаунта')
+        ->assertDontSee('<footer', escape: false)
         ->assertDontSee(route('contacts'), escape: false);
 });
 

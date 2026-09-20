@@ -23,20 +23,7 @@
     </head>
 
     <body x-data="iimbaTheme()" @class(['flex flex-col pb-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)] font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased', 'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace, 'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace])>
-        <header class="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90">
-            <div class="mx-auto flex w-full max-w-[1600px] items-center justify-between flex-wrap gap-3 px-4 py-3">
-                <a href="{{ route('app') }}" wire:navigate class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
-                    <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
-                    {{ config('app.name') }}
-                </a>
-
-                <x-generation-navigation />
-
-                <div class="ml-auto min-w-0">
-                    <livewire:app.account-header />
-                </div>
-            </div>
-        </header>
+        <x-app-header />
 
         <main @class(['mx-auto w-full flex-1', 'min-h-0 max-w-[1600px]' => $chatWorkspace, 'max-w-6xl px-4 py-12 sm:py-16' => ! $chatWorkspace && ! $mediaWorkspace, 'max-w-[1536px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => $mediaWorkspace])>
             {{ $slot }}

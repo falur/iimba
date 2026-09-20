@@ -486,6 +486,14 @@ export class SceneRenderer {
 
         this.renderedCanvasSize = { width: document.canvas.width, height: document.canvas.height };
 
+        // Содержимое ограничено холстом; ручки выделения остаются в отдельном слое.
+        this.contentLayer.clip({
+            x: 0,
+            y: 0,
+            width: document.canvas.width,
+            height: document.canvas.height,
+        });
+
         this.background.setAttrs({
             x: 0,
             y: 0,
