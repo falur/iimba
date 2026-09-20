@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\SocialCallbackController;
 use App\Http\Controllers\Auth\SocialRedirectController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
+use App\Http\Controllers\Telegram\MiniAppEnterController;
 use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
@@ -35,12 +36,21 @@ Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)->name('a
 Route::get(uri: '/prices', action: Prices::class)->name('prices');
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
 
-// Единственное входящее обращение извне. Подписи у уведомления нет, поэтому
+// Одно из трёх входящих обращений извне. Подписи у уведомления нет, поэтому
 // подлинность источника проверяет middleware по перечню сетей провайдера,
 // а состояние платежа приложение всё равно спрашивает у API само.
 Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotificationController::class)
     ->middleware(VerifyYooKassaNotificationSource::class)
     ->name('payments.yookassa.notification');
+
+// Встроенное приложение Telegram. Страницу-приёмник открывает браузер человека,
+// поэтому она живёт в обычной группе `web` с сессией и проверкой CSRF. Данные
+// запуска приходят якорем адреса и на сервер сами не попадают: страница забирает
+// их у моста Telegram и передаёт вторым обращением.
+Route::middleware('throttle:telegram-mini-app')->group(function (): void {
+    Route::view(uri: '/telegram', view: 'telegram.entry')->name('telegram.entry');
+    Route::post(uri: '/telegram/enter', action: MiniAppEnterController::class)->name('telegram.enter');
+});
 
 Route::middleware('guest')->group(function (): void {
     Route::get(uri: '/login', action: Login::class)->name('login');

@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Actions\Telegram\EnterFromMiniApp;
+use App\Actions\Telegram\LinkTelegramAccount;
 use App\Data\Auth\LoginCodeVerificationRequestData;
 use App\Data\Auth\LoginCodeVerificationResultData;
+use App\Data\Telegram\MiniAppLaunchData;
+use App\Data\Telegram\TelegramIdentityData;
 use App\Enums\LoginCodeVerificationStatus;
 use App\Models\LoginCode;
 use App\Models\User;
+use App\Support\MiniAppSession;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Hashing\Hasher;
 use Illuminate\Contracts\Session\Session;
@@ -32,6 +37,8 @@ final class VerifyLoginCode
         private readonly StatefulGuard $guard,
         private readonly Session $session,
         private readonly Hasher $hasher,
+        private readonly MiniAppSession $miniAppSession,
+        private readonly LinkTelegramAccount $linkTelegramAccount,
     ) {}
 
     public function handle(LoginCodeVerificationRequestData $data): LoginCodeVerificationResultData
@@ -132,6 +139,30 @@ final class VerifyLoginCode
         $this->guard->login(user: $account, remember: true);
         $this->session->regenerate();
 
+        $this->linkTelegramIfLaunchedFromMiniApp($account);
+
         return LoginCodeVerificationResultData::authenticated();
+    }
+
+    /**
+     * Вход, начатый во встроенном приложении Telegram, подключает его
+     * к вошедшему аккаунту: до этой минуты подключать было не к чему.
+     * Данные запуска из сессии стираются — второй раз они не понадобятся.
+     */
+    private function linkTelegramIfLaunchedFromMiniApp(User $account): void
+    {
+        $launch = $this->miniAppSession->launch();
+
+        if (! $this->miniAppSession->isActive() || ! $launch instanceof MiniAppLaunchData) {
+            return;
+        }
+
+        $this->linkTelegramAccount->handle(
+            account: $account,
+            identity: TelegramIdentityData::fromLaunch($launch),
+            confirmationText: EnterFromMiniApp::CONFIRMATION_TEXT,
+        );
+
+        $this->miniAppSession->forgetLaunch();
     }
 }

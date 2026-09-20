@@ -2,6 +2,11 @@
 
 @php($chatWorkspace = request()->routeIs('chats.*'))
 @php($mediaWorkspace = request()->routeIs('images.*', 'videos.*'))
+{{-- Сеанс встроенного приложения Telegram: та же раскладка кабинета с тремя
+     отличиями — мост Telegram, отступы от безопасной области его окна и без
+     подвала с юридическими ссылками и уведомления о файлах cookie: их место
+     занимает разметка самого Telegram. --}}
+@php($miniApp = session()->get(\App\Support\MiniAppSession::FLAG_KEY) === true)
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -18,11 +23,24 @@
 
         <x-theme-script />
 
+        @if ($miniApp)
+            {{-- Мост обязан приходить с домена Telegram: собрать его в свою сборку
+                 нельзя. `data-navigate-once` оставляет его на месте при переходах
+                 `wire:navigate` — иначе каждый переход выполнял бы его заново. --}}
+            <script src="https://telegram.org/js/telegram-web-app.js" data-navigate-once></script>
+        @endif
+
         @fonts
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
 
-    <body x-data="iimbaTheme()" @class(['flex flex-col pb-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)] font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased', 'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace, 'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace])>
+    <body x-data="iimbaTheme()" @class([
+        'flex flex-col font-sans lg:pb-0 text-zinc-900 dark:text-zinc-100 antialiased',
+        'pb-[calc(3rem+max(0.25rem,env(safe-area-inset-bottom))+1px)]' => ! $miniApp,
+        'pb-[calc(3rem+max(0.25rem,var(--tg-safe-area-inset-bottom,0px))+1px)] pt-[var(--tg-content-safe-area-inset-top,0px)]' => $miniApp,
+        'h-dvh overflow-hidden bg-white dark:bg-zinc-900' => $chatWorkspace,
+        'min-h-dvh bg-slate-50 dark:bg-zinc-950' => ! $chatWorkspace,
+    ])>
         <x-yandex-metrika />
 
         <header class="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90">
@@ -32,7 +50,7 @@
                     {{ config('app.name') }}
                 </a>
 
-                <x-generation-navigation />
+                <x-generation-navigation :mini-app="$miniApp" />
 
                 <div class="ml-auto min-w-0">
                     <livewire:app.account-header />
@@ -44,7 +62,7 @@
             {{ $slot }}
         </main>
 
-        @unless ($chatWorkspace)
+        @unless ($chatWorkspace || $miniApp)
         <footer class="border-t border-zinc-200 dark:border-zinc-700 px-4 py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
             <a href="{{ route('prices') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
             <span class="mx-2">·</span>
@@ -56,7 +74,9 @@
         </footer>
         @endunless
 
-        <x-cookie-notice raised />
+        @unless ($miniApp)
+            <x-cookie-notice raised />
+        @endunless
 
         <x-toast />
         <x-dialog />

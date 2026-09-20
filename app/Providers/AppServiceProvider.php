@@ -7,11 +7,13 @@ namespace App\Providers;
 use App\Enums\SocialProvider;
 use App\Integrations\Contracts\ChatProvider;
 use App\Integrations\Contracts\MediaProvider;
+use App\Integrations\Contracts\MessengerProvider;
 use App\Integrations\Contracts\PaymentProvider;
 use App\Integrations\Contracts\SocialIdentityProvider;
 use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
 use App\Integrations\Socialite\SocialiteIdentityProvider;
+use App\Integrations\Telegram\TelegramMessengerProvider;
 use App\Integrations\YooKassa\YooKassaPaymentProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -68,9 +70,11 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Ограничение частоты обращений к точке MCP. Предел живёт именованным
-     * ограничителем, а не строкой маршрута: тогда он читается из настроек
-     * на каждом обращении, а не однажды при регистрации маршрутов.
+     * Ограничения частоты обращений: точка MCP, быстрый вход через соцсети
+     * и встроенное приложение Telegram.
+     * Пределы живут именованными ограничителями, а не строками маршрутов: тогда
+     * они читаются из настроек на каждом обращении, а не однажды при регистрации
+     * маршрутов.
      */
     protected function configureRateLimiters(): void
     {
@@ -80,6 +84,14 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for(name: 'social-login', callback: static fn (Request $request): Limit => Limit::perMinute(
             config()->integer('auth.social_login.requests_per_minute'),
+        )->by((string) $request->ip()));
+
+        RateLimiter::for(name: 'telegram-mini-app', callback: static fn (Request $request): Limit => Limit::perMinute(
+            config()->integer('telegram.mini_app_requests_per_minute'),
+        )->by((string) $request->ip()));
+
+        RateLimiter::for(name: 'telegram-webhook', callback: static fn (Request $request): Limit => Limit::perMinute(
+            config()->integer('telegram.webhook_requests_per_minute'),
         )->by((string) $request->ip()));
     }
 
@@ -147,6 +159,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(abstract: ChatProvider::class, concrete: OpenRouterChatProvider::class);
         $this->app->bind(abstract: MediaProvider::class, concrete: FalMediaProvider::class);
         $this->app->bind(abstract: PaymentProvider::class, concrete: YooKassaPaymentProvider::class);
+        $this->app->bind(abstract: MessengerProvider::class, concrete: TelegramMessengerProvider::class);
         $this->app->bind(abstract: SocialIdentityProvider::class, concrete: SocialiteIdentityProvider::class);
     }
 
