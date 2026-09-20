@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Actions\Billing\ReleaseHold;
+use App\Actions\Telegram\NotifyGenerationFinished;
 use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
@@ -24,6 +26,7 @@ final class FailImageGeneration
     public function __construct(
         private readonly ConnectionInterface $connection,
         private readonly ReleaseHold $releaseHold,
+        private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
     /**
@@ -31,7 +34,7 @@ final class FailImageGeneration
      */
     public function handle(int $generationId, MediaGenerationFailureReason $reason): bool
     {
-        return $this->connection->transaction(function () use ($generationId, $reason): bool {
+        $failed = $this->connection->transaction(function () use ($generationId, $reason): bool {
             $locked = ImageGeneration::query()
                 ->whereKey($generationId)
                 ->lockForUpdate()
@@ -57,5 +60,16 @@ final class FailImageGeneration
 
             return true;
         });
+
+        if ($failed) {
+            // Сообщение уходит только после фиксации транзакции и судьбу
+            // генерации не меняет: его неудача не трогает ни статус, ни деньги.
+            $this->notifyGenerationFinished->handle(
+                kind: MediaGenerationKind::Image,
+                generationId: $generationId,
+            );
+        }
+
+        return $failed;
     }
 }

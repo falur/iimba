@@ -12,6 +12,7 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\SendBotMessage;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Actions\Video\SyncVideoModels;
@@ -48,6 +49,7 @@ final class VerifyConfiguration
         CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
         ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
         ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
+        SendBotMessage::JOB_TIMEOUT_SECONDS,
     ];
 
     public function __construct(private readonly Config $config) {}
@@ -66,6 +68,7 @@ final class VerifyConfiguration
             $this->pollOutlivesRequests(chain: 'видео', jobTimeout: PollVideoGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'изображений', jobTimeout: RunImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
+            $this->botMessageOutlivesRequest(),
             ...$this->uniqueLocksOutliveJobs(),
         ];
 
@@ -167,6 +170,29 @@ final class VerifyConfiguration
                 $chain,
                 $jobTimeout,
                 $submit,
+            ),
+        );
+    }
+
+    /**
+     * Задача сообщения бота обязана жить дольше своего запроса к Telegram:
+     * умерев на нём, она не узнает исхода отправки — а исход решает и судьбу
+     * подключения, и нужен ли повтор.
+     */
+    private function botMessageOutlivesRequest(): ?ConfigurationIssueData
+    {
+        $request = $this->config->integer('telegram.timeout');
+
+        if ($request < SendBotMessage::JOB_TIMEOUT_SECONDS) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'telegram.timeout',
+            problem: sprintf(
+                'Задача сообщения бота живёт %d с, а запрос к Telegram занимает до %d с: задачу убьёт на отправке.',
+                SendBotMessage::JOB_TIMEOUT_SECONDS,
+                $request,
             ),
         );
     }
