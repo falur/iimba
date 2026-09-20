@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Audio\PollAudioGeneration;
+use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
@@ -9,6 +11,7 @@ use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Models\AudioGeneration;
 use App\Models\ImageGeneration;
 use App\Models\VideoGeneration;
 use App\Support\MediaGenerationWatch;
@@ -54,11 +57,25 @@ function agedVideoGeneration(MediaGenerationStatus $status = MediaGenerationStat
     return $generation;
 }
 
+function agedAudioGeneration(MediaGenerationStatus $status = MediaGenerationStatus::Queued): AudioGeneration
+{
+    $factory = $status === MediaGenerationStatus::Running
+        ? AudioGeneration::factory()->running()
+        : AudioGeneration::factory();
+
+    $generation = $factory->create();
+    $generation->created_at = now()->subMinutes(5);
+    $generation->save();
+
+    return $generation;
+}
+
 test('генерация в очереди без отметки получает задачу запуска', function (): void {
     $image = agedImageGeneration();
     $video = agedVideoGeneration();
+    $audio = agedAudioGeneration();
 
-    expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(2);
+    expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(3);
 
     RunImageGeneration::assertPushed(
         fn (RunImageGeneration $action, array $parameters): bool => $parameters[0] === $image->id,
@@ -66,13 +83,21 @@ test('генерация в очереди без отметки получае�
     RunVideoGeneration::assertPushed(
         fn (RunVideoGeneration $action, array $parameters): bool => $parameters[0] === $video->id,
     );
+    RunAudioGeneration::assertPushed(
+        fn (RunAudioGeneration $action, array $parameters): bool => $parameters[0] === $audio->id,
+    );
 });
 
 test('выполняющаяся генерация без отметки получает задачу опроса', function (): void {
     $image = agedImageGeneration(MediaGenerationStatus::Running);
     $video = agedVideoGeneration(MediaGenerationStatus::Running);
+    $audio = agedAudioGeneration(MediaGenerationStatus::Running);
 
-    expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(2);
+    expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(3);
+
+    PollAudioGeneration::assertPushed(
+        fn (PollAudioGeneration $action, array $parameters): bool => $parameters[0] === $audio->id,
+    );
 
     PollImageGeneration::assertPushed(
         fn (PollImageGeneration $action, array $parameters): bool => $parameters[0] === $image->id,
@@ -85,9 +110,11 @@ test('выполняющаяся генерация без отметки пол
 test('живая цепочка опроса оставляет отметку, и сторож генерацию не трогает', function (): void {
     $image = agedImageGeneration(MediaGenerationStatus::Running);
     $video = agedVideoGeneration(MediaGenerationStatus::Running);
+    $audio = agedAudioGeneration(MediaGenerationStatus::Running);
 
     app(PollImageGeneration::class)->dispatchJob($image);
     app(PollVideoGeneration::class)->dispatchJob($video);
+    app(PollAudioGeneration::class)->dispatchJob($audio);
 
     Queue::fake();
 
@@ -95,6 +122,7 @@ test('живая цепочка опроса оставляет отметку, 
 
     PollImageGeneration::assertNotPushed();
     PollVideoGeneration::assertNotPushed();
+    PollAudioGeneration::assertNotPushed();
 });
 
 test('протухшая отметка делает генерацию видимой сторожу', function (): void {
@@ -116,6 +144,9 @@ test('завершённые генерации сторож не трогает
     VideoGeneration::factory()->succeeded()->create();
     VideoGeneration::factory()->failed()->create();
     VideoGeneration::factory()->cancelled()->create();
+    AudioGeneration::factory()->succeeded()->create();
+    AudioGeneration::factory()->failed()->create();
+    AudioGeneration::factory()->cancelled()->create();
 
     expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(0);
 });
@@ -123,6 +154,7 @@ test('завершённые генерации сторож не трогает
 test('только что созданная генерация брошенной не считается', function (): void {
     ImageGeneration::factory()->create();
     VideoGeneration::factory()->create();
+    AudioGeneration::factory()->create();
 
     expect(app(ResumeAbandonedMediaGenerations::class)->handle())->toBe(0);
 });
@@ -130,14 +162,17 @@ test('только что созданная генерация брошенно
 test('постановка генерации в очередь оставляет отметку присмотра', function (): void {
     $image = agedImageGeneration();
     $video = agedVideoGeneration();
+    $audio = agedAudioGeneration();
 
     app(RunImageGeneration::class)->dispatchJob($image);
     app(RunVideoGeneration::class)->dispatchJob($video);
+    app(RunAudioGeneration::class)->dispatchJob($audio);
 
     $watch = app(MediaGenerationWatch::class);
 
     expect($watch->isWatched(kind: MediaGenerationKind::Image, generationId: $image->id))->toBeTrue()
-        ->and($watch->isWatched(kind: MediaGenerationKind::Video, generationId: $video->id))->toBeTrue();
+        ->and($watch->isWatched(kind: MediaGenerationKind::Video, generationId: $video->id))->toBeTrue()
+        ->and($watch->isWatched(kind: MediaGenerationKind::Audio, generationId: $audio->id))->toBeTrue();
 });
 
 test('задача сторожа возвращает брошенную генерацию в обработку', function (): void {

@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Livewire;
 
+use App\Actions\Audio\ListAvailableAudioModels;
 use App\Actions\Chat\ListAvailableChatModels;
 use App\Actions\Image\ListAvailableImageModels;
 use App\Actions\Video\ListAvailableVideoModels;
+use App\Data\Audio\AudioModelOptionData;
 use App\Data\Chat\ChatModelOptionData;
 use App\Data\Image\ImageModelOptionData;
 use App\Data\Video\VideoModelOptionData;
+use App\Enums\AudioKind;
 use App\Enums\ImageGenerationMode;
 use App\Enums\VideoGenerationMode;
 use Illuminate\Config\Repository as Config;
@@ -34,6 +37,8 @@ final class Prices extends Component
 
     private ListAvailableVideoModels $listAvailableVideoModels;
 
+    private ListAvailableAudioModels $listAvailableAudioModels;
+
     private Config $config;
 
     /**
@@ -44,11 +49,13 @@ final class Prices extends Component
         ListAvailableChatModels $listAvailableChatModels,
         ListAvailableImageModels $listAvailableImageModels,
         ListAvailableVideoModels $listAvailableVideoModels,
+        ListAvailableAudioModels $listAvailableAudioModels,
         Config $config,
     ): void {
         $this->listAvailableChatModels = $listAvailableChatModels;
         $this->listAvailableImageModels = $listAvailableImageModels;
         $this->listAvailableVideoModels = $listAvailableVideoModels;
+        $this->listAvailableAudioModels = $listAvailableAudioModels;
         $this->config = $config;
     }
 
@@ -104,6 +111,33 @@ final class Prices extends Component
     public function videoToVideoModels(): array
     {
         return $this->listAvailableVideoModels->handle(VideoGenerationMode::VideoToVideo);
+    }
+
+    /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function speechModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::Speech);
+    }
+
+    /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function musicModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::Music);
+    }
+
+    /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function soundEffectModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::SoundEffect);
     }
 
     /**

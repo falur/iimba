@@ -42,6 +42,17 @@ enum Permission: string
     case VideoGenerationsViewAny = 'video_generations.view_any';
     case VideoGenerationsView = 'video_generations.view';
 
+    case AudioModelsViewAny = 'audio_models.view_any';
+    case AudioModelsView = 'audio_models.view';
+    case AudioModelsUpdate = 'audio_models.update';
+
+    case AudioVoicesViewAny = 'audio_voices.view_any';
+    case AudioVoicesView = 'audio_voices.view';
+    case AudioVoicesUpdate = 'audio_voices.update';
+
+    case AudioGenerationsViewAny = 'audio_generations.view_any';
+    case AudioGenerationsView = 'audio_generations.view';
+
     case BalanceOperationsViewAny = 'balance_operations.view_any';
     case BalanceOperationsView = 'balance_operations.view';
 
@@ -106,6 +117,14 @@ enum Permission: string
             self::VideoModelsUpdate => 'Модели видео: изменение',
             self::VideoGenerationsViewAny => 'Генерации видео: список',
             self::VideoGenerationsView => 'Генерации видео: карточка',
+            self::AudioModelsViewAny => 'Модели аудио: список',
+            self::AudioModelsView => 'Модели аудио: карточка',
+            self::AudioModelsUpdate => 'Модели аудио: изменение',
+            self::AudioVoicesViewAny => 'Голоса: список',
+            self::AudioVoicesView => 'Голоса: карточка',
+            self::AudioVoicesUpdate => 'Голоса: изменение',
+            self::AudioGenerationsViewAny => 'Генерации аудио: список',
+            self::AudioGenerationsView => 'Генерации аудио: карточка',
             self::BalanceOperationsViewAny => 'Денежные операции: список',
             self::BalanceOperationsView => 'Денежные операции: карточка',
             self::PaymentsViewAny => 'Платежи: список',

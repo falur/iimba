@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Integrations\Contracts;
 
+use App\Data\Provider\AudioModelCatalogData;
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventsData;
 use App\Data\Provider\MediaDownloadData;
@@ -21,8 +22,8 @@ use Carbon\CarbonImmutable;
  * операция возвращает результат с причиной, чтобы удержание можно было вернуть.
  *
  * Контракт нейтрален к виду носителя: отдельно запрашиваются только описания
- * моделей — их поля у изображений и видео различаются, — а очередь, статус,
- * результат, скачивание файла и счёт за период одни на оба домена.
+ * моделей — их поля у изображений, видео и аудио различаются, — а очередь,
+ * статус, результат, скачивание файла и счёт за период одни на все домены.
  */
 interface MediaProvider
 {
@@ -43,6 +44,15 @@ interface MediaProvider
      * @param  array<int, string>  $modelCodes  коды эндпоинтов перечня приложения
      */
     public function videoModelDescriptions(array $modelCodes): VideoModelCatalogData;
+
+    /**
+     * Описания аудио-моделей перечня приложения. Отбор тот же, но поля свои:
+     * у аудио нет ни режима работы, ни размера результата, зато есть имена
+     * полей текста, голоса и длительности и перечень голосов.
+     *
+     * @param  array<int, string>  $modelCodes  коды эндпоинтов перечня приложения
+     */
+    public function audioModelDescriptions(array $modelCodes): AudioModelCatalogData;
 
     /**
      * Поставить генерацию в очередь провайдера.

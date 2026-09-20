@@ -163,6 +163,53 @@
         @endif
     @endforeach
 
+    <h2 class="mt-10 mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Аудио</h2>
+
+    <p class="my-3">
+        Указана примерная цена при значениях по умолчанию. У озвучки она зависит от длины текста,
+        у музыки и эффектов — от длительности: точную сумму видно до отправки запроса.
+    </p>
+
+    @foreach ([\App\Enums\AudioKind::Speech, \App\Enums\AudioKind::Music, \App\Enums\AudioKind::SoundEffect] as $audioKind)
+        @php($audioModels = match ($audioKind) {
+            \App\Enums\AudioKind::Speech => $this->speechModels,
+            \App\Enums\AudioKind::Music => $this->musicModels,
+            \App\Enums\AudioKind::SoundEffect => $this->soundEffectModels,
+        })
+
+        <h3 class="mt-6 mb-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $audioKind->label() }}</h3>
+
+        @if ($audioModels === [])
+            <p class="my-3">Модели временно недоступны.</p>
+        @else
+            <div class="my-4 overflow-x-auto rounded-xl">
+                <table class="w-full border-collapse text-sm">
+                    <thead>
+                        <tr class="bg-indigo-50/70 dark:bg-indigo-400/10">
+                            <th class="border border-zinc-200 px-3 py-2 text-left font-semibold dark:border-zinc-700">Модель</th>
+                            <th class="border border-zinc-200 px-3 py-2 text-left font-semibold dark:border-zinc-700">Цена генерации</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($audioModels as $audioModel)
+                            <tr>
+                                <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">
+                                    <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $audioModel->name }}</span>
+                                    @if ($audioModel->description !== null)
+                                        <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{{ $audioModel->description }}</span>
+                                    @endif
+                                </td>
+                                <td class="border border-zinc-200 px-3 py-2 align-top whitespace-nowrap dark:border-zinc-700">
+                                    от {{ Money::format($audioModel->estimatedPrice) }} {{ $audioModel->priceBasisLabel }}
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    @endforeach
+
     <p class="mt-10 text-sm text-zinc-500 dark:text-zinc-400">
         Состав моделей и цены меняются вслед за поставщиками вычислений. Изменённая цена
         применяется к запросам, отправленным после её публикации; стоимость уже выполненных

@@ -612,6 +612,10 @@ final class Videos extends Component
             MediaGenerationRefusalReason::SourceFileMissing => $this->selectedMode()->requiresSourceVideo()
                 ? 'Добавьте исходный ролик: загрузите файл или выберите готовую генерацию.'
                 : 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            // Голос и предел длины текста — причины раздела аудио: здесь они
+            // недостижимы и разбираются общим отказом.
+            MediaGenerationRefusalReason::VoiceUnavailable,
+            MediaGenerationRefusalReason::PromptTooLong,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

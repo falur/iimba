@@ -17,11 +17,19 @@ use Spatie\LaravelData\Data;
  * Вид носителя запрос не называет: число изображений, размер и длительность —
  * такие же параметры провайдера, как остальные, и различает их только имя
  * поля, под которым домен их передал.
+ *
+ * Имя поля основного текста тоже приходит извне: у аудио-моделей оно
+ * называется четырьмя разными именами, и выбирать его по виду носителя
+ * значило бы завести в интеграции знание о домене.
  */
 final class MediaGenerationRequestData extends Data
 {
+    /** Имя поля основного текста у большинства моделей. */
+    public const string DEFAULT_PROMPT_FIELD = 'prompt';
+
     /**
      * @param  array<int, MediaParameterData>  $parameters  выбранные значения параметров
+     * @param  string  $promptField  имя поля, которым провайдер принимает основной текст
      */
     public function __construct(
         public string $modelCode,
@@ -30,5 +38,6 @@ final class MediaGenerationRequestData extends Data
         public array $parameters,
         public ?MediaSourceFileData $sourceFile = null,
         public ?MediaSourceFileField $sourceFileField = null,
+        public string $promptField = self::DEFAULT_PROMPT_FIELD,
     ) {}
 }

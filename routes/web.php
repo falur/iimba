@@ -10,6 +10,7 @@ use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
 use App\Livewire\Article\Articles;
 use App\Livewire\Article\ShowArticle;
+use App\Livewire\Audio\Audios;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
@@ -59,5 +60,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show')->defer();
     Route::get(uri: '/video', action: Videos::class)->name('videos.index')->defer();
     Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show')->defer();
+    Route::get(uri: '/audio', action: Audios::class)->name('audio.index')->defer();
+    Route::get(uri: '/audio/{generation}', action: Audios::class)->name('audio.show')->defer();
     Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
 });

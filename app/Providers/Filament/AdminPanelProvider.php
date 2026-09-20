@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Providers\Filament;
 
 use App\Filament\Resources\Articles\ArticleResource;
+use App\Filament\Resources\AudioGenerations\AudioGenerationResource;
+use App\Filament\Resources\AudioModels\AudioModelResource;
+use App\Filament\Resources\AudioVoices\AudioVoiceResource;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Filament\Resources\ChatModels\ChatModelResource;
 use App\Filament\Resources\Chats\ChatResource;
@@ -59,6 +62,11 @@ class AdminPanelProvider extends PanelProvider
                     NavigationGroup::make('Видео')->items(self::resourceNavigationItems([
                         VideoModelResource::class,
                         VideoGenerationResource::class,
+                    ])),
+                    NavigationGroup::make('Аудио')->items(self::resourceNavigationItems([
+                        AudioModelResource::class,
+                        AudioVoiceResource::class,
+                        AudioGenerationResource::class,
                     ])),
                     NavigationGroup::make()->items(self::resourceNavigationItems([
                         BalanceOperationResource::class,

@@ -130,6 +130,28 @@ final class FalSchemaProperties
     }
 
     /**
+     * Описание свойства с таким именем, найденное среди всех схем документа.
+     * Вложенный объект провайдер описывает отдельной схемой и ссылается
+     * на неё, поэтому по свойствам входа такое поле не найти.
+     */
+    public function nestedPropertyOf(mixed $schema, string $property): mixed
+    {
+        foreach ($this->schemasOf($schema) as $definition) {
+            if (! is_array($definition)) {
+                continue;
+            }
+
+            $properties = $definition['properties'] ?? null;
+
+            if (is_array($properties) && array_key_exists(key: $property, array: $properties)) {
+                return $properties[$property];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Описания схем из документа OpenAPI.
      *
      * @return array<array-key, mixed>

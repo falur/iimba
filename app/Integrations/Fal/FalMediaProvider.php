@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Integrations\Fal;
 
+use App\Data\Provider\AudioModelCatalogData;
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Data\Provider\MediaBillingEventsData;
@@ -58,6 +59,7 @@ final class FalMediaProvider implements MediaProvider
         private readonly LoggerInterface $logger,
         private readonly FalImageModelCatalog $imageCatalog,
         private readonly FalVideoModelCatalog $videoCatalog,
+        private readonly FalAudioModelCatalog $audioCatalog,
         private readonly UsdPrice $usdPrice,
     ) {}
 
@@ -141,6 +143,49 @@ final class FalMediaProvider implements MediaProvider
         $this->reportUnsupported($unsupportedModelCodes);
 
         return VideoModelCatalogData::available(
+            descriptions: $descriptions,
+            missingModelCodes: $missingModelCodes,
+            unsupportedModelCodes: $unsupportedModelCodes,
+        );
+    }
+
+    public function audioModelDescriptions(array $modelCodes): AudioModelCatalogData
+    {
+        $proxy = $this->proxy();
+
+        if ($proxy === null && $this->isProxyRequired()) {
+            $this->logger->error(message: 'Каталог моделей не запрошен: прокси к провайдеру не задан.', context: [
+                'reason' => MediaFailureReason::ProxyUnavailable->value,
+            ]);
+
+            return AudioModelCatalogData::unavailable();
+        }
+
+        $descriptions = [];
+        $missingModelCodes = [];
+        $unsupportedModelCodes = [];
+
+        foreach ($this->batchesOf($modelCodes) as $modelCodesBatch) {
+            $batch = $this->fetchBatch(proxy: $proxy, modelCodes: $modelCodesBatch);
+
+            if (! $batch instanceof FalCatalogBatch) {
+                return AudioModelCatalogData::unavailable();
+            }
+
+            $batchCatalog = $this->audioCatalog->fromItems(
+                items: $batch->items,
+                prices: $batch->prices,
+                modelCodes: $modelCodesBatch,
+            );
+
+            $descriptions = array_merge($descriptions, $batchCatalog->descriptions);
+            $missingModelCodes = array_merge($missingModelCodes, $batchCatalog->missingModelCodes);
+            $unsupportedModelCodes = array_merge($unsupportedModelCodes, $batchCatalog->unsupportedModelCodes);
+        }
+
+        $this->reportUnsupported($unsupportedModelCodes);
+
+        return AudioModelCatalogData::available(
             descriptions: $descriptions,
             missingModelCodes: $missingModelCodes,
             unsupportedModelCodes: $unsupportedModelCodes,
@@ -755,10 +800,14 @@ final class FalMediaProvider implements MediaProvider
      */
     private function submissionBody(MediaGenerationRequestData $request): array
     {
-        $body = ['prompt' => $request->prompt];
+        $body = $this->assigned(body: [], path: $request->promptField, value: $request->prompt);
 
         foreach ($request->parameters as $parameter) {
-            $body[$parameter->name] = $this->parameterValue($parameter);
+            $body = $this->assigned(
+                body: $body,
+                path: $parameter->name,
+                value: $this->parameterValue($parameter),
+            );
         }
 
         if ($request->sourceFile !== null) {
@@ -774,6 +823,57 @@ final class FalMediaProvider implements MediaProvider
         }
 
         return $body;
+    }
+
+    /**
+     * Тело запроса с назначенным значением. Имя поля бывает путём с точкой:
+     * часть значений провайдер принимает вложенным объектом, и путь
+     * раскладывается в него при сборке.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function assigned(array $body, string $path, mixed $value): array
+    {
+        $segments = explode(separator: '.', string: $path);
+        $field = array_shift($segments);
+
+        if ($segments === []) {
+            $body[$field] = $value;
+
+            return $body;
+        }
+
+        $body[$field] = $this->assigned(
+            body: $this->nestedObjectAt(body: $body, field: $field),
+            path: implode(separator: '.', array: $segments),
+            value: $value,
+        );
+
+        return $body;
+    }
+
+    /**
+     * Уже собранный вложенный объект этого поля. Числовых ключей в теле
+     * запроса не бывает: имя поля провайдера — всегда строка.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function nestedObjectAt(array $body, string $field): array
+    {
+        $existing = $body[$field] ?? null;
+        $nested = [];
+
+        if (is_array($existing)) {
+            foreach ($existing as $key => $item) {
+                if (is_string($key)) {
+                    $nested[$key] = $item;
+                }
+            }
+        }
+
+        return $nested;
     }
 
     /**
@@ -813,8 +913,8 @@ final class FalMediaProvider implements MediaProvider
      * Файлы результата. Размера и длительности провайдера здесь нет: он отдаёт
      * их не от каждой модели и не обязан совпадать с заказанным, поэтому
      * величины, входящие в цену, домен берёт сам. Модели изображений отдают
-     * список под ключом `images`, модели видео — единственный ролик под ключом
-     * `video`, поэтому читаются оба.
+     * список под ключом `images`, а модели видео и аудио — единственный файл
+     * своим ключом, поэтому читаются оба вида ответа.
      *
      * @return array<int, MediaFileData>
      */
@@ -827,8 +927,7 @@ final class FalMediaProvider implements MediaProvider
         $items = $payload['images'] ?? null;
 
         if (! is_array($items)) {
-            $single = $payload['video'] ?? null;
-            $items = is_array($single) ? [$single] : [];
+            $items = $this->singleFileOf($payload);
         }
 
         $files = [];
@@ -848,6 +947,31 @@ final class FalMediaProvider implements MediaProvider
         }
 
         return $files;
+    }
+
+    /**
+     * Единственный файл результата. Ролик и звук приходят одиночной записью,
+     * и ключ у неё зависит от модели; часть моделей отдаёт прямо адрес
+     * строкой.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return array<int, mixed>
+     */
+    private function singleFileOf(array $payload): array
+    {
+        foreach (['video', 'audio', 'audio_file', 'audio_url'] as $key) {
+            $single = $payload[$key] ?? null;
+
+            if (is_array($single)) {
+                return [$single];
+            }
+
+            if (is_string($single) && $single !== '') {
+                return [['url' => $single]];
+            }
+        }
+
+        return [];
     }
 
     /**

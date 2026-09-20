@@ -42,6 +42,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property-read Collection<int, PaymentRefund> $paymentRefunds
  * @property-read Collection<int, ImageGeneration> $imageGenerations
  * @property-read Collection<int, VideoGeneration> $videoGenerations
+ * @property-read Collection<int, AudioGeneration> $audioGenerations
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token', 'permanent_login_code'])]
@@ -128,15 +129,27 @@ class User extends Authenticatable implements HasName
     }
 
     /**
+     * Генерации аудио аккаунта.
+     *
+     * @return HasMany<AudioGeneration, $this>
+     */
+    public function audioGenerations(): HasMany
+    {
+        return $this->hasMany(AudioGeneration::class);
+    }
+
+    /**
      * Число незавершённых генераций аккаунта: они занимают места в общем
-     * пределе одновременных генераций, и изображения с видео делят его вместе.
+     * пределе одновременных генераций, и все три медиа-раздела делят его
+     * вместе.
      */
     public function pendingGenerationsCount(): int
     {
         $pending = [MediaGenerationStatus::Queued, MediaGenerationStatus::Running];
 
         return $this->imageGenerations()->whereIn(column: 'status', values: $pending)->count()
-            + $this->videoGenerations()->whereIn(column: 'status', values: $pending)->count();
+            + $this->videoGenerations()->whereIn(column: 'status', values: $pending)->count()
+            + $this->audioGenerations()->whereIn(column: 'status', values: $pending)->count();
     }
 
     /**

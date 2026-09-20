@@ -99,6 +99,7 @@ return [
         'redis:'.QueueName::Default->value => 60,
         'redis:'.QueueName::Images->value => 60,
         'redis:'.QueueName::Video->value => 60,
+        'redis:'.QueueName::Audio->value => 60,
         'redis:'.QueueName::Chats->value => 60,
     ],
 
@@ -242,6 +243,19 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
+        'supervisor-audio' => [
+            'connection' => 'redis',
+            'queue' => [QueueName::Audio->value],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
         'supervisor-chats' => [
             'connection' => 'redis',
             'queue' => [QueueName::Chats->value],
@@ -261,7 +275,7 @@ return [
         'production' => [
             // На рабочем сервере 3.8 ГБ памяти, и рядом с воркерами живут PHP-FPM,
             // Angie, расписание и почтовая служба. Потолок в 4 процесса на каждый
-            // из четырёх супервизоров даёт пик в 16 воркеров по 128 МБ — 2 ГБ,
+            // из пяти супервизоров даёт пик в 20 воркеров по 128 МБ — 2.5 ГБ,
             // и берётся он редко: задачи медиа почти всё время ждут ответа
             // провайдера, упираясь не в процессор, а в ожидание. Упрётся пик
             // в память — мощности сервера добавляются.
@@ -276,6 +290,11 @@ return [
                 'balanceCooldown' => 3,
             ],
             'supervisor-video' => [
+                'maxProcesses' => 4,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
+            'supervisor-audio' => [
                 'maxProcesses' => 4,
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
@@ -295,6 +314,9 @@ return [
                 'maxProcesses' => 2,
             ],
             'supervisor-video' => [
+                'maxProcesses' => 2,
+            ],
+            'supervisor-audio' => [
                 'maxProcesses' => 2,
             ],
             'supervisor-chats' => [

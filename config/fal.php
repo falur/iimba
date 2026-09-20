@@ -969,6 +969,195 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Перечень аудио-моделей
+    |--------------------------------------------------------------------------
+    |
+    | Состав каталога задаётся приложением и меняется только выпуском новой
+    | версии. Вид — озвучка, музыка или эффекты — стоит здесь, потому что
+    | категория провайдера этих видов не различает: у всех троих она одна.
+    |
+    | `formula` выбирает вид расчёта количества единиц и следует из единицы,
+    | которую отдаёт платформенное API цен: `per_kilocharacter` для
+    | `1000 characters`, `per_second` для `seconds`, `per_minute` для `minutes`,
+    | `per_generation` для `audios` и `generations`. Сам расчёт всегда идёт
+    | по цене провайдера; `expected_unit` и `expected_price` — снимок цен
+    | от 2026-09-20, и нужны они одной лишь сверке пришедшего с объявленным.
+    |
+    | `fixed` — значения полей, которые уходят провайдеру всегда. Без них
+    | запрос не выполнится или выполнится дороже объявленного: `output_format`
+    | у MiniMax по умолчанию возвращает звук строкой прямо в теле ответа,
+    | у Sonilo — отдаёт `aac` вместо mp3, а Mirelo по умолчанию отдаёт два
+    | варианта и счёт за оба. Имена полей у моделей разные, поэтому они
+    | перечисляются, а не выводятся.
+    |
+    | `voices` задаёт перечень голосов там, где владелец хочет предложить
+    | больше, чем объявила схема модели. Пустой перечень означает, что голоса
+    | берутся из схемы: её перечисление, а при его отсутствии — единственное
+    | значение поля голоса по умолчанию.
+    |
+    */
+
+    'audio_models' => [
+
+        // Озвучка: все девять тарифицируются за тысячу знаков введённого
+        // текста и длительности не имеют — она выходит какой выйдет.
+        'fal-ai/elevenlabs/tts/eleven-v3' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.10',
+        ],
+
+        'fal-ai/elevenlabs/tts/multilingual-v2' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.10',
+        ],
+
+        'fal-ai/elevenlabs/tts/turbo-v2.5' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.05',
+        ],
+
+        'fal-ai/minimax/speech-2.8-hd' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.10',
+            'fixed' => ['output_format' => 'url'],
+        ],
+
+        'fal-ai/minimax/speech-2.8-turbo' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.06',
+            'fixed' => ['output_format' => 'url'],
+        ],
+
+        'fal-ai/inworld-tts' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.01',
+        ],
+
+        'xai/tts/v1' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.015',
+        ],
+
+        'fal-ai/gemini-3.1-flash-tts' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.05',
+        ],
+
+        'alibaba/qwen-audio-3-tts' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.05',
+        ],
+
+        // Музыка.
+        'elevenlabs/music/v2.5' => [
+            'kind' => 'music',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.60',
+        ],
+
+        'minimax/music-3' => [
+            'kind' => 'music',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.002',
+        ],
+
+        'fal-ai/minimax-music/v2.6' => [
+            'kind' => 'music',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.15',
+        ],
+
+        'fal-ai/lyria3/pro' => [
+            'kind' => 'music',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.08',
+        ],
+
+        'google/lyria-3.5' => [
+            'kind' => 'music',
+            'formula' => 'per_generation',
+            'expected_unit' => 'generations',
+            'expected_price' => '0.10',
+        ],
+
+        'fal-ai/stable-audio-25/text-to-audio' => [
+            'kind' => 'music',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.20',
+        ],
+
+        'cassetteai/music-generator' => [
+            'kind' => 'music',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.02',
+        ],
+
+        'fal-ai/ace-step' => [
+            'kind' => 'music',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0002',
+        ],
+
+        // Звуковые эффекты.
+        'fal-ai/elevenlabs/sound-effects/v2' => [
+            'kind' => 'sound_effect',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.002',
+        ],
+
+        'mirelo-ai/sfx1.6/text-to-audio' => [
+            'kind' => 'sound_effect',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'fixed' => ['num_samples' => '1'],
+        ],
+
+        'cassetteai/sound-effects-generator' => [
+            'kind' => 'sound_effect',
+            'formula' => 'per_generation',
+            'expected_unit' => 'generations',
+            'expected_price' => '0.01',
+        ],
+
+        'sonilo/v1.1/text-to-sound-effects' => [
+            'kind' => 'sound_effect',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0018',
+            'fixed' => ['output_format' => 'mp3'],
+        ],
+
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Прокси
     |--------------------------------------------------------------------------
     |

@@ -1,0 +1,238 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions\Audio;
+
+use App\Actions\Billing\SettleHold;
+use App\Data\Audio\AudioPriceRuleData;
+use App\Data\Billing\BillingUnitsData;
+use App\Data\Provider\MediaFileData;
+use App\Enums\MediaFailureReason;
+use App\Enums\MediaGenerationFailureReason;
+use App\Enums\MediaGenerationKind;
+use App\Enums\MediaGenerationStatus;
+use App\Integrations\Contracts\MediaProvider;
+use App\Models\AudioGeneration;
+use App\Support\AudioPricing;
+use App\Support\MediaGenerationLock;
+use App\Support\MediaPricing;
+use Illuminate\Database\ConnectionInterface;
+use Lorisleiva\Actions\Concerns\AsAction;
+use Throwable;
+
+/**
+ * Завершение генерации: файл скачивается, сохраняется в собственную коллекцию,
+ * и в одной транзакции удержание закрывается, а списывается фактическая
+ * стоимость.
+ *
+ * Длительность результата из файла не читается: она объявлена при запуске
+ * и записана в генерации, поэтому источник расчёта до запуска и при списании
+ * один и тот же, а расхождение с фактом ловит суточная сверка. Число знаков
+ * текста известно точно и тоже записано при запуске.
+ *
+ * Если удержание к этому моменту уже закрыто по истечении срока, повторное
+ * не создаётся: списывается только фактическая стоимость.
+ *
+ * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
+ *
+ * Всё завершение идёт под именованной блокировкой на эту генерацию: файл
+ * результата прикрепляется до транзакции со списанием, поэтому два
+ * одновременных завершения успели бы прикрепить две копии файла прежде, чем
+ * блокировка внутри транзакции отсекла бы двойное списание. Не получивший
+ * блокировку опрос выходит молча, не обращаясь к провайдеру.
+ */
+final class CompleteAudioGeneration
+{
+    use AsAction;
+
+    /** Расширение файла результата: приложение везде просит mp3. */
+    private const string RESULT_EXTENSION = 'mp3';
+
+    public function __construct(
+        private readonly MediaProvider $mediaProvider,
+        private readonly SettleHold $settleHold,
+        private readonly FailAudioGeneration $failAudioGeneration,
+        private readonly ConnectionInterface $connection,
+        private readonly MediaGenerationLock $generationLock,
+    ) {}
+
+    public function handle(int $generationId): void
+    {
+        $lock = $this->generationLock->completion(
+            kind: MediaGenerationKind::Audio,
+            generationId: $generationId,
+        );
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $this->complete($generationId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Завершение генерации под уже взятой блокировкой. Оборвавшаяся связь
+     * с провайдером генерацию не завершает: шаг остаётся несостоявшимся,
+     * запись — в выполнении, и задача опроса возвращается к ней снова.
+     */
+    private function complete(int $generationId): void
+    {
+        $generation = AudioGeneration::query()->find($generationId);
+
+        if (! $generation instanceof AudioGeneration) {
+            return;
+        }
+
+        if ($generation->status->isFinished() || $generation->provider_request_id === null) {
+            return;
+        }
+
+        $result = $this->mediaProvider->requestResult(
+            modelCode: $generation->audioModel->model_code,
+            requestId: $generation->provider_request_id,
+        );
+
+        if (! $result->isCompleted) {
+            if ($result->failureReason?->isConnectionFailure() === true) {
+                return;
+            }
+
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: $this->failureReason($result->failureReason),
+            );
+
+            return;
+        }
+
+        $audio = $result->files[0] ?? null;
+
+        if (! $audio instanceof MediaFileData) {
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::ProviderError,
+            );
+
+            return;
+        }
+
+        $download = $this->mediaProvider->downloadFile($audio->url);
+
+        if (! $download->isDownloaded || $download->path === null) {
+            if ($download->failureReason?->isConnectionFailure() === true) {
+                return;
+            }
+
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: $this->failureReason($download->failureReason),
+            );
+
+            return;
+        }
+
+        $this->storeAudio(generation: $generation, path: $download->path);
+        $this->settle($generation);
+    }
+
+    /**
+     * Файл результата в собственной коллекции генерации: скачанный временный
+     * файл переносится в медиатеку. Имя провайдера не переносится: наружу
+     * оно и так не уходит, а путь в хранилище строится по идентификатору
+     * записи медиатеки. Не прикрепившийся файл убирается — иначе он остался бы
+     * во временном каталоге воркера навсегда.
+     */
+    private function storeAudio(AudioGeneration $generation, string $path): void
+    {
+        try {
+            $generation->addMedia($path)
+                ->usingFileName('result.'.self::RESULT_EXTENSION)
+                ->toMediaCollection(AudioGeneration::RESULT_COLLECTION);
+        } catch (Throwable $exception) {
+            @unlink($path);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Расчёт с пользователем: удержание закрывается, списывается фактическая
+     * стоимость по длине текста, заказанной длительности, формуле модели
+     * и цене провайдера за единицу. Наценка берётся сохранённая при запуске:
+     * изменённая после запуска, она уже начатую операцию не пересчитывает.
+     * Генерация на модели, стоимость которой посчитать нечем, завершается
+     * отказом с полным возвратом удержания.
+     */
+    private function settle(AudioGeneration $generation): void
+    {
+        $rule = $generation->audioModel->price_rule;
+        $unitPrice = $generation->audioModel->unitPrice();
+
+        $units = $rule instanceof AudioPriceRuleData
+            ? AudioPricing::units(
+                rule: $rule,
+                promptCharacters: $generation->prompt_characters,
+                durationSeconds: $generation->duration_seconds,
+            )
+            : null;
+
+        if (! $units instanceof BillingUnitsData || $unitPrice === null) {
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::ProviderError,
+            );
+
+            return;
+        }
+
+        $costThousandths = MediaPricing::costThousandths(units: $units, unitPrice: $unitPrice);
+        $providerCost = MediaPricing::providerCost($costThousandths);
+        $chargedAmount = MediaPricing::amount(
+            costThousandths: $costThousandths,
+            markupPercent: $generation->markup_percent,
+        );
+
+        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): void {
+            $locked = AudioGeneration::query()
+                ->whereKey($generation->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $locked instanceof AudioGeneration || $locked->status->isFinished()) {
+                return;
+            }
+
+            $locked->status = MediaGenerationStatus::Succeeded;
+            $locked->provider_cost = $providerCost;
+            $locked->charged_amount = $chargedAmount;
+            $locked->finished_at = now();
+            $locked->save();
+
+            $this->settleHold->handle(
+                user: $locked->user,
+                hold: $locked->activeHold(),
+                chargedAmount: $chargedAmount,
+                providerCost: $providerCost,
+                idempotencyKey: 'audio-generation:'.$locked->id.':settle',
+                subject: $locked,
+            );
+        });
+    }
+
+    /**
+     * Причина отказа провайдера в терминах генерации.
+     */
+    private function failureReason(?MediaFailureReason $reason): MediaGenerationFailureReason
+    {
+        return match ($reason) {
+            MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
+            MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            default => MediaGenerationFailureReason::ProviderError,
+        };
+    }
+}
