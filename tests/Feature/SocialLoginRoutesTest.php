@@ -31,6 +31,19 @@ test('шаг адреса показывает кнопки настроенны
         ->assertSeeHtml(route('auth.social.redirect', SocialProvider::Yandex));
 });
 
+test('кнопки идут в порядке перечисления: Яндекс первым', function (): void {
+    foreach (SocialProvider::cases() as $provider) {
+        configureSocialProvider($provider);
+    }
+
+    Livewire::test(Login::class)->assertSeeHtmlInOrder([
+        route('auth.social.redirect', SocialProvider::Yandex),
+        route('auth.social.redirect', SocialProvider::MailRu),
+        route('auth.social.redirect', SocialProvider::VkId),
+        route('auth.social.redirect', SocialProvider::OkRu),
+    ]);
+});
+
 test('кнопки провайдера без учётных данных на странице нет', function (): void {
     configureSocialProvider(SocialProvider::Yandex);
 
@@ -54,6 +67,27 @@ test('маршрут перенаправления уводит на стран
 
     $this->get(route('auth.social.redirect', SocialProvider::VkId))
         ->assertRedirect('https://provider.test/consent?provider=vkid');
+});
+
+test('одно приложение VK ID открывает согласие своим способом входа', function (SocialProvider $provider): void {
+    configureSocialProvider($provider);
+
+    $this->get(route('auth.social.redirect', $provider))
+        ->assertRedirectContains('id.vk.ru/authorize')
+        ->assertRedirectContains('provider='.$provider->value);
+})->with([
+    'ВКонтакте' => SocialProvider::VkId,
+    'Одноклассники' => SocialProvider::OkRu,
+    'Mail' => SocialProvider::MailRu,
+]);
+
+test('согласие Яндекса способом входа VK ID не сопровождается', function (): void {
+    configureSocialProvider(SocialProvider::Yandex);
+
+    $response = $this->get(route('auth.social.redirect', SocialProvider::Yandex));
+
+    $response->assertRedirectContains('oauth.yandex.ru/authorize');
+    expect($response->headers->get('Location'))->not->toContain('provider=');
 });
 
 test('возврат неизвестного профиля заводит аккаунт и ведёт на шаг профиля с именем из соцсети', function (): void {

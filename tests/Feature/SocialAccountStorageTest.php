@@ -74,5 +74,7 @@ test('драйвер каждого провайдера разрешается 
     expect(app(Socialite::class)->driver($provider->value))->toBeInstanceOf($driverClass);
 })->with([
     'ВКонтакте' => [SocialProvider::VkId, VkIdProvider::class],
+    'Одноклассники' => [SocialProvider::OkRu, VkIdProvider::class],
+    'Mail' => [SocialProvider::MailRu, VkIdProvider::class],
     'Яндекс' => [SocialProvider::Yandex, YandexProvider::class],
 ]);
