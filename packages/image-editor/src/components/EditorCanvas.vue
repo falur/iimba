@@ -24,7 +24,9 @@ onMounted(() => {
             objectTypes: session.registry.objectTypes,
             onObjectClick: (object) => {
                 const panel = session.registry.panelTabs.find(
-                    (tab) => tab.contextualObjectType === object.type,
+                    (tab) =>
+                        tab.contextualObjectType === object.type ||
+                        tab.selectionObjectTypes?.includes(object.type),
                 );
                 if (panel !== undefined) {
                     session.activePanelTab.value = panel.id;

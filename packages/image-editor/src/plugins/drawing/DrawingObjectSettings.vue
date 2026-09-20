@@ -13,8 +13,7 @@ import type { LineStyle } from './line-style';
 import { MAX_GRID_LINES, MAX_SHAPE_SIDES, MIN_GRID_LINES, MIN_SHAPE_SIDES } from './shape-data';
 import { MAX_STROKE_WIDTH, MIN_STROKE_WIDTH } from './stroke-data';
 
-// Тулбар выделенного штриха или фигуры: те же свойства обводки, заливки
-// и стиля линии, что и в панели вкладки, — оба места меняют одно и то же.
+// Настройки выбранного рисунка в левой панели.
 const session = useEditorSession();
 
 const selected = computed(() => {
@@ -109,12 +108,15 @@ onBeforeUnmount(endAdjusting);
 </script>
 
 <template>
-    <div v-if="keys.length > 0" class="flex min-w-0 items-center gap-3 overflow-x-auto">
-        <span class="shrink-0 text-sm text-muted-foreground">Рисунок</span>
+    <div
+        v-if="keys.length > 0"
+        class="flex min-w-0 flex-col gap-4"
+        aria-label="Настройки выбранного рисунка"
+    >
+        <span class="shrink-0 text-sm text-muted-foreground">Настройки рисунка</span>
 
         <div v-if="isShown('strokeColor')" class="shrink-0">
             <ColorSwatches
-                compact
                 label="Обводка"
                 :model-value="colorValue('strokeColor')"
                 @start="startAdjusting"
@@ -123,7 +125,10 @@ onBeforeUnmount(endAdjusting);
             />
         </div>
 
-        <label v-if="isShown('strokeWidth')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label
+            v-if="isShown('strokeWidth')"
+            class="flex items-center justify-between gap-2 text-xs"
+        >
             <span>Толщина</span>
             <input
                 type="number"
@@ -136,7 +141,10 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('transparency')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label
+            v-if="isShown('transparency')"
+            class="flex items-center justify-between gap-2 text-xs"
+        >
             <span>Прозрачность</span>
             <input
                 type="range"
@@ -153,7 +161,7 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('softness')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label v-if="isShown('softness')" class="flex items-center justify-between gap-2 text-xs">
             <span>Мягкость</span>
             <input
                 type="range"
@@ -172,7 +180,6 @@ onBeforeUnmount(endAdjusting);
 
         <div v-if="isShown('lineStyle')" class="shrink-0">
             <LineStyleSwatches
-                compact
                 :model-value="lineStyleValue()"
                 @update:model-value="change('lineStyle', $event)"
             />
@@ -180,7 +187,6 @@ onBeforeUnmount(endAdjusting);
 
         <div v-if="isShown('fillColor')" class="shrink-0">
             <FillSwatches
-                compact
                 :model-value="fillValue()"
                 @start="startAdjusting"
                 @update:model-value="change('fillColor', $event)"
@@ -188,7 +194,7 @@ onBeforeUnmount(endAdjusting);
             />
         </div>
 
-        <label v-if="isShown('sides')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label v-if="isShown('sides')" class="flex items-center justify-between gap-2 text-xs">
             <span>Стороны</span>
             <input
                 type="number"
@@ -201,7 +207,7 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('rays')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label v-if="isShown('rays')" class="flex items-center justify-between gap-2 text-xs">
             <span>Лучи</span>
             <input
                 type="number"
@@ -214,7 +220,10 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('cornerRadius')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label
+            v-if="isShown('cornerRadius')"
+            class="flex items-center justify-between gap-2 text-xs"
+        >
             <span>Скругление</span>
             <input
                 type="range"
@@ -231,7 +240,7 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('rows')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label v-if="isShown('rows')" class="flex items-center justify-between gap-2 text-xs">
             <span>Строки</span>
             <input
                 type="number"
@@ -244,7 +253,7 @@ onBeforeUnmount(endAdjusting);
             />
         </label>
 
-        <label v-if="isShown('columns')" class="flex shrink-0 items-center gap-2 text-xs">
+        <label v-if="isShown('columns')" class="flex items-center justify-between gap-2 text-xs">
             <span>Столбцы</span>
             <input
                 type="number"

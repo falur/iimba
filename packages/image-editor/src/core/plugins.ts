@@ -24,6 +24,8 @@ export interface PanelTabContribution {
     readonly order?: number;
     /** Контекстная панель объекта, скрытая из ленты разделов. */
     readonly contextualObjectType?: string;
+    /** Открывать обычную вкладку при выборе одного из этих типов объектов. */
+    readonly selectionObjectTypes?: readonly string[];
 }
 
 /** Контролы тулбара для объекта своего типа. */

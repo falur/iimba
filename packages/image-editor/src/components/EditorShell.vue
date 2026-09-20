@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { handleDeleteShortcut, handleHistoryShortcut } from '../composables/editor-shortcuts';
 import { LayerClipboard } from '../composables/layer-clipboard';
 import DraftPrompt from './DraftPrompt.vue';
@@ -20,10 +20,33 @@ const clipboard = new LayerClipboard();
 const root = ref<HTMLElement | null>(null);
 const openTabId = session.activePanelTab;
 
+watch(
+    () => session.stores.selection.singleSelectedId,
+    (id) => {
+        const object = session.stores.document.document.objects.find((item) => item.id === id);
+        const panel = session.registry.panelTabs.find(
+            (tab) => object && tab.selectionObjectTypes?.includes(object.type),
+        );
+        if (panel) session.activePanelTab.value = panel.id;
+    },
+);
+
 onMounted(() => {
     session.fullscreenTarget.value = root.value;
 });
 function onKeydown(event: KeyboardEvent): void {
+    if (
+        !event.defaultPrevented &&
+        event.key === 'Escape' &&
+        session.stores.tools.handleKey(event.key)
+    ) {
+        event.preventDefault();
+        event.stopPropagation();
+        root.value
+            ?.querySelector<HTMLElement>('[role="application"]')
+            ?.focus({ preventScroll: true });
+        return;
+    }
     const target = event.target;
     const isEditing =
         target instanceof HTMLElement &&

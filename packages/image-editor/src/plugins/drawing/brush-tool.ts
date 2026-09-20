@@ -10,8 +10,8 @@ import type { StrokeObjectData } from './stroke-data';
 import { STROKE_LAYER_NAME, STROKE_OBJECT_TYPE, opacityFromTransparency } from './stroke-data';
 import { BRUSH_TOOL_ID } from './tool-ids';
 
-/** Допуск упрощения ломаной — четверть толщины штриха. */
-const SIMPLIFY_TOLERANCE_RATIO = 0.25;
+/** Сохраняем контур даже у толстой кисти: погрешность не больше половины пикселя. */
+const SIMPLIFY_TOLERANCE = 0.5;
 
 /**
  * Кисть. Нажатие открывает транзакцию и кладёт штрих новым слоем поверх
@@ -96,10 +96,7 @@ export function brushTool(documentStore: DocumentStore, settings: DrawingSetting
                 previous === undefined
                     ? pointer.point
                     : smoothPoint(previous, pointer.point, settings.smoothing);
-            const simplified = simplifyPoints(
-                [...points, last],
-                stroke.width * SIMPLIFY_TOLERANCE_RATIO,
-            );
+            const simplified = simplifyPoints([...points, last], SIMPLIFY_TOLERANCE);
             const normalized = normalizeStrokePoints(simplified);
             const finished: StrokeObjectData = {
                 ...stroke,

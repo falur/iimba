@@ -16,6 +16,8 @@ import type { StrokeObjectData } from '../src/plugins/drawing/stroke-data';
 import { STROKE_OBJECT_TYPE } from '../src/plugins/drawing/stroke-data';
 import { BRUSH_TOOL_ID, ERASER_TOOL_ID, EYEDROPPER_TOOL_ID } from '../src/plugins/drawing/tool-ids';
 import { useDocumentStore } from '../src/stores/document-store';
+import { useToolStore } from '../src/stores/tool-store';
+import { brushTool } from '../src/plugins/drawing/brush-tool';
 
 beforeEach(() => {
     setActivePinia(createPinia());
@@ -223,4 +225,22 @@ test('панель показывает настройки, действующи
     expect(visibleSettingKeys(ERASER_TOOL_ID)).toEqual(['strokeWidth']);
     expect(visibleSettingKeys(EYEDROPPER_TOOL_ID)).toEqual([]);
     expect(visibleSettingKeys(null)).toEqual([]);
+});
+
+test('Escape выключает инструмент и отменяет незавершённый штрих', () => {
+    const document = useDocumentStore();
+    const tools = useToolStore();
+    tools.register(brushTool(document, settings()));
+    tools.activate(BRUSH_TOOL_ID);
+    tools.pointerDown(pointer(10, 10));
+    tools.pointerMove(pointer(50, 50));
+    expect(document.document.objects).toHaveLength(1);
+    expect(tools.handleKey('Escape')).toBe(true);
+    expect(tools.activeToolId).toBeNull();
+    expect(document.document.objects).toHaveLength(0);
+    expect(document.canUndo).toBe(false);
+    tools.activate(BRUSH_TOOL_ID);
+    expect(tools.handleKey('Escape')).toBe(true);
+    expect(tools.activeToolId).toBeNull();
+    expect(tools.handleKey('Escape')).toBe(false);
 });

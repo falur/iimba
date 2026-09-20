@@ -369,15 +369,10 @@ export class SceneRenderer {
      */
     public handleKey(event: KeyboardEvent): boolean {
         if (this.options.tools.activeToolId !== null) {
-            if (this.options.tools.handleKey(event.key)) {
-                return true;
-            }
-
-            // Инструмент остаётся выбранным: Escape отменяет начатое им
-            // действие, а не сам режим рисования.
             if (event.key === 'Escape') {
-                this.cancelToolAction();
-
+                this.isToolPointerDown = false;
+            }
+            if (this.options.tools.handleKey(event.key)) {
                 return true;
             }
         }

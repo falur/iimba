@@ -35,7 +35,15 @@ function pick(color: string): void {
 
 <template>
     <div :class="props.compact ? 'flex items-center gap-2 text-xs' : 'flex flex-col gap-2 text-xs'">
-        <span class="shrink-0">{{ props.label }}</span>
+        <span class="flex items-center gap-2">
+            {{ props.label }}
+            <span
+                class="size-5 rounded border border-border"
+                :style="{ backgroundColor: props.modelValue }"
+                aria-hidden="true"
+            />
+            <span class="font-mono text-muted-foreground">{{ props.modelValue }}</span>
+        </span>
         <div
             :class="
                 props.compact

@@ -64,6 +64,11 @@ export const useToolStore = defineStore('image-editor-tools', () => {
             registry.doubleClick(pointer);
         },
         handleKey(key: string): boolean {
+            if (key === 'Escape' && registry.activeToolId !== null) {
+                registry.activate(null);
+                sync();
+                return true;
+            }
             return registry.handleKey(key);
         },
         /** Уничтожение редактора: незавершённое действие отменяется, выбора не остаётся. */

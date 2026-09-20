@@ -183,8 +183,8 @@ test('клавиша уходит инструменту, а нерасходо�
     tools.activate('curve');
 
     expect(tools.handleKey('Enter')).toBe(true);
-    expect(tools.handleKey('Escape')).toBe(false);
-    expect(curve.log).toEqual(['key:Enter', 'key:Escape']);
+    expect(tools.handleKey('a')).toBe(false);
+    expect(curve.log).toEqual(['key:Enter', 'key:a']);
 });
 
 test('двойной щелчок достаётся инструменту, который его ждёт', () => {

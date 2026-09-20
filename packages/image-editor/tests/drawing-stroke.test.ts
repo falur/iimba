@@ -323,3 +323,29 @@ test('штрих с прежними данными узел не перестр
 
     expect(setAttrs).toHaveBeenCalledTimes(2);
 });
+
+test.each([8, 100, 200])('кисть толщиной %i сохраняет круг после отпускания', (strokeWidth) => {
+    const store = useDocumentStore();
+    const tool = brushTool(store, settings({ strokeWidth, smoothing: 0 }));
+    const points = Array.from({ length: 181 }, (_, index) => ({
+        x: 200 + 100 * Math.cos((index * Math.PI) / 90),
+        y: 200 + 100 * Math.sin((index * Math.PI) / 90),
+    }));
+    tool.pointerDown(pointer(points[0]!.x, points[0]!.y));
+    for (const point of points.slice(1)) tool.pointerMove(pointer(point.x, point.y));
+    tool.pointerUp(pointer(points[180]!.x, points[180]!.y));
+    const object = store.document.objects[0]!;
+    const contour = unflattenPoints((object.data as StrokeObjectData).points).map((point) => ({
+        x: point.x + object.x,
+        y: point.y + object.y,
+    }));
+    for (let index = 1; index < contour.length; index++) {
+        const a = contour[index - 1]!;
+        const b = contour[index]!;
+        // Проверяем середины сегментов: круг не должен превращаться в многоугольник.
+        const radius = Math.hypot((a.x + b.x) / 2 - 200, (a.y + b.y) / 2 - 200);
+        expect(Math.abs(radius - 100)).toBeLessThanOrEqual(0.5);
+    }
+    store.undo();
+    expect(store.document.objects).toHaveLength(0);
+});

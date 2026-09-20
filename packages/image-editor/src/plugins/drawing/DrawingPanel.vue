@@ -4,6 +4,9 @@ import { useMediaQuery } from '@vueuse/core';
 import { computed } from 'vue';
 import EffectSlider from '../../components/EffectSlider.vue';
 import { useEditorSession } from '../../composables/use-editor-session';
+import { findObject } from '../../core/document';
+import { objectSettingKeys } from './object-settings';
+import DrawingObjectSettings from './DrawingObjectSettings.vue';
 import ColorSwatches from './ColorSwatches.vue';
 import FillSwatches from './FillSwatches.vue';
 import LineStyleSwatches from './LineStyleSwatches.vue';
@@ -40,6 +43,13 @@ const TOOLS = [
     { id: EYEDROPPER_TOOL_ID, title: 'Пипетка', icon: Pipette },
 ];
 
+const editingObject = computed(() => {
+    if (tools.activeToolId !== null) return false;
+    const id = session.stores.selection.singleSelectedId;
+    const object = id === null ? null : findObject(session.stores.document.document, id);
+    return object !== null && objectSettingKeys(object).length > 0;
+});
+
 const shown = computed(() => visibleSettingKeys(tools.activeToolId, props.settings.shapeKind));
 
 function toggle(id: string): void {
@@ -69,6 +79,7 @@ function isShown(key: string): boolean {
 
 <template>
     <div class="flex flex-col gap-5 p-3">
+        <DrawingObjectSettings v-if="editingObject" />
         <section class="flex flex-col gap-2" aria-label="Инструменты рисования">
             <h3 class="text-xs font-medium text-muted-foreground">Инструменты</h3>
             <div class="grid grid-cols-3 gap-2">
@@ -116,8 +127,14 @@ function isShown(key: string): boolean {
             </div>
         </section>
 
+        <ColorSwatches
+            v-if="!editingObject && !isShown('strokeColor')"
+            v-model="props.settings.strokeColor"
+            label="Текущий цвет"
+        />
+
         <section
-            v-if="shown.length > 0"
+            v-if="!editingObject && shown.length > 0"
             class="flex flex-col gap-4"
             aria-label="Настройки инструмента"
         >
@@ -204,8 +221,7 @@ function isShown(key: string): boolean {
 
         <p class="text-xs leading-relaxed text-muted-foreground">
             Нарисованное — обычный слой: его двигают, поворачивают и прячут наравне с картинками и
-            надписями. Escape отменяет начатую линию, а повторный щелчок по инструменту возвращает
-            выделение.
+            надписями. Escape отменяет начатую линию и возвращает режим выделения.
         </p>
     </div>
 </template>

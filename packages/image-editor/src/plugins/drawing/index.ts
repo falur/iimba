@@ -5,7 +5,6 @@ import type { Point } from '../../core/viewport';
 import { brushTool } from './brush-tool';
 import { circleCursor } from './cursors';
 import DrawingPanel from './DrawingPanel.vue';
-import DrawingToolbar from './DrawingToolbar.vue';
 import { eraserTool } from './eraser-tool';
 import { eyedropperTool } from './eyedropper-tool';
 import type { DrawingSettings } from './settings';
@@ -94,12 +93,9 @@ export function drawingPlugin(options: DrawingPluginOptions = {}): EditorPlugin 
                 }),
             );
 
-            for (const objectType of [STROKE_OBJECT_TYPE, SHAPE_OBJECT_TYPE]) {
-                context.registerObjectToolbar({ objectType, controls: DrawingToolbar });
-            }
-
             context.registerPanelTab({
                 id: 'drawing',
+                selectionObjectTypes: [STROKE_OBJECT_TYPE, SHAPE_OBJECT_TYPE],
                 title: 'Рисование',
                 icon: Brush,
                 order: options.order ?? 15,
