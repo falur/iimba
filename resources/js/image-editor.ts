@@ -9,14 +9,22 @@ import {
     generationsPlugin,
     imagePlugin,
     layersPlugin,
+    stockPlugin,
     textPlugin,
     type EditorDocument,
     type EditorPlugin,
 } from '@iimba/image-editor';
 import { createGenerationsAdapter } from './image-editor/adapter';
 import { createGalleryAdapter } from './image-editor/gallery-adapter';
+import { createStockAdapter } from './image-editor/stock-adapter';
 import type { MountSettings, MountSourceImage } from './image-editor/settings';
 import { readMountSettings } from './image-editor/settings';
+
+/** Имя стокового источника: им названа вкладка и подписано происхождение картинок. */
+const STOCK_SOURCE_NAME = 'Pixabay';
+
+/** Адрес источника для строки о происхождении картинок. */
+const STOCK_SOURCE_URL = 'https://pixabay.com';
 
 /**
  * Скрипт раздела редактора: читает настройки монтирования с контейнера
@@ -43,6 +51,12 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
         text: () => textPlugin(),
         draw: () => drawingPlugin(),
         image: () => imagePlugin({ adapter: createGalleryAdapter({ csrfToken }) }),
+        stock: () =>
+            stockPlugin({
+                adapter: createStockAdapter({ csrfToken }),
+                sourceName: STOCK_SOURCE_NAME,
+                sourceUrl: STOCK_SOURCE_URL,
+            }),
         layers: () => layersPlugin(),
         canvas_size: () => canvasSizePlugin(),
         export: () => exportPlugin(),

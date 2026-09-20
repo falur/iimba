@@ -260,6 +260,38 @@ export {
     runStateOf,
     shouldPollGeneration,
 } from './plugins/generations';
+export type { StockPluginOptions } from './plugins/stock';
+export { stockPlugin } from './plugins/stock';
+export type {
+    StockAdapter,
+    StockImage,
+    StockImageOrder,
+    StockImagePage,
+    StockImageType,
+    StockImportOutcome,
+    StockPages,
+    StockSearchRequest,
+    StockState,
+} from './plugins/stock';
+export {
+    DEFAULT_STOCK_ORDER,
+    STOCK_IMAGE_ORDERS,
+    STOCK_IMAGE_TYPES,
+    STOCK_ORDER_LABELS,
+    STOCK_QUERY_ROOT,
+    STOCK_STALE_TIME_MS,
+    STOCK_TYPE_LABELS,
+    createStockState,
+    flattenStockPages,
+    importAndInsertStockImage,
+    importStockImage,
+    isSearchPending,
+    normalizeStockQuery,
+    previousStockPages,
+    stockPageQuery,
+    stockQueryKey,
+    stockRefusal,
+} from './plugins/stock';
 export type { CanvasDropPayload } from './core/events';
 export type { EditorSession } from './session';
 export { editorSessionKey } from './session';

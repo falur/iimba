@@ -62,6 +62,16 @@ test('синхронная очередь срока возврата не им�
     expect(app(VerifyConfiguration::class)->handle())->toBeEmpty();
 });
 
+test('ожидание места в окне стока длиннее предела времени выполнения запроса обнаруживается', function (): void {
+    Config::set('pixabay.rate.wait_budget', 600);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('pixabay.rate.wait_budget')
+        ->and($issues[0]->problem)->toContain('до разрыва соединения');
+});
+
 test('команда сообщает о согласованных настройках успехом', function (): void {
     $this->artisan('config:verify')
         ->expectsOutputToContain('Настройки согласованы.')

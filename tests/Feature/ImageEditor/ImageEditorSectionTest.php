@@ -8,6 +8,7 @@ use App\Livewire\ImageEditor\ImageEditor;
 use App\Models\ImageGeneration;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -67,9 +68,27 @@ test('раздел открывается отдельным адресом и �
     ])
         ->and($settings->sourceImage)->toBeNull();
 
+    // Ключа доступа к стоку в тестовом окружении нет, поэтому вкладки стока
+    // в составе плагинов тоже нет.
+    expect($settings->plugins)->not->toContain(ImageEditorPlugin::Stock);
+
     // Холст получает весь экран: ни шапки, ни подвала на странице нет.
     $response->assertDontSee(route('prices'), escape: false)
         ->assertDontSee(route('contacts'), escape: false);
+});
+
+test('вкладка стока появляется только с заданным ключом доступа', function (): void {
+    Config::set('pixabay.key', 'test-key');
+
+    $settings = Livewire::actingAs(editorSectionUser())->test(ImageEditor::class)->instance()->mountSettings();
+
+    expect($settings->plugins)->toContain(ImageEditorPlugin::Stock);
+
+    Config::set('pixabay.key', '');
+
+    $withoutKey = Livewire::actingAs(editorSectionUser())->test(ImageEditor::class)->instance()->mountSettings();
+
+    expect($withoutKey->plugins)->not->toContain(ImageEditorPlugin::Stock);
 });
 
 test('исходная генерация попадает в настройки монтирования адресом и сторонами', function (): void {

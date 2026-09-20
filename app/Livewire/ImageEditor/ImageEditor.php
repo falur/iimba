@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Livewire\ImageEditor;
 
 use App\Actions\Image\DescribeImageGeneration;
+use App\Actions\Image\ListImageEditorPlugins;
 use App\Data\ImageEditor\ImageEditorMountData;
 use App\Data\ImageEditor\ImageGenerationImageData;
-use App\Enums\ImageEditorPlugin;
 use App\Models\ImageGeneration;
 use App\Models\User;
 use Illuminate\Contracts\Auth\Guard;
@@ -35,14 +35,20 @@ final class ImageEditor extends Component
 
     private DescribeImageGeneration $describeImageGeneration;
 
+    private ListImageEditorPlugins $listImageEditorPlugins;
+
     /**
      * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет,
      * а вычисляемым свойствам контейнер аргументы не передаёт.
      */
-    public function boot(Guard $guard, DescribeImageGeneration $describeImageGeneration): void
-    {
+    public function boot(
+        Guard $guard,
+        DescribeImageGeneration $describeImageGeneration,
+        ListImageEditorPlugins $listImageEditorPlugins,
+    ): void {
         $this->guard = $guard;
         $this->describeImageGeneration = $describeImageGeneration;
+        $this->listImageEditorPlugins = $listImageEditorPlugins;
     }
 
     /**
@@ -84,7 +90,7 @@ final class ImageEditor extends Component
     public function mountSettings(): ImageEditorMountData
     {
         return new ImageEditorMountData(
-            plugins: ImageEditorPlugin::firstMilestone(),
+            plugins: $this->listImageEditorPlugins->handle(),
             sourceImage: $this->sourceImage(),
         );
     }

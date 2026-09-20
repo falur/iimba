@@ -7,8 +7,10 @@ namespace App\Providers;
 use App\Integrations\Contracts\ChatProvider;
 use App\Integrations\Contracts\MediaProvider;
 use App\Integrations\Contracts\PaymentProvider;
+use App\Integrations\Contracts\StockImageProvider;
 use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
+use App\Integrations\Pixabay\PixabayStockImageProvider;
 use App\Integrations\YooKassa\YooKassaPaymentProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
@@ -99,6 +101,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(abstract: ChatProvider::class, concrete: OpenRouterChatProvider::class);
         $this->app->bind(abstract: MediaProvider::class, concrete: FalMediaProvider::class);
         $this->app->bind(abstract: PaymentProvider::class, concrete: YooKassaPaymentProvider::class);
+        $this->app->bind(abstract: StockImageProvider::class, concrete: PixabayStockImageProvider::class);
     }
 
     /**

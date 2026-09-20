@@ -11,6 +11,8 @@ use App\Http\Controllers\ImageEditor\ImageGenerationPriceController;
 use App\Http\Controllers\ImageEditor\ImageGenerationStartController;
 use App\Http\Controllers\ImageEditor\ImageGenerationStatusController;
 use App\Http\Controllers\ImageEditor\ImageModelsController;
+use App\Http\Controllers\ImageEditor\StockImageImportController;
+use App\Http\Controllers\ImageEditor\StockImageListController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
 use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
@@ -91,5 +93,10 @@ Route::middleware('auth')->group(function (): void {
             ->name('gallery-images.store');
         Route::delete(uri: '/gallery-images/{media}', action: GalleryImageDeleteController::class)
             ->name('gallery-images.destroy');
+
+        Route::get(uri: '/stock-images', action: StockImageListController::class)
+            ->name('stock-images.index');
+        Route::post(uri: '/gallery-images/from-stock', action: StockImageImportController::class)
+            ->name('gallery-images.from-stock');
     });
 });

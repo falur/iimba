@@ -87,6 +87,12 @@ class User extends Authenticatable implements HasMedia, HasName
     /** Свойство медиа с высотой хранимой картинки в пикселях. */
     public const string GALLERY_HEIGHT_PROPERTY = 'height';
 
+    /** Свойство медиа с адресом страницы-источника картинки, пришедшей не с устройства. */
+    public const string GALLERY_SOURCE_URL_PROPERTY = 'source_url';
+
+    /** Свойство медиа с именем автора картинки, пришедшей не с устройства. */
+    public const string GALLERY_AUTHOR_PROPERTY = 'author';
+
     /**
      * Get the attributes that should be cast.
      *
