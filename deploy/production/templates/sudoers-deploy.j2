@@ -1,3 +1,13 @@
-# Пользователю выката разрешено управлять только окружением приложения
-# и только этими командами. Ничего другого от имени root он не делает.
+# Пользователю выката разрешено управлять только окружением приложения и перезагружать
+# фронт. Ничего другого от имени root он не делает: ни конфигурацию фронта, ни почту,
+# ни сам пакет Angie он не трогает — ими владеет плейбук.
 {{ deploy_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl start iimba.service, /usr/bin/systemctl stop iimba.service, /usr/bin/systemctl restart iimba.service, /usr/bin/systemctl status iimba.service, /usr/bin/systemctl is-active iimba.service
+
+# Разбор конфигурации фронта. Он обязателен до перезагрузки: `systemctl reload` отвечает
+# успехом и тогда, когда мастер отверг новую конфигурацию и остался на прежней, — и тогда
+# переключение цвета молча не случилось бы.
+{{ deploy_user }} ALL=(root) NOPASSWD: /usr/sbin/angie -t
+
+# Перезагрузка фронта: ею применяется переключение цвета, и начатые запросы дорабатывают
+# прежние обработчики.
+{{ deploy_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl reload angie.service

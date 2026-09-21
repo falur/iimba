@@ -1,8 +1,15 @@
 ---
 # Первичная настройка рабочего сервера: от голой системы до состояния, в котором
-# на неё можно выкатывать. Плейбук идемпотентен и секретов не содержит — адрес,
-# имя пользователя выката, его открытые ключи и домен приходят переменными
-# инвентаря, а настоящий инвентарь в репозиторий не попадает.
+# на неё можно выкатывать. Плейбук идемпотентен и секретов не содержит — адрес
+# сервера, открытые ключи пользователя выката, домен и почта для центра сертификации
+# приходят переменными инвентаря, а настоящий инвентарь в репозиторий не попадает.
+#
+# Всё остальное задаётся `vars:` ниже и инвентарём не настраивается: переменные игры
+# в Ansible старше инвентарных, и одноимённая запись в инвентаре молча не сработала бы.
+#
+# Плейбук владеет всем, что переживает выкат: машиной, сетью окружения, фронтом
+# с его конфигурацией и почтой домена. Репозиторий кода владеет только сменной
+# частью — цветом релиза, — и постоянного слоя в нём не остаётся.
 #
 # Запуск: ansible-playbook -i inventory.yml playbook.yml
 
@@ -16,7 +23,22 @@
     newline: "\n"
     deploy_root: /srv/iimba
     deploy_user: deploy
+    # Почта живёт вне дерева выката: уборка релизов её не касается, а сама она
+    # переживает смену версии.
+    mail_root: /srv/iimba-mail
     server_timezone: Europe/Moscow
+    # Сеть окружения: её имя и разметку знает описание цвета.
+    docker_network: iimba
+    docker_network_subnet: 10.20.0.0/24
+    docker_network_gateway: 10.20.0.1
+    docker_network_ip_range: 10.20.0.128/25
+    # Закреплённые адреса веб-серверов цветов. Их же подставляет описание цвета
+    # при запуске, и на них переключается апстрим фронта.
+    color_web_addresses:
+      blue: 10.20.0.2
+      green: 10.20.0.3
+    # Цвет, на который смотрит апстрим фронта до первого выката.
+    first_color: blue
     swap_size_mb: 2048
     # Наружу открыто ровно то, что перечислено в контракте плана: доступ по SSH,
     # проверка владения доменом и HTTPS, почта домена и агент мониторинга хостера.
@@ -31,6 +53,17 @@
     - name: Перечитать описание служб
       ansible.builtin.systemd_service:
         daemon_reload: true
+
+    # Перезагрузка, а не перезапуск: начатые запросы дорабатывают прежние обработчики.
+    - name: Перечитать конфигурацию фронта
+      ansible.builtin.systemd_service:
+        name: angie.service
+        state: reloaded
+
+    - name: Перезапустить почту
+      ansible.builtin.systemd_service:
+        name: iimba-mail.service
+        state: restarted
 
   tasks:
     - name: Задать часовой пояс сервера
@@ -89,11 +122,69 @@
         enabled: true
         state: started
 
+    # Фронт ставится пакетом, а не приезжает контейнером с релизом: он держит порты,
+    # сертификат и перевод на HTTPS и переживает каждый выкат. Версия не закрепляется —
+    # сторонний репозиторий не обновляется автоматической установкой обновлений
+    # безопасности Ubuntu, а обратному прокси без прикладной логики исправления полезны.
+    - name: Положить ключ репозитория Angie
+      ansible.builtin.get_url:
+        url: https://angie.software/keys/angie-signing.gpg
+        dest: /etc/apt/keyrings/angie-signing.gpg
+        mode: '0644'
+
+    - name: Подключить репозиторий Angie
+      ansible.builtin.deb822_repository:
+        name: angie
+        types: [deb]
+        uris: 'https://download.angie.software/angie/{{ ansible_facts.distribution | lower }}/{{ ansible_facts.distribution_version }}'
+        suites: ['{{ ansible_facts.distribution_release }}']
+        components: [main]
+        signed_by: /etc/apt/keyrings/angie-signing.gpg
+        state: present
+
+    # Клиент ACME входит в сам пакет: сборка собрана с `--with-http_acme_module`,
+    # отдельного модуля ставить не нужно.
+    - name: Поставить Angie
+      ansible.builtin.apt:
+        name: angie
+        state: present
+        update_cache: true
+
+    # Сеть окружения не принадлежит ни одному compose-проекту: в ней одновременно
+    # живут почта и оба цвета релиза, и смена версии её не пересоздаёт. Заводится она
+    # голым `docker network create`, чтобы плейбуку не понадобилась ещё одна коллекция
+    # Ansible; повторный прогон её не трогает. Мост маршрутизируется с хоста, поэтому
+    # фронт доходит до цвета, а цвет портов наружу не открывает.
+    - name: Узнать, заведена ли сеть окружения
+      ansible.builtin.command:
+        cmd: 'docker network inspect {{ docker_network }}'
+      register: environment_network
+      changed_when: false
+      failed_when: false
+
+    # Адреса цветов закреплены за ними и лежат вне диапазона, из которого Docker
+    # раздаёт адреса остальным: иначе их занял бы контейнер, стартовавший раньше.
+    - name: Завести сеть окружения
+      ansible.builtin.command:
+        cmd: >-
+          docker network create {{ docker_network }}
+          --driver bridge
+          --subnet {{ docker_network_subnet }}
+          --gateway {{ docker_network_gateway }}
+          --ip-range {{ docker_network_ip_range }}
+      when: environment_network.rc != 0
+
+    # Группа `docker` нужна для управления контейнерами цвета, `systemd-journal` —
+    # для чтения журнала службы фронта без прав root: в нём видно, почему служба
+    # не поднялась. Сами ошибки веб-сервера лежат в `/var/log/angie/error.log`,
+    # и его пакет открывает на чтение всем — отдельного права на файл не нужно.
     - name: Завести пользователя выката
       ansible.builtin.user:
         name: '{{ deploy_user }}'
         shell: /bin/bash
-        groups: docker
+        groups:
+          - docker
+          - systemd-journal
         append: true
         create_home: true
 
@@ -115,8 +206,85 @@
       loop:
         - '{{ deploy_root }}'
         - '{{ deploy_root }}/releases'
+        # Цветные ссылки на релизы: по ним читаются активный цвет, его версия
+        # и версия второго цвета, на которую откатываются.
+        - '{{ deploy_root }}/colors'
         - '{{ deploy_root }}/shared'
         - '{{ deploy_root }}/shared/certs'
+
+    # Конфигурация сайта из поставки перехватывала бы обращения с чужим именем узла
+    # и открывала бы страницу состояния на петле.
+    - name: Убрать конфигурацию сайта из поставки Angie
+      ansible.builtin.file:
+        path: /etc/angie/http.d/default.conf
+        state: absent
+      notify: Перечитать конфигурацию фронта
+
+    - name: Положить конфигурацию фронта
+      ansible.builtin.template:
+        src: angie-iimba.conf.j2
+        dest: /etc/angie/http.d/iimba.conf
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Перечитать конфигурацию фронта
+
+    # Файл активного цвета создаётся один раз: содержимым владеет сценарий выката,
+    # и повторный прогон плейбука иначе сбрасывал бы активный цвет на первый.
+    - name: Создать включаемый файл активного цвета
+      ansible.builtin.template:
+        src: angie-upstream.inc.j2
+        dest: /etc/angie/http.d/upstream.inc
+        force: false
+      notify: Перечитать конфигурацию фронта
+
+    # Права на него закрепляются на каждом прогоне: переключение цвета — единственное,
+    # что пользователю выката разрешено писать в конфигурацию фронта.
+    - name: Отдать файл активного цвета пользователю выката
+      ansible.builtin.file:
+        path: /etc/angie/http.d/upstream.inc
+        owner: '{{ deploy_user }}'
+        group: '{{ deploy_user }}'
+        mode: '0644'
+
+    - name: Включить фронт и его автозапуск
+      ansible.builtin.systemd_service:
+        name: angie.service
+        enabled: true
+        state: started
+
+    - name: Завести каталог почтовой службы
+      ansible.builtin.file:
+        path: '{{ mail_root }}'
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Положить описание почтовой службы
+      ansible.builtin.template:
+        src: mail-compose.yaml.j2
+        dest: '{{ mail_root }}/compose.yaml'
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Перезапустить почту
+
+    - name: Поставить описание службы почты
+      ansible.builtin.template:
+        src: iimba-mail.service.j2
+        dest: /etc/systemd/system/iimba-mail.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Перечитать описание служб
+
+    - name: Включить почту и её автозапуск
+      ansible.builtin.systemd_service:
+        name: iimba-mail.service
+        enabled: true
+        state: started
+        daemon_reload: true
 
     - name: Создать файл подкачки
       ansible.builtin.command:
