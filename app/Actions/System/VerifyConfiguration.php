@@ -12,6 +12,7 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\PruneBotUpdates;
 use App\Actions\Telegram\SendBotMessage;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
@@ -50,6 +51,7 @@ final class VerifyConfiguration
         ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
         ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
         SendBotMessage::JOB_TIMEOUT_SECONDS,
+        PruneBotUpdates::JOB_TIMEOUT_SECONDS,
     ];
 
     public function __construct(private readonly Config $config) {}
@@ -248,6 +250,12 @@ final class VerifyConfiguration
                 setting: 'App\\Actions\\Billing\\ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS',
                 jobTimeout: ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
                 uniqueFor: ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'уборки обновлений телеграм-бота',
+                setting: 'App\\Actions\\Telegram\\PruneBotUpdates::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: PruneBotUpdates::JOB_TIMEOUT_SECONDS,
+                uniqueFor: PruneBotUpdates::JOB_UNIQUE_FOR_SECONDS,
             ),
         ];
     }

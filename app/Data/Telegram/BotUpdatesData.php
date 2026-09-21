@@ -8,17 +8,14 @@ use Spatie\LaravelData\Data;
 
 /**
  * Порция обновлений, забранная у Telegram опросом. Приложению интересны
- * не все виды обновлений, поэтому разобранных здесь может быть меньше,
- * чем пришло, — а отметку продолжения двигают все пришедшие.
+ * не все виды обновлений, но записываются и подтверждаются все пришедшие:
+ * неразобранный вид тоже считается полученным, иначе Telegram отдавал бы
+ * его снова и снова.
  */
 final class BotUpdatesData extends Data
 {
     /**
-     * @param  array<int, BotUpdateData>  $updates  разобранные обновления в порядке их получения
-     * @param  int|null  $nextOffset  с какого номера спрашивать дальше; `null` — порция пуста
+     * @param  array<int, ReceivedBotUpdateData>  $updates  пришедшие обновления в порядке их получения
      */
-    public function __construct(
-        public array $updates,
-        public ?int $nextOffset,
-    ) {}
+    public function __construct(public array $updates) {}
 }

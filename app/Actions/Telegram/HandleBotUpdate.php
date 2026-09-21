@@ -11,8 +11,6 @@ use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Support\MiniAppLink;
 use App\Support\TelegramLinkTokens;
-use Illuminate\Config\Repository as Config;
-use Illuminate\Contracts\Cache\Repository as Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -20,8 +18,9 @@ use Lorisleiva\Actions\Concerns\AsAction;
  * аккаунт и заметить, что его убрали из личного чата, — больше ничего.
  *
  * Ответное сообщение каждого случая уходит той же очередью, что и остальные
- * сообщения бота: обновление обязано получить ответ сразу, иначе Telegram
- * повторит его, а подключение к этой минуте уже сделано.
+ * сообщения бота. Повторно пришедшее обновление сюда не доходит вовсе: его
+ * отбрасывает уникальность номера при записи, — поэтому от лавины ответов
+ * разбор ничем не прикрывается.
  */
 final class HandleBotUpdate
 {
@@ -36,16 +35,11 @@ final class HandleBotUpdate
     /** Подпись кнопки открытия встроенного приложения. */
     private const string ENTRY_BUTTON_LABEL = 'Открыть кабинет';
 
-    /** Ключ паузы между ответами одному человеку. */
-    private const string COOLDOWN_KEY = 'telegram:bot:answered:';
-
     public function __construct(
         private readonly TelegramLinkTokens $linkTokens,
         private readonly LinkTelegramAccount $linkTelegramAccount,
         private readonly SendBotMessage $sendBotMessage,
         private readonly MiniAppLink $miniAppLink,
-        private readonly Cache $cache,
-        private readonly Config $config,
     ) {}
 
     public function handle(BotUpdateData $update): void
@@ -65,12 +59,6 @@ final class HandleBotUpdate
      */
     private function start(BotUpdateData $update): void
     {
-        // Пауза проверяется до обмена токена: иначе придержанный запуск сжёг бы
-        // ссылку, ничего не подключив.
-        if (! $this->isAnswerAllowed($update->identity->telegramUserId)) {
-            return;
-        }
-
         $account = $update->startToken === null ? null : $this->accountOf($update->startToken);
 
         if (! $account instanceof User) {
@@ -85,20 +73,6 @@ final class HandleBotUpdate
             account: $account,
             identity: $update->identity,
             confirmationText: self::LINKED,
-        );
-    }
-
-    /**
-     * Не слишком ли часто бот отвечает этому человеку. Страховка от лавины:
-     * сбой доставки, из-за которого одно и то же обращение разбирается
-     * по кругу, не должен заваливать человека сообщениями.
-     */
-    private function isAnswerAllowed(int $telegramUserId): bool
-    {
-        return $this->cache->add(
-            key: self::COOLDOWN_KEY.$telegramUserId,
-            value: true,
-            ttl: $this->config->integer('telegram.reply_cooldown_seconds'),
         );
     }
 
