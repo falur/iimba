@@ -17,9 +17,11 @@ final class ImageEditorMountData extends Data
     /**
      * @param  array<int, ImageEditorPlugin>  $plugins  состав плагинов редактора
      * @param  ImageGenerationImageData|null  $sourceImage  изображение, с которого начинается документ
+     * @param  string|null  $newProjectName  имя проекта, который нужно завести из этого документа
      */
     public function __construct(
         public array $plugins,
         public ?ImageGenerationImageData $sourceImage,
+        public ?string $newProjectName,
     ) {}
 }

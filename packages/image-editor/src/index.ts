@@ -292,6 +292,37 @@ export {
     stockQueryKey,
     stockRefusal,
 } from './plugins/stock';
+export type { ProjectsPluginOptions } from './plugins/projects';
+export { projectsPlugin } from './plugins/projects';
+export type {
+    Autosave,
+    AutosaveOptions,
+    Defer,
+    EditorProject,
+    ProjectDocument,
+    ProjectPage,
+    ProjectSaveState,
+    ProjectSaved,
+    ProjectsAdapter,
+    ProjectsSession,
+    ProjectsSessionOptions,
+    ProjectsState,
+} from './plugins/projects';
+export {
+    DEFAULT_AUTOSAVE_DELAY_MS,
+    PROJECTS_QUERY_ROOT,
+    PROJECT_SAVE_LABELS,
+    UNTITLED_PROJECT_NAME,
+    createAutosave,
+    createProjectsSession,
+    createProjectsState,
+    flattenProjectPages,
+    formatUpdatedAt,
+    freshestProject,
+    projectsPageQuery,
+    projectsQueryKey,
+    refreshProjects,
+} from './plugins/projects';
 export type { CanvasDropPayload } from './core/events';
 export type { EditorSession } from './session';
 export { editorSessionKey } from './session';

@@ -1,10 +1,13 @@
 import type { QueryClient } from '@tanstack/vue-query';
 import type { Component } from 'vue';
 import type { CanvasTool } from './canvas-tools';
+import type { EditorDocument } from './document';
 import type { EditorEventHandler, EditorEventMap } from './events';
 import { EditorEventBus } from './events';
 import type { SceneObjectType } from './object-types';
 import { SceneObjectTypeRegistry } from './object-types';
+import type { DeserializationResult, SerializedDocument } from './serialization';
+import { deserializeDocument, serializeDocument } from './serialization';
 import type { Point } from './viewport';
 import type { ExportOptions } from '../renderer/scene-renderer';
 import type { DocumentStore } from '../stores/document-store';
@@ -77,6 +80,18 @@ export interface EditorContext {
      * точки холста или холст ещё не смонтирован.
      */
     pickColor(point: Point): string | null;
+    /**
+     * Привести документ к виду, пригодному для JSON. Данные каждого объекта
+     * сохраняет его тип, поэтому реестр типов остаётся внутри ядра: плагину,
+     * который хранит сцену, нужен сохранённый документ, а не доступ к чужим
+     * регистрациям.
+     */
+    serializeDocument(document: EditorDocument): SerializedDocument;
+    /**
+     * Разобрать сохранённый документ. Незнакомый тип объекта разбор не рушит:
+     * объект отбрасывается, а причина приходит предупреждением.
+     */
+    parseDocument(raw: unknown): DeserializationResult;
     registerObjectType(type: SceneObjectType): void;
     /**
      * Зарегистрировать инструмент холста. Пока он выбран, ввод холста идёт
@@ -203,6 +218,8 @@ export class PluginRegistry {
             },
             exportImage: (exportOptions) => this.snapshot(exportOptions),
             pickColor: (point) => this.readColor(point),
+            serializeDocument: (document) => serializeDocument(document, this.objectTypes),
+            parseDocument: (raw) => deserializeDocument(raw, this.objectTypes),
             registerObjectType: (type) => {
                 teardowns.push(this.objectTypes.register(type));
             },

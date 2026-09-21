@@ -9,10 +9,19 @@ export interface MountSourceImage {
 export interface MountSettings {
     readonly plugins: readonly string[];
     readonly sourceImage: MountSourceImage | null;
+    /**
+     * Имя проекта, который нужно завести из смонтированного документа;
+     * `null` — работу выбирают сами проекты.
+     */
+    readonly newProjectName: string | null;
 }
 
 /** Настройки, с которыми редактор открывается без данных страницы. */
-export const EMPTY_MOUNT_SETTINGS: MountSettings = { plugins: [], sourceImage: null };
+export const EMPTY_MOUNT_SETTINGS: MountSettings = {
+    plugins: [],
+    sourceImage: null,
+    newProjectName: null,
+};
 
 /**
  * Прочитать настройки монтирования с контейнера. Они приходят data-атрибутом,
@@ -34,11 +43,16 @@ export function readMountSettings(container: HTMLElement): MountSettings {
             return EMPTY_MOUNT_SETTINGS;
         }
 
-        const value = parsed as { plugins?: unknown; sourceImage?: unknown };
+        const value = parsed as {
+            plugins?: unknown;
+            sourceImage?: unknown;
+            newProjectName?: unknown;
+        };
 
         return {
             plugins: Array.isArray(value.plugins) ? value.plugins.filter(isNonEmptyString) : [],
             sourceImage: readSourceImage(value.sourceImage),
+            newProjectName: isNonEmptyString(value.newProjectName) ? value.newProjectName : null,
         };
     } catch {
         return EMPTY_MOUNT_SETTINGS;

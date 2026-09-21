@@ -11,6 +11,12 @@ use App\Http\Controllers\ImageEditor\ImageGenerationPriceController;
 use App\Http\Controllers\ImageEditor\ImageGenerationStartController;
 use App\Http\Controllers\ImageEditor\ImageGenerationStatusController;
 use App\Http\Controllers\ImageEditor\ImageModelsController;
+use App\Http\Controllers\ImageEditor\ProjectCreateController;
+use App\Http\Controllers\ImageEditor\ProjectDeleteController;
+use App\Http\Controllers\ImageEditor\ProjectListController;
+use App\Http\Controllers\ImageEditor\ProjectRenameController;
+use App\Http\Controllers\ImageEditor\ProjectSaveController;
+use App\Http\Controllers\ImageEditor\ProjectShowController;
 use App\Http\Controllers\ImageEditor\StockImageImportController;
 use App\Http\Controllers\ImageEditor\StockImageListController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
@@ -98,5 +104,18 @@ Route::middleware('auth')->group(function (): void {
             ->name('stock-images.index');
         Route::post(uri: '/gallery-images/from-stock', action: StockImageImportController::class)
             ->name('gallery-images.from-stock');
+
+        Route::get(uri: '/projects', action: ProjectListController::class)
+            ->name('projects.index');
+        Route::post(uri: '/projects', action: ProjectCreateController::class)
+            ->name('projects.store');
+        Route::get(uri: '/projects/{project}', action: ProjectShowController::class)
+            ->name('projects.show');
+        Route::put(uri: '/projects/{project}', action: ProjectSaveController::class)
+            ->name('projects.update');
+        Route::patch(uri: '/projects/{project}', action: ProjectRenameController::class)
+            ->name('projects.rename');
+        Route::delete(uri: '/projects/{project}', action: ProjectDeleteController::class)
+            ->name('projects.destroy');
     });
 });

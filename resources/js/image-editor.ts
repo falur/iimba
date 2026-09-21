@@ -9,6 +9,7 @@ import {
     generationsPlugin,
     imagePlugin,
     layersPlugin,
+    projectsPlugin,
     stockPlugin,
     textPlugin,
     type EditorDocument,
@@ -16,6 +17,7 @@ import {
 } from '@iimba/image-editor';
 import { createGenerationsAdapter } from './image-editor/adapter';
 import { createGalleryAdapter } from './image-editor/gallery-adapter';
+import { createProjectsAdapter } from './image-editor/projects-adapter';
 import { createStockAdapter } from './image-editor/stock-adapter';
 import type { MountSettings, MountSourceImage } from './image-editor/settings';
 import { readMountSettings } from './image-editor/settings';
@@ -39,6 +41,11 @@ if (container !== null) {
     createEditor(container, {
         plugins: pluginsOf(settings),
         document: documentOf(settings.sourceImage),
+        // Сцену держат проекты, поэтому черновик браузера выключен передачей
+        // пустого хранилища: иначе одна и та же работа лежала бы в двух местах
+        // сразу, и было бы неясно, какое из них источник истины. Сам код
+        // черновика остаётся в пакете возможностью для встраивания без сервера.
+        draftStorage: null,
     });
 }
 
@@ -47,6 +54,11 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
     const csrfToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 
     const factories: Record<string, () => EditorPlugin> = {
+        projects: () =>
+            projectsPlugin({
+                adapter: createProjectsAdapter({ csrfToken }),
+                newProjectName: settings.newProjectName ?? undefined,
+            }),
         generations: () => generationsPlugin({ adapter: createGenerationsAdapter({ csrfToken }) }),
         text: () => textPlugin(),
         draw: () => drawingPlugin(),
@@ -70,8 +82,9 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
 
 /**
  * Документ, с которого начинается работа. Приход из истории изображений кладёт
- * исходную генерацию первым объектом холста; без неё черновик прошлого захода
- * предлагается редактором самим.
+ * исходную генерацию первым объектом холста, и из этого документа плагин
+ * проектов заводит новый проект; без неё документ выбирают проекты — они
+ * открывают самую свежую работу пользователя.
  */
 function documentOf(sourceImage: MountSourceImage | null): EditorDocument | undefined {
     if (sourceImage === null) {

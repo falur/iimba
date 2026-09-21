@@ -58,6 +58,7 @@ test('раздел открывается отдельным адресом и �
     $settings = Livewire::actingAs(editorSectionUser())->test(ImageEditor::class)->instance()->mountSettings();
 
     expect($settings->plugins)->toBe([
+        ImageEditorPlugin::Projects,
         ImageEditorPlugin::CanvasSize,
         ImageEditorPlugin::Layers,
         ImageEditorPlugin::Image,
@@ -66,7 +67,10 @@ test('раздел открывается отдельным адресом и �
         ImageEditorPlugin::Export,
         ImageEditorPlugin::Generations,
     ])
-        ->and($settings->sourceImage)->toBeNull();
+        ->and($settings->sourceImage)->toBeNull()
+        // Обычный вход именем нового проекта не сопровождается: работу
+        // выбирают сами проекты — открывается самая свежая.
+        ->and($settings->newProjectName)->toBeNull();
 
     // Ключа доступа к стоку в тестовом окружении нет, поэтому вкладки стока
     // в составе плагинов тоже нет.
@@ -106,7 +110,9 @@ test('исходная генерация попадает в настройки
 
     expect($settings->sourceImage?->width)->toBe(1024)
         ->and($settings->sourceImage?->height)->toBe(768)
-        ->and($settings->sourceImage?->url)->toBe($generation->resultImages()->first()?->getUrl());
+        ->and($settings->sourceImage?->url)->toBe($generation->resultImages()->first()?->getUrl())
+        // Приход из истории заводит проект сразу, и имя ему даёт страница.
+        ->and($settings->newProjectName)->toBe(sprintf('Изображение от %s', now()->format('d.m.Y')));
 
     $this->actingAs($user)
         ->get(route('image-editor', ['source' => $generation->id]))
@@ -140,7 +146,8 @@ test('своя генерация без готового результата �
         ->instance()
         ->mountSettings();
 
-    expect($settings->sourceImage)->toBeNull();
+    expect($settings->sourceImage)->toBeNull()
+        ->and($settings->newProjectName)->toBeNull();
 });
 
 test('готовая генерация ведёт в редактор из истории и из деталей', function (): void {

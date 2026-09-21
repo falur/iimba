@@ -116,14 +116,24 @@ test('настройки монтирования читаются с конте
     const container = document.createElement('div');
 
     container.dataset.settings = JSON.stringify({
-        plugins: ['generations', 'text', ''],
+        plugins: ['projects', 'generations', 'text', ''],
         sourceImage: { url: 'https://storage.test/result.png', width: 1024, height: 768 },
+        newProjectName: 'Изображение от 21.09.2026',
     });
 
     const settings = readMountSettings(container);
 
-    expect(settings.plugins).toEqual(['generations', 'text']);
+    expect(settings.plugins).toEqual(['projects', 'generations', 'text']);
     expect(settings.sourceImage).toEqual({ url: 'https://storage.test/result.png', width: 1024, height: 768 });
+    expect(settings.newProjectName).toBe('Изображение от 21.09.2026');
+});
+
+test('без имени нового проекта работу выбирают сами проекты', () => {
+    const container = document.createElement('div');
+
+    container.dataset.settings = JSON.stringify({ plugins: ['projects'] });
+
+    expect(readMountSettings(container).newProjectName).toBeNull();
 });
 
 test('испорченные настройки монтирования открывают редактор пустым', () => {
@@ -131,11 +141,19 @@ test('испорченные настройки монтирования отк�
 
     container.dataset.settings = '{не json';
 
-    expect(readMountSettings(container)).toEqual({ plugins: [], sourceImage: null });
+    expect(readMountSettings(container)).toEqual({
+        plugins: [],
+        sourceImage: null,
+        newProjectName: null,
+    });
 
     delete container.dataset.settings;
 
-    expect(readMountSettings(container)).toEqual({ plugins: [], sourceImage: null });
+    expect(readMountSettings(container)).toEqual({
+        plugins: [],
+        sourceImage: null,
+        newProjectName: null,
+    });
 });
 
 test('исходное изображение без сторон приходит без них, а не с нулями', () => {

@@ -12,6 +12,9 @@ namespace App\Enums;
  */
 enum ImageEditorPlugin: string
 {
+    /** Проекты пользователя: список работ, переход между ними и сохранение сцены. */
+    case Projects = 'projects';
+
     /** Размер холста: пресеты и произвольные стороны. */
     case CanvasSize = 'canvas_size';
 

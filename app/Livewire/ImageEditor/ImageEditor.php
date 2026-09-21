@@ -83,15 +83,22 @@ final class ImageEditor extends Component
 
     /**
      * Настройки монтирования: состав плагинов и, если пришла исходная генерация,
-     * адрес и стороны её изображения. Своя генерация без готового результата
-     * раздел не закрывает — редактор открывается с пустым холстом.
+     * адрес и стороны её изображения вместе с именем проекта, который нужно
+     * завести из этого документа. Своя генерация без готового результата
+     * раздел не закрывает — редактор открывается с пустым холстом и открывает
+     * последнюю работу пользователя, как и обычный вход.
      */
     #[Computed]
     public function mountSettings(): ImageEditorMountData
     {
+        $sourceImage = $this->sourceImage();
+
         return new ImageEditorMountData(
             plugins: $this->listImageEditorPlugins->handle(),
-            sourceImage: $this->sourceImage(),
+            sourceImage: $sourceImage,
+            newProjectName: $sourceImage instanceof ImageGenerationImageData
+                ? sprintf('Изображение от %s', now()->format('d.m.Y'))
+                : null,
         );
     }
 
