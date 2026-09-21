@@ -9,6 +9,7 @@ use App\Data\Telegram\BotMessageResultData;
 use App\Data\Telegram\BotUpdateData;
 use App\Data\Telegram\BotUpdatesData;
 use App\Data\Telegram\MiniAppLaunchData;
+use App\Data\Telegram\ReceivedBotUpdateData;
 use App\Data\Telegram\TelegramIdentityData;
 use App\Data\Telegram\WebhookRegistrationResultData;
 use App\Enums\BotUpdateKind;
@@ -60,6 +61,12 @@ final class TelegramMessengerProvider implements MessengerProvider
 
     /** Команда запуска бота: с токеном подключения или без него. */
     private const string START_COMMAND = '/start';
+
+    /**
+     * Предел стартового параметра у Telegram: длиннее он в ссылку на бота
+     * не помещается. Знаки.
+     */
+    private const int START_PARAMETER_LENGTH_LIMIT = 64;
 
     /** Положения бота в личном чате, при которых писать человеку нельзя. */
     private const array BLOCKED_STATUSES = ['kicked', 'left'];
@@ -205,18 +212,18 @@ final class TelegramMessengerProvider implements MessengerProvider
     }
 
     /**
-     * Разбор порции обновлений. Отметку продолжения двигают все пришедшие
-     * обновления, а не только разобранные: неинтересный вид тоже считается
-     * полученным, иначе Telegram отдавал бы его снова и снова.
+     * Разбор порции обновлений. Наружу выходят все пришедшие, а не только
+     * разобранные: неинтересный вид тоже считается полученным, иначе Telegram
+     * отдавал бы его снова и снова. Обновление без номера пропускается —
+     * ни подтвердить, ни отличить от повтора его нечем.
      */
     private function updatesOf(mixed $result): BotUpdatesData
     {
         if (! is_array($result)) {
-            return new BotUpdatesData(updates: [], nextOffset: null);
+            return new BotUpdatesData(updates: []);
         }
 
         $updates = [];
-        $nextOffset = null;
 
         foreach ($result as $payload) {
             if (! is_array($payload)) {
@@ -225,18 +232,33 @@ final class TelegramMessengerProvider implements MessengerProvider
 
             $updateId = $payload['update_id'] ?? null;
 
-            if (is_int($updateId)) {
-                $nextOffset = max($nextOffset ?? 0, $updateId + 1);
+            if (! is_int($updateId)) {
+                continue;
             }
 
-            $update = $this->updateOf($payload);
-
-            if ($update instanceof BotUpdateData) {
-                $updates[] = $update;
-            }
+            $updates[] = new ReceivedBotUpdateData(
+                updateId: $updateId,
+                payload: $this->payloadOf($payload),
+                update: $this->updateOf($payload),
+            );
         }
 
-        return new BotUpdatesData(updates: $updates, nextOffset: $nextOffset);
+        return new BotUpdatesData(updates: $updates);
+    }
+
+    /**
+     * Тело обновления строкой. Оно хранится ровно как пришло и нужно только
+     * для разбора происшествий постфактум, поэтому непредставимый байт
+     * заменяется, а не роняет круг опроса: иначе одно негодное обновление
+     * встало бы поперёк всей порции и повторялось бы бесконечно.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function payloadOf(array $payload): string
+    {
+        $encoded = json_encode(value: $payload, flags: JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return is_string($encoded) ? $encoded : '';
     }
 
     /**
@@ -277,13 +299,28 @@ final class TelegramMessengerProvider implements MessengerProvider
             return null;
         }
 
-        $token = trim(mb_substr(string: $text, start: mb_strlen(self::START_COMMAND)));
-
         return new BotUpdateData(
             kind: BotUpdateKind::Start,
             identity: $identity,
-            startToken: $token === '' ? null : $token,
+            startToken: $this->startTokenOf($text),
         );
+    }
+
+    /**
+     * Код подключения из команды запуска. Стартовый параметр Telegram
+     * ограничивает 64 знаками, а текст сообщения — нет: человек вправе
+     * написать боту «/start» и сколько угодно слов следом. Такой текст кодом
+     * подключения быть не может, поэтому запуск остаётся приветствием.
+     */
+    private function startTokenOf(string $text): ?string
+    {
+        $token = trim(mb_substr(string: $text, start: mb_strlen(self::START_COMMAND)));
+
+        if ($token === '' || mb_strlen($token) > self::START_PARAMETER_LENGTH_LIMIT) {
+            return null;
+        }
+
+        return $token;
     }
 
     /**

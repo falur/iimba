@@ -6,8 +6,8 @@ use App\Actions\Telegram\PollBotUpdates;
 use App\Actions\Telegram\SendBotMessage;
 use App\Enums\QueueName;
 use App\Models\TelegramAccount;
+use App\Models\TelegramUpdate;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -47,7 +47,7 @@ function pollResponse(int $updateId = 7, int $telegramUserId = 777_000_111): voi
     Http::fake(['telegram.test/*' => Http::response(pollBody($updateId, $telegramUserId))]);
 }
 
-test('круг опроса запоминает отметку продолжения, и следующий начинается с неё', function (): void {
+test('первый круг идёт без подтверждения, а следующий — с номером из таблицы', function (): void {
     pollResponse(updateId: 7);
 
     app(PollBotUpdates::class)->handle();
@@ -57,7 +57,83 @@ test('круг опроса запоминает отметку продолже
     Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 8);
 });
 
-test('недоступность Telegram отметку продолжения не двигает', function (): void {
+test('повторно пришедшее обновление не создаёт второй строки и не порождает второго ответа', function (): void {
+    // Защита от повтора — уникальность номера, а не проверка в коде: Telegram
+    // отдаёт одно и то же обновление сколько угодно раз, пока не получит
+    // подтверждения.
+    pollResponse(updateId: 7);
+
+    app(PollBotUpdates::class)->handle();
+    app(PollBotUpdates::class)->handle();
+
+    expect(TelegramUpdate::query()->count())->toBe(1);
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('строка, оставшаяся неразобранной, разбирается следующим кругом', function (): void {
+    // Остановка службы посреди пачки оставляет строку без отметки разбора.
+    // Telegram о ней больше не спрашивают: работа доводится по своей базе.
+    $update = TelegramUpdate::factory()->create([
+        'update_id' => 5,
+        'telegram_user_id' => 777_000_111,
+    ]);
+
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => []])]);
+
+    app(PollBotUpdates::class)->handle();
+
+    expect($update->fresh()?->isProcessed())->toBeTrue();
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('ненужный вид обновления записывается, сразу помечается разобранным и двигает подтверждение', function (): void {
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [
+        ['update_id' => 12, 'edited_message' => ['text' => 'правка']],
+    ]])]);
+
+    app(PollBotUpdates::class)->handle();
+    app(PollBotUpdates::class)->handle();
+
+    $update = TelegramUpdate::query()->sole();
+
+    expect($update->kind)->toBeNull()
+        ->and($update->isProcessed())->toBeTrue();
+
+    Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 13);
+
+    SendBotMessage::assertNotPushed();
+});
+
+test('длинное слово после «/start» круг опроса не роняет', function (): void {
+    // Стартовый параметр ссылки Telegram ограничивает 64 знаками, а текст
+    // сообщения — нет: человек вправе написать боту «/start» и сколько угодно
+    // слов следом. Кодом подключения такой текст быть не может, а колонку
+    // своей длины переполнил бы.
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [[
+        'update_id' => 7,
+        'message' => [
+            'from' => ['id' => 777_000_111, 'first_name' => 'Иван'],
+            'chat' => ['id' => 777_000_111, 'type' => 'private'],
+            'text' => '/start '.str_repeat(string: 'a', times: 300),
+        ],
+    ]]])]);
+
+    app(PollBotUpdates::class)->handle();
+    app(PollBotUpdates::class)->handle();
+
+    $update = TelegramUpdate::query()->sole();
+
+    expect($update->start_token)->toBeNull()
+        ->and($update->isProcessed())->toBeTrue();
+
+    Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 8);
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
+});
+
+test('недоступность Telegram подтверждения не двигает и строк не теряет', function (): void {
     Http::fake(['telegram.test/*' => Http::sequence()
         ->push(pollBody(updateId: 7))
         ->push(status: 502)
@@ -67,10 +143,14 @@ test('недоступность Telegram отметку продолжения 
         ->and(app(PollBotUpdates::class)->handle())->toBeFalse()
         ->and(app(PollBotUpdates::class)->handle())->toBeTrue();
 
-    // Неудачный круг отметку не сдвинул: третий запрос ушёл с тем же номером,
-    // что и второй, — обновление не потеряно.
+    // Неудачный круг подтверждения не сдвинул: третий запрос ушёл с тем же
+    // номером, что и второй, — обновление не потеряно и не удвоено.
     Http::assertSentCount(3);
     Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 8);
+
+    expect(TelegramUpdate::query()->count())->toBe(1);
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
 });
 
 test('команда одного круга снимает вебхук: иначе Telegram обновлений не отдаст', function (): void {
@@ -94,14 +174,13 @@ test('обновление, забранное опросом, доходит д
     SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
 });
 
-test('отметка продолжения читается и строкой: так её отдаёт Redis', function (): void {
-    // Хранилище Redis возвращает числовые значения в их строковом виде. Строгая
-    // проверка на целое отбросила бы отметку, и Telegram отдавал бы одну и ту же
-    // порцию снова и снова.
-    Cache::put('telegram:bot:updates-offset', '8');
-    pollResponse(updateId: 9);
+test('тело обновления сохраняется ровно как пришло', function (): void {
+    // Тело нужно для разбора происшествий постфактум: в журнал оно не идёт,
+    // а больше взять его неоткуда.
+    pollResponse(updateId: 7);
 
     app(PollBotUpdates::class)->handle();
 
-    Http::assertSent(fn (Request $request): bool => ($request->data()['offset'] ?? null) === 8);
+    expect(TelegramUpdate::query()->sole()->payload)
+        ->toBe(json_encode(value: pollBody(updateId: 7)['result'][0], flags: JSON_UNESCAPED_UNICODE));
 });

@@ -4,21 +4,19 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\TelegramLinkToken;
 use Illuminate\Config\Repository as Config;
-use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
 
 /**
- * Одноразовые токены подключения к боту. В базе они не живут: это пропуск
- * со сроком в минутах, без счётчика попыток и без истории, а его потеря стоит
- * одного повторного нажатия кнопки в кабинете.
+ * Одноразовые коды подключения к боту. Хранятся в базе: кэш по своей природе
+ * может исчезнуть в любой момент, и пропавшая запись молча сломала бы ссылку,
+ * которую человек получил и отложил, — а живёт она месяц.
  *
- * Записей на токен две — по самому токену и по аккаунту, — чтобы новый запрос
- * гасил прежний токен того же аккаунта: иначе на один аккаунт действовало бы
- * сразу несколько пропусков.
- *
- * Длина и состав ограничены Telegram: стартовый параметр ссылки — не длиннее
- * 64 знаков из латиницы, цифр, `_` и `-`.
+ * Набор операций тот же, что и прежде: выдать, обменять, погасить. Срок
+ * годности переехал из времени жизни записи кэша в колонку и проверяется
+ * при обмене.
  */
 final class TelegramLinkTokens
 {
@@ -26,22 +24,28 @@ final class TelegramLinkTokens
     private const int TOKEN_LENGTH = 32;
 
     public function __construct(
-        private readonly Cache $cache,
+        private readonly ConnectionInterface $connection,
         private readonly Config $config,
     ) {}
 
     /**
-     * Выдать аккаунту новый токен, погасив прежний.
+     * Выдать аккаунту новый токен, погасив прежний. Гашение и выдача идут
+     * одной транзакцией: у аккаунта не больше одного живого кода, и между
+     * ними уникальность базы не должна отвергнуть запись.
      */
     public function issue(int $userId): string
     {
-        $this->revoke($userId);
-
         $token = Str::random(self::TOKEN_LENGTH);
-        $lifetime = $this->lifetimeSeconds();
 
-        $this->cache->put(key: $this->tokenKey($token), value: $userId, ttl: $lifetime);
-        $this->cache->put(key: $this->accountKey($userId), value: $token, ttl: $lifetime);
+        $this->connection->transaction(function () use ($userId, $token): void {
+            $this->revoke($userId);
+
+            $linkToken = new TelegramLinkToken;
+            $linkToken->user_id = $userId;
+            $linkToken->token = $token;
+            $linkToken->expires_at = now()->addMinutes($this->lifetimeMinutes());
+            $linkToken->save();
+        });
 
         return $token;
     }
@@ -49,17 +53,21 @@ final class TelegramLinkTokens
     /**
      * Обменять токен на аккаунт и погасить его. Просроченный и неизвестный
      * токен ничего не открывают: разницы между ними для вызывающего нет.
+     * Просроченный при этом удаляется — второй раз спрашивать о нём незачем.
      */
     public function redeem(string $token): ?int
     {
-        $userId = $this->cache->get($this->tokenKey($token));
+        $linkToken = TelegramLinkToken::query()
+            ->where(column: 'token', operator: '=', value: $token)
+            ->first();
 
-        if (! is_int($userId)) {
+        if (! $linkToken instanceof TelegramLinkToken) {
             return null;
         }
 
-        $this->cache->forget($this->tokenKey($token));
-        $this->cache->forget($this->accountKey($userId));
+        $userId = $linkToken->isExpired() ? null : $linkToken->user_id;
+
+        $linkToken->delete();
 
         return $userId;
     }
@@ -69,27 +77,13 @@ final class TelegramLinkTokens
      */
     public function revoke(int $userId): void
     {
-        $token = $this->cache->get($this->accountKey($userId));
-
-        if (is_string($token)) {
-            $this->cache->forget($this->tokenKey($token));
-        }
-
-        $this->cache->forget($this->accountKey($userId));
+        TelegramLinkToken::query()
+            ->where(column: 'user_id', operator: '=', value: $userId)
+            ->delete();
     }
 
-    private function lifetimeSeconds(): int
+    private function lifetimeMinutes(): int
     {
-        return $this->config->integer('telegram.link_token_lifetime_minutes') * 60;
-    }
-
-    private function tokenKey(string $token): string
-    {
-        return 'telegram:link-token:'.$token;
-    }
-
-    private function accountKey(int $userId): string
-    {
-        return 'telegram:link-account:'.$userId;
+        return $this->config->integer('telegram.link_token_lifetime_minutes');
     }
 }

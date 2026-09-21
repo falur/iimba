@@ -251,7 +251,7 @@ test('первый опрос идёт без отметки продолжен�
     Http::assertSent(fn (Request $request): bool => ! array_key_exists('offset', $request->data()));
 });
 
-test('порция опроса разбирается, а отметку продолжения двигают все пришедшие обновления', function (): void {
+test('порция опроса разбирается, а наружу выходят все пришедшие обновления', function (): void {
     Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [
         [
             'update_id' => 10,
@@ -267,11 +267,23 @@ test('порция опроса разбирается, а отметку про
 
     $updates = app(MessengerProvider::class)->fetchUpdates(offset: null, waitSeconds: 30);
 
-    expect($updates?->updates)->toHaveCount(1)
-        ->and($updates?->updates[0]->kind)->toBe(BotUpdateKind::Start)
-        ->and($updates?->updates[0]->startToken)->toBe('токен-подключения')
-        ->and($updates?->updates[0]->identity->telegramUserId)->toBe(777_000_111)
-        ->and($updates?->nextOffset)->toBe(12);
+    expect($updates?->updates)->toHaveCount(2)
+        ->and($updates?->updates[0]->updateId)->toBe(10)
+        ->and($updates?->updates[0]->update?->kind)->toBe(BotUpdateKind::Start)
+        ->and($updates?->updates[0]->update?->startToken)->toBe('токен-подключения')
+        ->and($updates?->updates[0]->update?->identity->telegramUserId)->toBe(777_000_111)
+        // Тело выходит наружу ровно как пришло: больше его взять неоткуда.
+        ->and($updates?->updates[0]->payload)->toContain('токен-подключения')
+        ->and($updates?->updates[1]->updateId)->toBe(11)
+        ->and($updates?->updates[1]->update)->toBeNull();
+});
+
+test('обновление без номера наружу не выходит: подтвердить его нечем', function (): void {
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [
+        ['message' => ['from' => ['id' => 777_000_111], 'chat' => ['type' => 'private'], 'text' => '/start']],
+    ]])]);
+
+    expect(app(MessengerProvider::class)->fetchUpdates(offset: null, waitSeconds: 30)?->updates)->toBe([]);
 });
 
 test('недоступность Telegram при опросе приходит пустым ответом', function (): void {

@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Actions\Telegram;
 
+use App\Data\Telegram\BotUpdateData;
 use App\Data\Telegram\BotUpdatesData;
+use App\Data\Telegram\ReceivedBotUpdateData;
+use App\Data\Telegram\TelegramIdentityData;
 use App\Integrations\Contracts\MessengerProvider;
+use App\Models\TelegramUpdate;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Console\Command;
-use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Psr\Log\LoggerInterface;
 
@@ -29,27 +34,21 @@ final class PollBotUpdates
 {
     use AsAction;
 
-    /** Где хранится номер, с которого спрашивается следующая порция. */
-    private const string OFFSET_KEY = 'telegram:bot:updates-offset';
-
-    /**
-     * Отметка продолжения переживает перезапуск службы, но не живёт вечно:
-     * заброшенный бот не должен получить порцию месячной давности.
-     */
-    private const int OFFSET_LIFETIME_DAYS = 7;
-
     public function __construct(
         private readonly MessengerProvider $messengerProvider,
         private readonly HandleBotUpdate $handleBotUpdate,
-        private readonly Cache $cache,
+        private readonly ConnectionInterface $connection,
         private readonly Config $config,
         private readonly LoggerInterface $logger,
     ) {}
 
     /**
-     * Один круг опроса: забрать порцию, разобрать каждое обновление и сдвинуть
-     * отметку продолжения. Отметка двигается только после разбора: упавший
-     * круг обязан повторить обновление, а не потерять его.
+     * Один круг опроса: забрать порцию, записать каждое пришедшее обновление
+     * строкой и разобрать всё, что ещё не разобрано.
+     *
+     * Запись предшествует разбору, поэтому упавший круг обновление не теряет:
+     * строка остаётся без отметки разбора, и её доводит до конца следующий
+     * круг — Telegram об этом не спрашивают.
      */
     public function handle(): bool
     {
@@ -62,34 +61,105 @@ final class PollBotUpdates
             return false;
         }
 
-        foreach ($updates->updates as $update) {
-            $this->handleBotUpdate->handle($update);
+        foreach ($updates->updates as $received) {
+            $this->record($received);
         }
 
-        if ($updates->nextOffset !== null) {
-            $this->cache->put(
-                key: self::OFFSET_KEY,
-                value: $updates->nextOffset,
-                ttl: now()->addDays(self::OFFSET_LIFETIME_DAYS),
-            );
-        }
+        $this->processPending();
 
         return true;
     }
 
     /**
-     * Номер, с которого спрашивается следующая порция. Пустая отметка означает
-     * первый запуск: Telegram отдаст всё, что у него накопилось.
+     * Номер, с которого спрашивается следующая порция. Он же служит
+     * подтверждением: получив его, Telegram удаляет у себя всё до этого
+     * номера, а без подтверждения отдаёт ту же пачку на каждый запрос.
      *
-     * Число принимается и строкой: хранилище Redis возвращает числовые значения
-     * в их строковом виде, и строгая проверка на целое отбросила бы отметку —
-     * Telegram отдавал бы одну и ту же порцию снова и снова.
+     * Пустая таблица означает первый запуск: Telegram отдаст всё, что у него
+     * накопилось. Число принимается и строкой: большие целые PostgreSQL
+     * возвращает в их строковом виде.
      */
     private function offset(): ?int
     {
-        $offset = $this->cache->get(self::OFFSET_KEY);
+        $lastUpdateId = TelegramUpdate::query()->max('update_id');
 
-        return is_numeric($offset) ? (int) $offset : null;
+        return is_numeric($lastUpdateId) ? (int) $lastUpdateId + 1 : null;
+    }
+
+    /**
+     * Записать пришедшее обновление. Защита от повтора — уникальность номера,
+     * а не проверка в коде: одно и то же обновление приходит с тем же номером
+     * сколько угодно раз, и второй строки по нему не появится.
+     *
+     * Запись идёт вложенной транзакцией: на PostgreSQL отвергнутая вставка
+     * обрывает начатую транзакцию целиком, а точка сохранения оставляет
+     * её живой.
+     */
+    private function record(ReceivedBotUpdateData $received): void
+    {
+        try {
+            $this->connection->transaction(function () use ($received): void {
+                $update = new TelegramUpdate;
+                $update->update_id = $received->updateId;
+                $update->kind = $received->update?->kind;
+                $update->telegram_user_id = $received->update?->identity->telegramUserId;
+                $update->start_token = $received->update?->startToken;
+                $update->first_name = $received->update?->identity->firstName;
+                $update->last_name = $received->update?->identity->lastName;
+                $update->username = $received->update?->identity->username;
+                $update->payload = $received->payload;
+                $update->received_at = now();
+                $update->save();
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Это обновление записано прошлым кругом: второй строки по нему
+            // не будет, а значит, не будет и второго ответа человеку.
+        }
+    }
+
+    /**
+     * Разобрать всё, что ещё не разобрано, по возрастанию номера. Сюда же
+     * попадают строки, оставшиеся от прошлых кругов: остановка службы посреди
+     * пачки работу не теряет.
+     */
+    private function processPending(): void
+    {
+        $pending = TelegramUpdate::query()
+            ->whereNull('processed_at')
+            ->orderBy('update_id')
+            ->get();
+
+        foreach ($pending as $update) {
+            $this->process($update);
+        }
+    }
+
+    /**
+     * Разбор одной строки. Обновление вида, который приложению не нужен,
+     * действия не требует: оно двигает подтверждение и сразу помечается
+     * разобранным. Отметка ставится после разбора — иначе упавший разбор
+     * унёс бы обновление с собой.
+     */
+    private function process(TelegramUpdate $update): void
+    {
+        $kind = $update->kind;
+        $telegramUserId = $update->telegram_user_id;
+
+        if ($kind !== null && $telegramUserId !== null) {
+            $this->handleBotUpdate->handle(new BotUpdateData(
+                kind: $kind,
+                identity: new TelegramIdentityData(
+                    telegramUserId: $telegramUserId,
+                    firstName: $update->first_name,
+                    lastName: $update->last_name,
+                    username: $update->username,
+                ),
+                startToken: $update->start_token,
+            ));
+        }
+
+        $update->processed_at = now();
+        $update->save();
     }
 
     public function getCommandSignature(): string

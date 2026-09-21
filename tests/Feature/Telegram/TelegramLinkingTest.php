@@ -7,8 +7,10 @@ use App\Actions\Telegram\SendBotMessage;
 use App\Enums\QueueName;
 use App\Livewire\App\EditProfile;
 use App\Models\TelegramAccount;
+use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Support\TelegramLinkTokens;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -21,7 +23,6 @@ beforeEach(function (): void {
     Config::set('telegram.proxy', 'http://proxy.test:4888');
     Config::set('telegram.poll_wait_seconds', 30);
     Config::set('telegram.link_token_lifetime_minutes', 15);
-    Config::set('telegram.reply_cooldown_seconds', 10);
 
     Queue::fake();
 });
@@ -39,10 +40,10 @@ function profiledUser(): User
  *
  * @return array<string, mixed>
  */
-function startUpdate(?string $token = null, int $telegramUserId = 777_000_111): array
+function startUpdate(?string $token = null, int $telegramUserId = 777_000_111, int $updateId = 1): array
 {
     return [
-        'update_id' => 1,
+        'update_id' => $updateId,
         'message' => [
             'message_id' => 1,
             'from' => [
@@ -93,13 +94,15 @@ function groupMembershipUpdate(string $status, int $telegramUserId = 777_000_111
 }
 
 /**
- * Обновление, забранное опросом: ровно так оно и приходит к приложению.
+ * Порция, забранная опросом: ровно так обновления и приходят к приложению.
+ * Несколько обновлений передаются одним вызовом — подделка запроса правила
+ * накапливает, и второй круг получил бы ответ первого.
  *
- * @param  array<string, mixed>  $update
+ * @param  array<string, mixed>  ...$updates
  */
-function deliver(array $update): void
+function deliver(array ...$updates): void
 {
-    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => [$update]])]);
+    Http::fake(['telegram.test/*' => Http::response(['ok' => true, 'result' => $updates])]);
 
     app(PollBotUpdates::class)->handle();
 }
@@ -113,6 +116,34 @@ test('выдача токена гасит прежний токен аккау�
 
     expect($tokens->redeem($first))->toBeNull()
         ->and($tokens->redeem($second))->toBe($account->id);
+});
+
+test('ссылка подключения переживает очистку кэша', function (): void {
+    // Прежде код жил в кэше, и пропавшая запись молча ломала ссылку, которую
+    // человек получил и отложил: живёт она месяц.
+    $account = profiledUser();
+    $token = app(TelegramLinkTokens::class)->issue($account->id);
+
+    Cache::flush();
+
+    expect(app(TelegramLinkTokens::class)->redeem($token))->toBe($account->id);
+});
+
+test('обмен код удаляет: по одной ссылке дважды не подключиться', function (): void {
+    $account = profiledUser();
+    $token = app(TelegramLinkTokens::class)->issue($account->id);
+
+    expect(app(TelegramLinkTokens::class)->redeem($token))->toBe($account->id)
+        ->and(TelegramLinkToken::query()->count())->toBe(0)
+        ->and(app(TelegramLinkTokens::class)->redeem($token))->toBeNull();
+});
+
+test('просроченный код аккаунта не открывает и в базе не остаётся', function (): void {
+    $account = profiledUser();
+    $linkToken = TelegramLinkToken::factory()->for($account)->expired()->create();
+
+    expect(app(TelegramLinkTokens::class)->redeem($linkToken->token))->toBeNull()
+        ->and(TelegramLinkToken::query()->count())->toBe(0);
 });
 
 test('страница профиля выдаёт ссылку на бота с токеном', function (): void {
@@ -177,13 +208,10 @@ test('запуск по использованной ссылке здорова
     $account = profiledUser();
     $token = app(TelegramLinkTokens::class)->issue($account->id);
 
-    deliver(startUpdate($token));
-
-    // Ссылка одноразовая, и обмен её уже погасил. Человек, открывший бота
-    // по ней ещё раз, получает приветствие с кнопкой: отповедь на ровном
-    // месте ему ничего не объясняет.
-    test()->travel(11)->seconds();
-    deliver(startUpdate($token));
+    // Ссылка одноразовая, и обмен её гасит первым же запуском. Человек,
+    // открывший бота по ней ещё раз, получает приветствие с кнопкой:
+    // отповедь на ровном месте ему ничего не объясняет.
+    deliver(startUpdate($token), startUpdate(token: $token, updateId: 2));
 
     SendBotMessage::assertPushedOn(QueueName::Default->value, 2, function (
         SendBotMessage $action,
@@ -195,24 +223,40 @@ test('запуск по использованной ссылке здорова
     });
 });
 
-test('подряд идущие обращения второго ответа не вызывают', function (): void {
-    // Страховка от лавины: сбой доставки, из-за которого одно обращение
-    // разбирается по кругу, не должен заваливать человека сообщениями.
+test('повторная выдача того же обновления второго ответа не вызывает', function (): void {
+    // Одно и то же обновление Telegram отдаёт, пока не получит подтверждения.
+    // Второй строки по нему не появится, а значит, и второго ответа человеку.
     deliver(startUpdate());
     deliver(startUpdate());
 
     SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
 });
 
-test('придержанный паузой запуск ссылку не гасит', function (): void {
+test('два разных запуска подряд получают по ответу', function (): void {
+    // Паузы между ответами одному человеку больше нет: от лавины прикрывает
+    // уникальность номера обновления, и она точнее.
+    deliver(startUpdate(), startUpdate(updateId: 2));
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 2);
+});
+
+test('запуск без токена ссылку не гасит', function (): void {
     $account = profiledUser();
     $token = app(TelegramLinkTokens::class)->issue($account->id);
 
-    deliver(startUpdate());
-    deliver(startUpdate($token));
+    deliver(startUpdate(), startUpdate(token: $token, updateId: 2));
 
-    expect(TelegramAccount::query()->count())->toBe(0)
-        ->and(app(TelegramLinkTokens::class)->redeem($token))->toBe($account->id);
+    expect($account->fresh()?->telegramAccount?->telegram_user_id)->toBe(777_000_111);
+});
+
+test('запуск с непомерно длинным словом аккаунта не подключает, но здоровается', function (): void {
+    // Длиннее предела стартового параметра ссылки — значит, не код подключения,
+    // а просто текст: человек получает то же приветствие с кнопкой.
+    deliver(startUpdate(str_repeat(string: 'a', times: 300)));
+
+    expect(TelegramAccount::query()->count())->toBe(0);
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1);
 });
 
 test('запуск без токена аккаунта не подключает, но здоровается', function (): void {
