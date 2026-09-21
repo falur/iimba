@@ -415,12 +415,15 @@ activate_color() {
         # Очередь между этими двумя шагами никто не разбирает: задачи копятся
         # и разбираются сразу после. Взамен ни одна задача не достаётся воркеру,
         # который не знает её класса, и пик памяти воркеров не удваивается.
-        log "В прежнем цвете $previous_color останавливаются расписание и Horizon"
-        compose_color "$previous_color" "$previous_release" stop scheduler horizon
+        # Опрос бота останавливается здесь же и по более строгой причине: токен
+        # у бота один, а Bot API отдаёт обновления только одному потребителю —
+        # второй получал бы отказ «Conflict», пока первый не отпустит опрос.
+        log "В прежнем цвете $previous_color останавливаются расписание, Horizon и опрос бота"
+        compose_color "$previous_color" "$previous_release" stop scheduler horizon bot
     fi
 
-    log "В цвете $target_color поднимаются Horizon и расписание"
-    compose_color "$target_color" "$target_release" up -d horizon scheduler
+    log "В цвете $target_color поднимаются Horizon, расписание и опрос бота"
+    compose_color "$target_color" "$target_release" up -d horizon scheduler bot
 
     if [ -n "$previous_color" ]; then
         log "Прежний цвет $previous_color гасится целиком, освобождая память"
@@ -560,8 +563,8 @@ reload_config() {
     log "Horizon дорабатывает взятые задачи и поднимется заново"
     compose_color "$color" "$release" exec -T horizon php artisan horizon:terminate
 
-    log "Перезапуск расписания"
-    compose_color "$color" "$release" restart scheduler
+    log "Перезапуск расписания и опроса бота"
+    compose_color "$color" "$release" restart scheduler bot
 
     log "Настройки применены цвету $color"
 }

@@ -117,6 +117,18 @@ services:
             migrations:
                 condition: service_completed_successfully
 
+    # Обновления телеграм-бота приложение забирает опросом, а не вебхуком:
+    # вебхук доставлял бы их входящим соединением от Telegram, а до сервера
+    # в РФ такие соединения не доходят. Служба держит опрос запущенным
+    # постоянно; без токена бота команда сама уходит в паузы и ничего не делает.
+    bot:
+        <<: *app
+        command: ['sh', '-c', 'php artisan optimize && exec php artisan telegram:poll']
+        stop_grace_period: 60s
+        depends_on:
+            migrations:
+                condition: service_completed_successfully
+
     # Веб-сервер релиза: статика этой версии, сжатие и FastCGI к своему php-fpm.
     # Наружу он не смотрит — порты, сертификат и перевод на HTTPS держит фронт
     # на самом сервере, и запрос приходит сюда уже расшифрованным из сети окружения.

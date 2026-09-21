@@ -6,8 +6,12 @@ namespace App\Integrations\Telegram;
 
 use App\Data\Telegram\BotMessageData;
 use App\Data\Telegram\BotMessageResultData;
+use App\Data\Telegram\BotUpdateData;
+use App\Data\Telegram\BotUpdatesData;
 use App\Data\Telegram\MiniAppLaunchData;
+use App\Data\Telegram\TelegramIdentityData;
 use App\Data\Telegram\WebhookRegistrationResultData;
+use App\Enums\BotUpdateKind;
 use App\Integrations\Contracts\MessengerProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Config\Repository as Config;
@@ -16,6 +20,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Arr;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -42,9 +47,25 @@ final class TelegramMessengerProvider implements MessengerProvider
     /**
      * Виды обновлений, нужные боту: запуск с ссылки приходит сообщением,
      * блокировка и разблокировка — сменой положения бота в личном чате.
-     * Остальные виды приложению не нужны и вебхуком не запрашиваются.
+     * Остальные виды приложению не нужны и опросом не запрашиваются.
      */
-    private const array WEBHOOK_UPDATE_KINDS = ['message', 'my_chat_member'];
+    private const array BOT_UPDATE_KINDS = ['message', 'my_chat_member'];
+
+    /**
+     * Запас к сроку ответа сверх заказанного ожидания: Telegram держит
+     * соединение ровно столько, сколько попросили, и обрывать его самим
+     * на этой же секунде нельзя.
+     */
+    private const int UPDATES_RESPONSE_GRACE_SECONDS = 10;
+
+    /** Команда запуска бота: с токеном подключения или без него. */
+    private const string START_COMMAND = '/start';
+
+    /** Положения бота в личном чате, при которых писать человеку нельзя. */
+    private const array BLOCKED_STATUSES = ['kicked', 'left'];
+
+    /** Вид чата, о положении бота в котором приложение делает выводы. */
+    private const string PRIVATE_CHAT = 'private';
 
     public function __construct(
         private readonly HttpFactory $http,
@@ -82,21 +103,38 @@ final class TelegramMessengerProvider implements MessengerProvider
         return BotMessageResultData::refused();
     }
 
-    public function registerWebhook(string $url): WebhookRegistrationResultData
+    public function fetchUpdates(?int $offset, int $waitSeconds): ?BotUpdatesData
     {
-        $secret = $this->config->string('telegram.webhook_secret');
+        $request = $this->request($waitSeconds + self::UPDATES_RESPONSE_GRACE_SECONDS);
 
-        if (trim($secret) === '') {
-            return WebhookRegistrationResultData::failed(
-                'Секрет вебхука не задан: без него маршрут обновлений закрыт для всех.',
-            );
+        if (! $request instanceof PendingRequest) {
+            return null;
         }
 
-        return $this->applyWebhook(method: 'setWebhook', body: [
-            'url' => $url,
-            'secret_token' => $secret,
-            'allowed_updates' => self::WEBHOOK_UPDATE_KINDS,
-        ]);
+        $body = [
+            'timeout' => $waitSeconds,
+            'allowed_updates' => self::BOT_UPDATE_KINDS,
+        ];
+
+        if ($offset !== null) {
+            $body['offset'] = $offset;
+        }
+
+        try {
+            $response = $request->post(url: $this->endpoint('getUpdates'), data: $body);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            $this->logger->error(message: 'Telegram отказал в выдаче обновлений бота.', context: [
+                'status' => $response->status(),
+            ]);
+
+            return null;
+        }
+
+        return $this->updatesOf($response->json('result'));
     }
 
     public function removeWebhook(): WebhookRegistrationResultData
@@ -116,12 +154,22 @@ final class TelegramMessengerProvider implements MessengerProvider
         $hash = $fields['hash'] ?? null;
 
         if ($hash === null || ! $this->hasValidSignature(fields: $fields, hash: $hash, token: $token)) {
+            $this->refuseLaunch('подпись данных запуска не сошлась с ключом бота');
+
             return null;
         }
 
         $authorizedAt = $this->authorizedAtOf($fields);
 
-        if (! $authorizedAt instanceof CarbonImmutable || $this->hasExpired($authorizedAt)) {
+        if (! $authorizedAt instanceof CarbonImmutable) {
+            $this->refuseLaunch('в данных запуска нет отметки времени');
+
+            return null;
+        }
+
+        if ($this->hasExpired($authorizedAt)) {
+            $this->refuseLaunch('данные запуска просрочены');
+
             return null;
         }
 
@@ -129,6 +177,8 @@ final class TelegramMessengerProvider implements MessengerProvider
         $telegramUserId = is_array($user) && is_int($user['id'] ?? null) ? $user['id'] : null;
 
         if ($telegramUserId === null) {
+            $this->refuseLaunch('в данных запуска нет идентификатора человека');
+
             return null;
         }
 
@@ -139,6 +189,162 @@ final class TelegramMessengerProvider implements MessengerProvider
             lastName: $this->stringOf(payload: $user, key: 'last_name'),
             username: $this->stringOf(payload: $user, key: 'username'),
             startParam: $fields['start_param'] ?? null,
+        );
+    }
+
+    /**
+     * Причина отказа во входе из встроенного приложения. Наружу она не уходит:
+     * ответ один на все причины, — но без неё разбор отказа на рабочем сервере
+     * сводится к гаданию. Сами данные запуска в журнал не попадают.
+     */
+    private function refuseLaunch(string $reason): void
+    {
+        $this->logger->warning(message: 'Вход из встроенного приложения отклонён.', context: [
+            'reason' => $reason,
+        ]);
+    }
+
+    /**
+     * Разбор порции обновлений. Отметку продолжения двигают все пришедшие
+     * обновления, а не только разобранные: неинтересный вид тоже считается
+     * полученным, иначе Telegram отдавал бы его снова и снова.
+     */
+    private function updatesOf(mixed $result): BotUpdatesData
+    {
+        if (! is_array($result)) {
+            return new BotUpdatesData(updates: [], nextOffset: null);
+        }
+
+        $updates = [];
+        $nextOffset = null;
+
+        foreach ($result as $payload) {
+            if (! is_array($payload)) {
+                continue;
+            }
+
+            $updateId = $payload['update_id'] ?? null;
+
+            if (is_int($updateId)) {
+                $nextOffset = max($nextOffset ?? 0, $updateId + 1);
+            }
+
+            $update = $this->updateOf($payload);
+
+            if ($update instanceof BotUpdateData) {
+                $updates[] = $update;
+            }
+        }
+
+        return new BotUpdatesData(updates: $updates, nextOffset: $nextOffset);
+    }
+
+    /**
+     * Разбор одного обновления. Приложению нужны только запуск и смена
+     * положения бота в личном чате — пришедшее сверх того разбору
+     * не подлежит.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function updateOf(array $payload): ?BotUpdateData
+    {
+        $text = $this->textAt(payload: $payload, path: 'message.text');
+
+        if (str_starts_with(haystack: $text, needle: self::START_COMMAND)) {
+            return $this->startUpdateOf(payload: $payload, text: $text);
+        }
+
+        $status = $this->textAt(payload: $payload, path: 'my_chat_member.new_chat_member.status');
+
+        if ($status === '') {
+            return null;
+        }
+
+        return $this->membershipUpdateOf(payload: $payload, status: $status);
+    }
+
+    /**
+     * Запуск бота. Стартовый параметр приходит вторым словом команды: Telegram
+     * подставляет его сам из ссылки, по которой человек пришёл.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function startUpdateOf(array $payload, string $text): ?BotUpdateData
+    {
+        $identity = $this->identityOf(Arr::get(array: $payload, key: 'message.from'));
+
+        if (! $identity instanceof TelegramIdentityData) {
+            return null;
+        }
+
+        $token = trim(mb_substr(string: $text, start: mb_strlen(self::START_COMMAND)));
+
+        return new BotUpdateData(
+            kind: BotUpdateKind::Start,
+            identity: $identity,
+            startToken: $token === '' ? null : $token,
+        );
+    }
+
+    /**
+     * Смена положения бота в личном чате: человек заблокировал его или вернул.
+     *
+     * Это же обновление приходит, когда бота добавили в группу или убрали
+     * оттуда, и статусы там те же самые. О личном чате групповое обновление
+     * не говорит ничего, поэтому разбору подлежит только личное: иначе бот,
+     * убранный из группы, погасил бы сообщения тому, кто в личном чате
+     * его не трогал.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function membershipUpdateOf(array $payload, string $status): ?BotUpdateData
+    {
+        if (Arr::get(array: $payload, key: 'my_chat_member.chat.type') !== self::PRIVATE_CHAT) {
+            return null;
+        }
+
+        $identity = $this->identityOf(Arr::get(array: $payload, key: 'my_chat_member.from'));
+
+        if (! $identity instanceof TelegramIdentityData) {
+            return null;
+        }
+
+        return new BotUpdateData(
+            kind: in_array(needle: $status, haystack: self::BLOCKED_STATUSES, strict: true)
+                ? BotUpdateKind::BotBlocked
+                : BotUpdateKind::BotUnblocked,
+            identity: $identity,
+        );
+    }
+
+    /**
+     * Строковое поле обновления по вложенному пути: отсутствующее и любое
+     * нестроковое значение считаются пустой строкой.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function textAt(array $payload, string $path): string
+    {
+        $value = Arr::get(array: $payload, key: $path);
+
+        return is_string($value) ? trim($value) : '';
+    }
+
+    /**
+     * Кто прислал обновление. Обновление без идентификатора человека ничего
+     * не значит: адресовать по нему нечего.
+     */
+    private function identityOf(mixed $from): ?TelegramIdentityData
+    {
+        if (! is_array($from) || ! is_int($from['id'] ?? null)) {
+            return null;
+        }
+
+        return new TelegramIdentityData(
+            telegramUserId: $from['id'],
+            firstName: $this->stringOf(payload: $from, key: 'first_name'),
+            lastName: $this->stringOf(payload: $from, key: 'last_name'),
+            username: $this->stringOf(payload: $from, key: 'username'),
         );
     }
 
@@ -333,8 +539,11 @@ final class TelegramMessengerProvider implements MessengerProvider
      * Готовый запрос к Bot API или `null`, когда обращаться нельзя: без токена
      * бота режим выключен целиком, а без прокси запрос ушёл бы с адреса
      * приложения — такие обращения из рабочих окружений запрещены.
+     *
+     * Срок ответа задаёт вызывающий только там, где он заведомо иной: опрос
+     * держит соединение открытым дольше обычного обращения.
      */
-    private function request(): ?PendingRequest
+    private function request(?int $timeoutSeconds = null): ?PendingRequest
     {
         if ($this->botToken() === null) {
             $this->logger->error('Обращение к Telegram не отправлено: токен бота не задан.');
@@ -352,7 +561,7 @@ final class TelegramMessengerProvider implements MessengerProvider
 
         $request = $this->http
             ->acceptJson()
-            ->timeout($this->config->integer('telegram.timeout'));
+            ->timeout($timeoutSeconds ?? $this->config->integer('telegram.timeout'));
 
         return $proxy === null ? $request : $request->withOptions(['proxy' => $proxy]);
     }
