@@ -29,9 +29,14 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * нельзя разобрать спорное списание.
  *
  * Длительность записана числом секунд при запуске у моделей, которые её
- * предлагают; у остальных её нет вовсе. Число оплачиваемых знаков записано
- * там же: длина текста известна до запуска полностью, и списание у моделей
+ * предлагают, и у расшифровки, где её даёт сама загруженная запись;
+ * у остальных её нет вовсе. Число оплачиваемых знаков записано там же:
+ * длина текста известна до запуска полностью, и списание у моделей
  * за тысячу знаков идёт по ней.
+ *
+ * Результат расшифровки — текст, а не файл, поэтому он лежит колонкой самой
+ * записи: медиатеке класть нечего, и удалённая пользователем генерация
+ * сохраняет его администратору вместе с остальными полями.
  *
  * @property int $id
  * @property int $user_id
@@ -41,6 +46,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property MediaGenerationStatus $status
  * @property string $prompt
  * @property string|null $lyrics
+ * @property string|null $transcript
  * @property int|null $duration_seconds
  * @property int $prompt_characters
  * @property int $held_amount
@@ -69,6 +75,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'status',
     'prompt',
     'lyrics',
+    'transcript',
     'duration_seconds',
     'prompt_characters',
     'held_amount',
@@ -89,6 +96,9 @@ final class AudioGeneration extends Model implements HasMedia
 
     /** Файл, полученный от провайдера. */
     public const string RESULT_COLLECTION = 'result';
+
+    /** Запись, загруженная пользователем на расшифровку. */
+    public const string SOURCE_COLLECTION = 'source';
 
     /**
      * Get the attributes that should be cast.
@@ -115,12 +125,13 @@ final class AudioGeneration extends Model implements HasMedia
     }
 
     /**
-     * Результат генерации. Он живёт в объектном хранилище: диск приложения
-     * медиа не хранит.
+     * Результат генерации и загруженная на расшифровку запись. Оба живут
+     * в объектном хранилище: диск приложения медиа не хранит.
      */
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection(self::RESULT_COLLECTION)->singleFile();
+        $this->addMediaCollection(self::SOURCE_COLLECTION)->singleFile();
     }
 
     /**
@@ -217,11 +228,30 @@ final class AudioGeneration extends Model implements HasMedia
     }
 
     /**
-     * Можно ли послушать и скачать результат.
+     * Запись, загруженная пользователем на расшифровку.
+     */
+    public function sourceAudio(): ?Media
+    {
+        return $this->getFirstMedia(self::SOURCE_COLLECTION);
+    }
+
+    /**
+     * Можно ли послушать и скачать результат. У расшифровки файла результата
+     * нет: её готовность — сохранённый текст.
      */
     public function hasResult(): bool
     {
         return $this->status === MediaGenerationStatus::Succeeded
             && $this->resultAudio() instanceof Media;
+    }
+
+    /**
+     * Готов ли текст расшифровки: его можно читать и копировать.
+     */
+    public function hasTranscript(): bool
+    {
+        return $this->status === MediaGenerationStatus::Succeeded
+            && $this->transcript !== null
+            && $this->transcript !== '';
     }
 }

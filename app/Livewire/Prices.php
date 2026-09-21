@@ -141,6 +141,15 @@ final class Prices extends Component
     }
 
     /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function transcriptionModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::Transcription);
+    }
+
+    /**
      * Минимальная сумма одного пополнения в копейках. Её же проверяет ввод
      * в модалке пополнения: цена услуги и правило ввода обязаны называть
      * одно число.

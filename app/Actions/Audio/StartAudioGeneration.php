@@ -22,16 +22,23 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Запуск генерации аудио. Последовательно проверяются предусловия: модель
- * доступна для новых запросов, голос модели выбран и доступен, текст
- * укладывается в объявленный схемой предел, длительность лежит в границах
- * модели, число незавершённых генераций всех медиа-доменов меньше общего
- * предела, доступного баланса хватает на объявленную цену. Отказ возвращается
+ * доступна для новых запросов, вид с загруженной записью её получил и её
+ * длительность прочитана, голос модели выбран и доступен, текст укладывается
+ * в объявленный схемой предел, длительность лежит в границах модели, число
+ * незавершённых генераций всех медиа-доменов меньше общего предела,
+ * доступного баланса хватает на объявленную цену. Отказ возвращается
  * с причиной и её мерой и не оставляет ни записи генерации, ни операции
  * в журнале.
  *
+ * Нечитаемая запись останавливает запуск раньше всего денежного: число
+ * единиц у расшифровки даёт сама запись, и объявить цену такой генерации
+ * нечем.
+ *
  * При успехе в одной транзакции создаётся запись в статусе очереди,
- * удерживается объявленная цена и удержание связывается с генерацией,
- * после чего генерация уходит в очередь на выполнение.
+ * удерживается объявленная цена и удержание связывается с генерацией.
+ * Загруженная запись сохраняется следом — файл в объектном хранилище
+ * не должен зависеть от исхода транзакции, — и генерация уходит в очередь
+ * на выполнение.
  */
 final class StartAudioGeneration
 {
@@ -40,6 +47,7 @@ final class StartAudioGeneration
     public function __construct(
         private readonly HoldFunds $holdFunds,
         private readonly EstimateAudioGenerationPrice $estimatePrice,
+        private readonly ResolveAudioDuration $resolveDuration,
         private readonly RunAudioGeneration $runAudioGeneration,
         private readonly ApplicationSettings $settings,
         private readonly ConnectionInterface $connection,
@@ -55,9 +63,13 @@ final class StartAudioGeneration
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
-        $promptCharacters = mb_strlen($request->prompt);
+        if ($audioModel->kind->usesSourceFile() && $request->sourceFile === null) {
+            return AudioGenerationStartResultData::sourceFileMissing();
+        }
 
-        if ($promptCharacters === 0) {
+        $promptCharacters = $audioModel->acceptsPrompt() ? mb_strlen($request->prompt) : 0;
+
+        if ($audioModel->acceptsPrompt() && $promptCharacters === 0) {
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
@@ -71,13 +83,19 @@ final class StartAudioGeneration
             return AudioGenerationStartResultData::voiceUnavailable();
         }
 
-        $durationSeconds = $this->durationOf(audioModel: $audioModel, request: $request);
+        $durationSeconds = $this->resolveDuration->handle(
+            audioModel: $audioModel,
+            durationSeconds: $request->durationSeconds,
+            sourceFile: $request->sourceFile,
+        );
 
         if ($audioModel->requiresDuration() && $durationSeconds === null) {
-            return AudioGenerationStartResultData::modelUnavailable();
+            return $audioModel->readsDurationFromSourceFile()
+                ? AudioGenerationStartResultData::sourceAudioUnreadable()
+                : AudioGenerationStartResultData::modelUnavailable();
         }
 
-        if ($durationSeconds !== null && ! $audioModel->acceptsDuration($durationSeconds)) {
+        if ($audioModel->offersDuration() && $durationSeconds !== null && ! $audioModel->acceptsDuration($durationSeconds)) {
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
@@ -115,6 +133,8 @@ final class StartAudioGeneration
         if ($result->isStarted && $result->generationId !== null) {
             $generation = AudioGeneration::query()->findOrFail($result->generationId);
 
+            $this->storeSourceFile(generation: $generation, request: $request);
+
             $this->runAudioGeneration->dispatchJob($generation);
         }
 
@@ -137,12 +157,19 @@ final class StartAudioGeneration
     }
 
     /**
-     * Заказанная длительность. Модель, длительности не предлагающая, её
-     * не записывает: результат выходит той длины, какой выйдет.
+     * Загруженная запись сохраняется в собственную коллекцию генерации
+     * и хранится вместе с ней: без неё не разобрать спор по списанию,
+     * а пользователю она видна плеером в карточке расшифровки.
      */
-    private function durationOf(AudioModel $audioModel, AudioGenerationRequestData $request): ?int
+    private function storeSourceFile(AudioGeneration $generation, AudioGenerationRequestData $request): void
     {
-        return $audioModel->offersDuration() ? $request->durationSeconds : null;
+        if ($request->sourceFile === null || ! $generation->kind->usesSourceFile()) {
+            return;
+        }
+
+        $generation->addMedia($request->sourceFile)
+            ->usingFileName('source.'.($request->sourceFile->guessExtension() ?? 'bin'))
+            ->toMediaCollection(AudioGeneration::SOURCE_COLLECTION);
     }
 
     /**

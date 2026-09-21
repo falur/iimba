@@ -132,6 +132,20 @@ test('администратор правит активность, наценк
         ->and($model->sort_order)->toBe(7);
 });
 
+test('карточка модели расшифровки объясняет устройство её входа', function (): void {
+    $model = AudioModel::factory()->transcription()->create();
+
+    Livewire::actingAs(administrator())
+        ->test(EditAudioModel::class, ['record' => $model->getRouteKey()])
+        ->assertFormSet([
+            // Прочерк отличает «этому виду поле не нужно» от «синхронизация
+            // значения не получила»: основного текста у расшифровки нет.
+            'prompt_field' => '—',
+            'source_file_field' => 'audio_url',
+            'duration_source' => 'загруженная запись',
+        ]);
+});
+
 test('модель аудио не создаётся и не удаляется из панели', function (): void {
     $administrator = administrator();
     $model = AudioModel::factory()->create();
@@ -291,4 +305,16 @@ test('пункты меню аудио скрыты от аккаунта без
     expect($labels)->not->toContain('Модели аудио')
         ->and($labels)->not->toContain('Голоса')
         ->and($labels)->not->toContain('Генерации аудио');
+});
+
+test('карточка расшифровки показывает текст вместо файла результата', function (): void {
+    $generation = AudioGeneration::factory()->transcription()->succeeded()->create([
+        'transcript' => 'Здравствуйте, это расшифровка.',
+    ]);
+
+    Livewire::actingAs(audioGenerationViewer())
+        ->test(ViewAudioGeneration::class, ['record' => $generation->getRouteKey()])
+        ->assertSeeText('Расшифровка')
+        ->assertSeeText('Здравствуйте, это расшифровка.')
+        ->assertSeeText('Загруженная запись');
 });

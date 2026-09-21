@@ -6,6 +6,7 @@ namespace App\Actions\Audio;
 
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaParameterData;
+use App\Data\Provider\MediaSourceFileData;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationKind;
@@ -18,9 +19,11 @@ use App\Models\AudioVoice;
 use App\Support\AudioPriceRules;
 use App\Support\MediaGenerationWatch;
 use Illuminate\Config\Repository as Config;
+use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
  * Задача выполнения: отправляет запрос провайдеру, сохраняет идентификатор
@@ -28,12 +31,16 @@ use Lorisleiva\Actions\Decorators\JobDecorator;
  * под блокировкой — генерация, отменённая до старта, запроса провайдеру
  * не отправляет, а исчезнувшая завершает задачу молча.
  *
- * Имена полей запрос берёт из записи каталога: основной текст, текст песни,
- * голос и длительность у аудио-моделей называются по-разному, а голос бывает
- * вложен в объект настроек. Длительность уходит в той единице, которую
- * объявила схема. Сверх этого уходят значения, без которых запрос
+ * Имена полей запрос берёт из записи каталога: основной текст, запись,
+ * текст песни, голос и длительность у аудио-моделей называются по-разному,
+ * а голос бывает вложен в объект настроек. Длительность уходит в той единице,
+ * которую объявила схема. Сверх этого уходят значения, без которых запрос
  * не выполнится или выполнится дороже объявленного: формат результата
  * и число результатов за запуск задаёт приложение.
+ *
+ * У расшифровки основного текста нет вовсе: наружу уходит содержимое
+ * загруженной записи полем, объявленным записью каталога. Ни имени файла,
+ * ни адреса хранилища провайдер при этом не получает.
  */
 final class RunAudioGeneration
 {
@@ -49,6 +56,7 @@ final class RunAudioGeneration
         private readonly FailAudioGeneration $failAudioGeneration,
         private readonly AudioPriceRules $priceRules,
         private readonly MediaGenerationWatch $watch,
+        private readonly FilesystemFactory $filesystem,
         private readonly Config $config,
     ) {}
 
@@ -103,17 +111,45 @@ final class RunAudioGeneration
     }
 
     /**
-     * Запрос к провайдеру: основной текст своим полем и значения остальных
-     * полей. Ничего, что связывало бы запрос с пользователем, в него
-     * не входит.
+     * Запрос к провайдеру: основной текст своим полем, содержимое загруженной
+     * записи своим и значения остальных полей. Ничего, что связывало бы
+     * запрос с пользователем, в него не входит.
      */
     private function providerRequest(AudioGeneration $generation): MediaGenerationRequestData
     {
+        $promptField = $generation->audioModel->prompt_field;
+
         return new MediaGenerationRequestData(
             modelCode: $generation->audioModel->model_code,
-            prompt: $generation->prompt,
+            prompt: $promptField === null ? '' : $generation->prompt,
             parameters: $this->providerParameters($generation),
-            promptField: $generation->audioModel->prompt_field,
+            sourceFile: $this->sourceFile($generation),
+            sourceFileField: $generation->audioModel->source_file_field,
+            promptField: $promptField ?? MediaGenerationRequestData::DEFAULT_PROMPT_FIELD,
+        );
+    }
+
+    /**
+     * Содержимое загруженной записи. Наружу уходит только оно: ни имени
+     * файла, ни адреса хранилища провайдер не получает.
+     */
+    private function sourceFile(AudioGeneration $generation): ?MediaSourceFileData
+    {
+        $media = $generation->sourceAudio();
+
+        if (! $media instanceof Media) {
+            return null;
+        }
+
+        $contents = $this->filesystem->disk($media->disk)->get($media->getPathRelativeToRoot());
+
+        if (! is_string($contents) || $contents === '') {
+            return null;
+        }
+
+        return new MediaSourceFileData(
+            mimeType: $media->mime_type ?? 'application/octet-stream',
+            contents: $contents,
         );
     }
 

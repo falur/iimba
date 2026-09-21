@@ -75,12 +75,20 @@ final class AudioGenerationInfolist
                     TextEntry::make('prompt')
                         ->label('Текст')
                         ->columnSpanFull()
+                        ->placeholder('нет')
                         ->prose(),
 
                     TextEntry::make('lyrics')
                         ->label('Текст песни')
                         ->columnSpanFull()
                         ->placeholder('нет')
+                        ->prose(),
+
+                    TextEntry::make('transcript')
+                        ->label('Расшифровка')
+                        ->columnSpanFull()
+                        ->placeholder('нет')
+                        ->copyable()
                         ->prose(),
                 ]),
 
@@ -141,6 +149,12 @@ final class AudioGenerationInfolist
                         ->placeholder('нет')
                         ->getStateUsing(fn (AudioGeneration $record): ?string => $record->resultAudio() === null ? null : 'Открыть')
                         ->url(fn (AudioGeneration $record): ?string => $record->resultAudio()?->getUrl()),
+
+                    TextEntry::make('source')
+                        ->label('Загруженная запись')
+                        ->placeholder('нет')
+                        ->getStateUsing(fn (AudioGeneration $record): ?string => $record->sourceAudio() === null ? null : 'Открыть')
+                        ->url(fn (AudioGeneration $record): ?string => $record->sourceAudio()?->getUrl()),
                 ]),
         ]);
     }

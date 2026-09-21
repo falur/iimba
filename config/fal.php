@@ -1160,6 +1160,38 @@ return [
             'fixed' => ['output_format' => 'mp3'],
         ],
 
+        // Расшифровка речи в текст. Число единиц тут даёт не заказанная
+        // величина, а длительность загруженной записи: она читается из файла
+        // при загрузке, и цена известна до запуска. Поля языка приложение
+        // не шлёт — язык эти модели определяют сами значением по умолчанию,
+        // и расстановку знаков препинания приложение тоже оставляет
+        // провайдеру. Из ответа берётся один сплошной текст: разбивку
+        // по говорящим и отметки звуковых событий приложение отбрасывает.
+        //
+        // Модели с тарификацией по машинному времени сюда не попадают
+        // по общему правилу каталога — так отсеиваются `fal-ai/wizper`
+        // и `fal-ai/speech-to-text`.
+        'fal-ai/elevenlabs/speech-to-text/scribe-v2' => [
+            'kind' => 'transcription',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.008',
+        ],
+
+        'nvidia/nemotron-asr-multilingual/asr' => [
+            'kind' => 'transcription',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.008',
+        ],
+
+        'fal-ai/cohere-transcribe' => [
+            'kind' => 'transcription',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0000694',
+        ],
+
     ],
 
     /*

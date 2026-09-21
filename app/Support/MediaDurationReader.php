@@ -8,14 +8,14 @@ use Illuminate\Process\Factory as ProcessFactory;
 use Psr\Log\LoggerInterface;
 
 /**
- * Длительность видеофайла. Её приходится читать самим: часть моделей изменения
+ * Длительность медиафайла. Её приходится читать самим: часть моделей изменения
  * видео длину результата не предлагает — она равна длине исходного ролика, —
  * а объявить цену до запуска без неё нельзя.
  *
  * Читает `ffprobe` из пакета `ffmpeg` в образе приложения. Формат контейнера
  * разбирает он, а не PHP: своими средствами язык длительность не достаёт.
  */
-final class VideoDurationReader
+final class MediaDurationReader
 {
     /** Сколько ждать ответа утилиты. Секунды. */
     private const int TIMEOUT_SECONDS = 20;
@@ -41,7 +41,7 @@ final class VideoDurationReader
         ]);
 
         if (! $result->successful()) {
-            $this->logger->error(message: 'Длительность исходного ролика не прочитана: утилита разбора вернула ошибку.', context: [
+            $this->logger->error(message: 'Длительность исходного файла не прочитана: утилита разбора вернула ошибку.', context: [
                 'exit_code' => $result->exitCode(),
             ]);
 
@@ -59,7 +59,7 @@ final class VideoDurationReader
     private function secondsFrom(string $output): ?int
     {
         if (preg_match(pattern: '/^(\d+)(?:\.(\d+))?$/', subject: $output, matches: $matches) !== 1) {
-            $this->logger->error(message: 'Длительность исходного ролика не прочитана: утилита разбора ответила непонятным.');
+            $this->logger->error(message: 'Длительность исходного файла не прочитана: утилита разбора ответила непонятным.');
 
             return null;
         }

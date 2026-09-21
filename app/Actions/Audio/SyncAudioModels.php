@@ -12,6 +12,7 @@ use App\Data\Provider\AudioVoiceDescriptionData;
 use App\Enums\AudioKind;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Enums\QueueName;
@@ -35,11 +36,12 @@ use Psr\Log\LoggerInterface;
  * их не затрагивает. Недоступность провайдера оставляет каталог на последних
  * известных данных.
  *
- * Модель, которую приложение не умеет считать — без формулы, без цены
- * провайдера, с видом, не объявленным перечнем, или без поля длительности
- * там, где формула считает по ней, — не импортируется: новой записи для неё
- * не создаётся, а ранее импортированная сохраняется ради истории и лишь
- * помечается неподдерживаемой.
+ * Модель, которую приложение не умеет ни запустить, ни посчитать, —
+ * без формулы, без цены провайдера, с видом, не объявленным перечнем,
+ * без поля длительности там, где формула считает по ней, без поля записи
+ * у расшифровки или без поля текста у остальных видов — не импортируется:
+ * новой записи для неё не создаётся, а ранее импортированная сохраняется
+ * ради истории и лишь помечается неподдерживаемой.
  */
 final class SyncAudioModels implements ShouldBeUnique
 {
@@ -86,7 +88,7 @@ final class SyncAudioModels implements ShouldBeUnique
                 continue;
             }
 
-            if ($rule->formula->requiresDuration() && ! $description->offersDuration()) {
+            if (! $this->isSupported(description: $description, kind: $kind, rule: $rule)) {
                 $unsupportedModelCodes[] = $description->modelCode;
 
                 continue;
@@ -113,6 +115,35 @@ final class SyncAudioModels implements ShouldBeUnique
             voicesCreated: $voicesCreated,
             voicesUnlisted: $voicesUnlisted,
         );
+    }
+
+    /**
+     * Умеет ли приложение запустить и посчитать эту модель. Запуск требует
+     * поля, которым модель принимает свой вход: у расшифровки это поле
+     * записи, у остальных видов — поле основного текста. Расчёт требует
+     * длительности там, где формула считает по ней: её даёт либо собственное
+     * поле модели, либо загруженная запись.
+     */
+    private function isSupported(
+        AudioModelDescriptionData $description,
+        AudioKind $kind,
+        AudioPriceRuleData $rule,
+    ): bool {
+        $acceptsInput = $kind->usesSourceFile()
+            ? $description->sourceFileField instanceof MediaSourceFileField
+            : $description->promptField !== null;
+
+        if (! $acceptsInput) {
+            return false;
+        }
+
+        if (! $rule->formula->requiresDuration()) {
+            return true;
+        }
+
+        return $kind->durationSource()->isSourceFile()
+            ? $description->sourceFileField instanceof MediaSourceFileField
+            : $description->offersDuration();
     }
 
     /**
@@ -162,9 +193,11 @@ final class SyncAudioModels implements ShouldBeUnique
             : ModelProviderStatus::Available;
         $audioModel->is_listed = true;
         $audioModel->price_rule = $rule;
+        $audioModel->duration_source = $kind->durationSource();
         $audioModel->provider_billing_unit = $description->billingUnit;
         $audioModel->provider_unit_price = $description->unitPrice;
         $audioModel->prompt_field = $description->promptField;
+        $audioModel->source_file_field = $kind->usesSourceFile() ? $description->sourceFileField : null;
         $audioModel->lyrics_field = $description->lyricsField;
         $audioModel->voice_field = $kind->usesVoice() ? $description->voiceField : null;
         $audioModel->duration_field = $description->durationField;

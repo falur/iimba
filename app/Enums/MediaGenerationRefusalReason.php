@@ -30,6 +30,9 @@ enum MediaGenerationRefusalReason: string
     /** Текст длиннее предела, объявленного схемой модели. */
     case PromptTooLong = 'prompt_too_long';
 
+    /** Длительность загруженной записи прочитать не удалось: цену объявить нечем. */
+    case SourceAudioUnreadable = 'source_audio_unreadable';
+
     /**
      * Формулировка причины для пользователя.
      */
@@ -42,6 +45,7 @@ enum MediaGenerationRefusalReason: string
             self::SourceFileMissing => 'Добавьте исходный файл',
             self::VoiceUnavailable => 'Голос недоступен — выберите другой',
             self::PromptTooLong => 'Текст длиннее, чем принимает модель',
+            self::SourceAudioUnreadable => 'Запись не прочитана — попробуйте другой файл',
         };
     }
 }

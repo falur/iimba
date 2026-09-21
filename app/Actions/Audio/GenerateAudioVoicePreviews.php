@@ -176,7 +176,7 @@ final class GenerateAudioVoicePreviews
             modelCode: $audioModel->model_code,
             prompt: self::PREVIEW_PHRASE,
             parameters: $parameters,
-            promptField: $audioModel->prompt_field,
+            promptField: $audioModel->prompt_field ?? MediaGenerationRequestData::DEFAULT_PROMPT_FIELD,
         );
     }
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioPriceFormula;
@@ -10,6 +11,7 @@ use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProviderStatus;
 use App\Enums\QueueName;
 use App\Models\AudioGeneration;
@@ -214,8 +216,9 @@ test('база не принимает две модели с одним код�
 test('перечисления домена знают об аудио', function (): void {
     expect(MediaGenerationKind::Audio->value)->toBe('audio')
         ->and(QueueName::Audio->value)->toBe('audio')
-        ->and(AudioKind::cases())->toHaveCount(3)
-        ->and(AudioPriceFormula::cases())->toHaveCount(4);
+        ->and(AudioKind::cases())->toHaveCount(4)
+        ->and(AudioPriceFormula::cases())->toHaveCount(4)
+        ->and(AudioDurationSource::cases())->toHaveCount(2);
 });
 
 test('перечень голосов моделей со свободным полем голоса задан настройкой приложения', function (string $modelCode): void {
@@ -227,3 +230,52 @@ test('перечень голосов моделей со свободным п�
     'fal-ai/minimax/speech-2.8-hd',
     'fal-ai/minimax/speech-2.8-turbo',
 ]);
+
+test('фабрика заводит модель расшифровки, готовую к новым запросам', function (): void {
+    $model = AudioModel::factory()->transcription()->create();
+
+    expect($model->kind)->toBe(AudioKind::Transcription)
+        ->and($model->isAvailableForNewRequests())->toBeTrue()
+        ->and($model->readsDurationFromSourceFile())->toBeTrue()
+        ->and($model->acceptsSourceFile())->toBeTrue()
+        ->and($model->acceptsPrompt())->toBeFalse()
+        ->and($model->acceptsVoice())->toBeFalse()
+        ->and($model->offersDuration())->toBeFalse()
+        ->and($model->requiresDuration())->toBeTrue()
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::AudioUrl);
+});
+
+test('модель расшифровки без поля записи новых запросов не принимает', function (): void {
+    expect(AudioModel::factory()->transcriptionWithoutSourceField()->create()->isAvailableForNewRequests())
+        ->toBeFalse();
+});
+
+test('перечень приложения объявляет три модели расшифровки с их единицами', function (
+    string $modelCode,
+    AudioPriceFormula $formula,
+    string $unit,
+): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->listedModelCodes())->toContain($modelCode)
+        ->and($rules->kindOf($modelCode))->toBe(AudioKind::Transcription)
+        ->and($rules->forModel($modelCode)?->formula)->toBe($formula)
+        ->and($rules->forModel($modelCode)?->expectedUnit)->toBe($unit);
+})->with([
+    'Scribe v2' => ['fal-ai/elevenlabs/speech-to-text/scribe-v2', AudioPriceFormula::PerMinute, 'minutes'],
+    'Nemotron ASR' => ['nvidia/nemotron-asr-multilingual/asr', AudioPriceFormula::PerMinute, 'minutes'],
+    'Cohere Transcribe' => ['fal-ai/cohere-transcribe', AudioPriceFormula::PerSecond, 'seconds'],
+]);
+
+test('модели расшифровки на машинном времени в перечень не входят', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->listedModelCodes())->not->toContain($modelCode);
+})->with([
+    'fal-ai/wizper',
+    'fal-ai/speech-to-text',
+]);
+
+test('генерация хранит расшифрованный текст своей колонкой', function (): void {
+    $generation = AudioGeneration::factory()->create(['transcript' => 'Расшифрованная речь.']);
+
+    expect($generation->fresh()?->transcript)->toBe('Расшифрованная речь.');
+});

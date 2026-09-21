@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Support\MediaDurationReader;
 use App\Support\VideoDuration;
-use App\Support\VideoDurationReader;
 use App\Support\VideoFrameSize;
 
 test('число секунд выводится из значения параметра любой формы', function (?int $expected, string $value): void {
@@ -45,12 +45,12 @@ test('ffprobe в образе читает длительность настоя
     expect($exitCode)->toBe(0);
 
     try {
-        expect(app(VideoDurationReader::class)->secondsOf($path))->toBe(3);
+        expect(app(MediaDurationReader::class)->secondsOf($path))->toBe(3);
     } finally {
         @unlink($path);
     }
 });
 
 test('нечитаемый файл длительности не даёт', function (): void {
-    expect(app(VideoDurationReader::class)->secondsOf(sys_get_temp_dir().'/нет-такого-файла.mp4'))->toBeNull();
+    expect(app(MediaDurationReader::class)->secondsOf(sys_get_temp_dir().'/нет-такого-файла.mp4'))->toBeNull();
 });

@@ -58,3 +58,16 @@ test('прайс не показывает выключенные и недос�
         ->assertDontSeeText('Неподдерживаемая')
         ->assertSeeText('Модели временно недоступны.');
 });
+
+test('прайс показывает расшифровку с ценой за минуту записи', function (): void {
+    AudioModel::factory()->transcription()->create([
+        'provider_unit_price' => 6_000_000,
+        'markup_percent' => 100,
+        'name' => 'Расшифровка проверки',
+    ]);
+
+    Livewire::test(Prices::class)
+        ->assertSeeText('Расшифровка')
+        ->assertSeeText('Расшифровка проверки')
+        ->assertSeeText('за минуту записи');
+});

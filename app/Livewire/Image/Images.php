@@ -478,10 +478,11 @@ final class Images extends Component
                 Money::format($result->shortfallAmount),
             ),
             MediaGenerationRefusalReason::SourceFileMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
-            // Голос и предел длины текста — причины раздела аудио: здесь они
-            // недостижимы и разбираются общим отказом.
+            // Голос, предел длины текста и нечитаемая запись — причины раздела
+            // аудио: здесь они недостижимы и разбираются общим отказом.
             MediaGenerationRefusalReason::VoiceUnavailable,
             MediaGenerationRefusalReason::PromptTooLong,
+            MediaGenerationRefusalReason::SourceAudioUnreadable,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

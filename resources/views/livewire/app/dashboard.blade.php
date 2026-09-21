@@ -14,7 +14,7 @@
             ['chat-bubble-left-right', 'Чаты', 'Место, где рождаются идеи.', 'Переписка с языковыми моделями и настройка глубины контекста.', 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400', route('chats.index')],
             ['photo', 'Изображения', 'От слов — к визуальному образу.', 'Создание нового изображения и изменение существующего по промпту.', 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-400', route('images.index')],
             ['film', 'Видео', 'Ваши идеи в движении.', 'Создание ролика по тексту, оживление изображения и изменение видео.', 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400', route('videos.index')],
-            ['musical-note', 'Аудио', 'Придайте идеям звучание.', 'Озвучка текста выбранным голосом, музыка и звуковые эффекты.', 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400', route('audio.index')],
+            ['musical-note', 'Аудио', 'Придайте идеям звучание.', 'Озвучка текста выбранным голосом, музыка, звуковые эффекты и расшифровка записи в текст.', 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400', route('audio.index')],
         ] as [$icon, $section, $tagline, $description, $accent, $link])
             <div wire:key="section-{{ $icon }}" class="flex min-w-0">
                 @if ($link !== null)

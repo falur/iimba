@@ -90,6 +90,9 @@ final class Videos extends Component
 
     private ResolveVideoDuration $resolveVideoDuration;
 
+    /** Уже вычисленная длительность ролика; `false` — вычисления ещё не было. */
+    private int|false|null $resolvedDurationSeconds = false;
+
     /**
      * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет,
      * а вычисляемым свойствам контейнер аргументы не передаёт.
@@ -179,7 +182,9 @@ final class Videos extends Component
     public function updatedSourceFile(): void
     {
         $this->sourceGenerationId = null;
-        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     public function clearSource(): void
@@ -187,7 +192,10 @@ final class Videos extends Component
         $this->sourceFile = null;
         $this->sourceGenerationId = null;
         $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
-        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     private function selectFirstModel(): void
@@ -234,17 +242,25 @@ final class Videos extends Component
     /**
      * Заказанная длительность ролика: выбранное значение параметра либо длина
      * исходного ролика у моделей, длительности не предлагающих.
+     *
+     * Вычисленное держится своим полем: длительность спрашивают и подпись
+     * под полем, и цена, а у моделей, её не предлагающих, каждое вычисление —
+     * запрос за исходной записью и разбор контейнера подпроцессом.
      */
     #[Computed]
     public function durationSeconds(): ?int
     {
+        if ($this->resolvedDurationSeconds !== false) {
+            return $this->resolvedDurationSeconds;
+        }
+
         $videoModel = $this->selectedModel();
 
         if (! $videoModel instanceof VideoModel) {
             return null;
         }
 
-        return $this->resolveVideoDuration->handle(
+        return $this->resolvedDurationSeconds = $this->resolveVideoDuration->handle(
             videoModel: $videoModel,
             parameters: $this->selectedParameters($videoModel),
             sourceFile: $this->sourceFile,
@@ -417,7 +433,9 @@ final class Videos extends Component
         $this->sourceGenerationId = null;
         $this->resetErrorBag();
 
-        unset($this->models, $this->selectedMode, $this->selectedModel, $this->estimatedPrice, $this->durationSeconds, $this->sourceOptions, $this->sourcePreviewUrl);
+        unset($this->models, $this->selectedMode, $this->selectedModel, $this->sourceOptions, $this->sourcePreviewUrl);
+
+        $this->forgetDuration();
 
         $this->selectFirstModel();
     }
@@ -439,7 +457,7 @@ final class Videos extends Component
             }
         }
 
-        unset($this->estimatedPrice, $this->durationSeconds);
+        $this->forgetDuration();
     }
 
     /**
@@ -451,7 +469,9 @@ final class Videos extends Component
         $this->sourceFile = null;
         $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
 
-        unset($this->sourcePreviewUrl, $this->estimatedPrice, $this->durationSeconds);
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     /**
@@ -493,7 +513,9 @@ final class Videos extends Component
         $this->dispatch('video-generation-started', generationId: $result->generationId);
         $this->toast()->success('Генерация запущена')->send();
 
-        unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations, $this->estimatedPrice, $this->durationSeconds);
+        unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations);
+
+        $this->forgetDuration();
     }
 
     /**
@@ -575,6 +597,16 @@ final class Videos extends Component
     }
 
     /**
+     * Забыть вычисленную длительность и цену, которая из неё следует.
+     */
+    private function forgetDuration(): void
+    {
+        $this->resolvedDurationSeconds = false;
+
+        unset($this->durationSeconds, $this->estimatedPrice);
+    }
+
+    /**
      * Выбранные значения параметров, которые модель принимает.
      *
      * @return array<int, VideoGenerationParameterData>
@@ -612,10 +644,11 @@ final class Videos extends Component
             MediaGenerationRefusalReason::SourceFileMissing => $this->selectedMode()->requiresSourceVideo()
                 ? 'Добавьте исходный ролик: загрузите файл или выберите готовую генерацию.'
                 : 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
-            // Голос и предел длины текста — причины раздела аудио: здесь они
-            // недостижимы и разбираются общим отказом.
+            // Голос, предел длины текста и нечитаемая запись — причины раздела
+            // аудио: здесь они недостижимы и разбираются общим отказом.
             MediaGenerationRefusalReason::VoiceUnavailable,
             MediaGenerationRefusalReason::PromptTooLong,
+            MediaGenerationRefusalReason::SourceAudioUnreadable,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

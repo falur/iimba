@@ -86,6 +86,22 @@ class AudioGenerationFactory extends Factory
     }
 
     /**
+     * Расшифровка: голоса и текста у неё нет, а длительность взята
+     * из загруженной записи.
+     */
+    public function transcription(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'kind' => AudioKind::Transcription,
+            'audio_model_id' => AudioModel::factory()->transcription(),
+            'audio_voice_id' => null,
+            'prompt' => '',
+            'prompt_characters' => 0,
+            'duration_seconds' => 90,
+        ]);
+    }
+
+    /**
      * Генерация, которую провайдер принял в работу.
      */
     public function running(): static

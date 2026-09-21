@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioPriceFormula;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\AudioModel;
@@ -47,9 +49,11 @@ class AudioModelFactory extends Factory
                 expectedUnit: '1000 characters',
                 expectedUnitPrice: 1_000_000,
             ),
+            'duration_source' => AudioDurationSource::Parameter,
             'provider_billing_unit' => '1000 characters',
             'provider_unit_price' => 1_000_000,
             'prompt_field' => 'text',
+            'source_file_field' => null,
             'lyrics_field' => null,
             'voice_field' => 'voice',
             'duration_field' => null,
@@ -196,6 +200,45 @@ class AudioModelFactory extends Factory
             'duration_min' => null,
             'duration_max' => null,
             'max_prompt_characters' => null,
+        ]);
+    }
+
+    /**
+     * Модель расшифровки: текста не принимает вовсе, запись принимает полем
+     * схемы входа, а число единиц считает по длительности этой записи.
+     */
+    public function transcription(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'kind' => AudioKind::Transcription,
+            'duration_source' => AudioDurationSource::SourceFile,
+            'price_rule' => new AudioPriceRuleData(
+                formula: AudioPriceFormula::PerMinute,
+                expectedUnit: 'minutes',
+                expectedUnitPrice: 80_000,
+            ),
+            'provider_billing_unit' => 'minutes',
+            'provider_unit_price' => 80_000,
+            'prompt_field' => null,
+            'source_file_field' => MediaSourceFileField::AudioUrl,
+            'lyrics_field' => null,
+            'voice_field' => null,
+            'duration_field' => null,
+            'duration_unit' => null,
+            'duration_min' => null,
+            'duration_max' => null,
+            'max_prompt_characters' => null,
+        ]);
+    }
+
+    /**
+     * Модель расшифровки, у которой в схеме входа нет поля записи: отправить
+     * ей запись нечем.
+     */
+    public function transcriptionWithoutSourceField(): static
+    {
+        return $this->transcription()->state(fn (array $attributes): array => [
+            'source_file_field' => null,
         ]);
     }
 

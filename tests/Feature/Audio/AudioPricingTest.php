@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Audio\EstimateAudioGenerationPrice;
+use App\Actions\Audio\ResolveAudioDuration;
 use App\Data\Audio\AudioPriceRuleData;
 use App\Data\Billing\BillingUnitsData;
 use App\Enums\AudioPriceFormula;
@@ -10,6 +11,7 @@ use App\Models\AudioModel;
 use App\Support\AudioPriceRuleSummary;
 use App\Support\AudioPricing;
 use App\Support\MediaPricing;
+use Illuminate\Http\UploadedFile;
 
 /**
  * Формула количества единиц с ожидаемой ценой провайдера.
@@ -24,6 +26,26 @@ function audioPriceRule(
         expectedUnit: $expectedUnit,
         expectedUnitPrice: $expectedUnitPrice,
     );
+}
+
+/**
+ * Запись заданной длительности во временном файле. Её разбирает тот же
+ * `ffprobe`, которым приложение читает длительность загруженной записи,
+ * поэтому подделать её содержимым нельзя.
+ */
+function audioFileOfSeconds(int $seconds): string
+{
+    $path = sys_get_temp_dir().'/audio-duration-'.uniqid().'.mp3';
+
+    exec(command: sprintf(
+        'ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t %d -y %s 2>&1',
+        $seconds,
+        escapeshellarg($path),
+    ), result_code: $exitCode);
+
+    expect($exitCode)->toBe(0);
+
+    return $path;
 }
 
 /**
@@ -222,4 +244,65 @@ test('панель видит расхождение пришедшей цены
 test('панель сообщает о модели без формулы, а не считает её цену', function (): void {
     expect(AudioPriceRuleSummary::of(AudioModel::factory()->withoutPriceRule()->create()))
         ->toContain('формула расчёта не задана');
+});
+
+test('у расшифровки единицы считаются по длительности загруженной записи', function (): void {
+    $model = AudioModel::factory()->transcription()->create([
+        'provider_unit_price' => 6_000_000,
+        'markup_percent' => 100,
+    ]);
+
+    // 90 секунд записи — полторы минуты, а не две: 60 ₽ за минуту и наценка 100%.
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 0,
+        durationSeconds: 90,
+    ))->toBe(180_00);
+});
+
+test('расшифровка берёт длительность из самой записи, а не из заказанной величины', function (): void {
+    $transcription = AudioModel::factory()->transcription()->create();
+    $music = AudioModel::factory()->music()->create();
+    $resolve = app(ResolveAudioDuration::class);
+
+    $record = audioFileOfSeconds(3);
+
+    try {
+        expect($resolve->handle(
+            audioModel: $transcription,
+            durationSeconds: 600,
+            sourceFile: new UploadedFile(path: $record, originalName: 'запись.mp3', test: true),
+        ))->toBe(3)
+            ->and($resolve->handle(audioModel: $music, durationSeconds: 30))->toBe(30);
+    } finally {
+        @unlink($record);
+    }
+});
+
+test('расшифровка без записи и с нечитаемой записью длительности не даёт', function (): void {
+    $model = AudioModel::factory()->transcription()->create();
+    $resolve = app(ResolveAudioDuration::class);
+
+    $broken = tempnam(sys_get_temp_dir(), 'битая-запись').'.mp3';
+    file_put_contents($broken, 'это не аудио');
+
+    try {
+        expect($resolve->handle(audioModel: $model, durationSeconds: 600))->toBeNull()
+            ->and($resolve->handle(
+                audioModel: $model,
+                sourceFile: new UploadedFile(path: $broken, originalName: 'запись.mp3', test: true),
+            ))->toBeNull();
+    } finally {
+        @unlink($broken);
+    }
+});
+
+test('модель, длительность которой взять неоткуда, цены не объявляет', function (): void {
+    $model = AudioModel::factory()->music()->create();
+
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 100,
+        durationSeconds: null,
+    ))->toBeNull();
 });

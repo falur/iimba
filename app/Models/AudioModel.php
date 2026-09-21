@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use Carbon\CarbonImmutable;
@@ -19,8 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Запись каталога аудио-моделей. Одна запись — один эндпоинт провайдера,
- * поэтому вид — озвучка, музыка или эффекты — является её свойством:
- * категория провайдера этих видов не различает.
+ * поэтому вид — озвучка, музыка, эффекты или расшифровка — является
+ * её свойством: категория провайдера этих видов не различает.
  *
  * Провайдерские поля перезаписывает синхронизация, наши — активность,
  * наценку, название, описание и порядок — она не трогает. Цена за единицу
@@ -41,9 +43,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $description
  * @property int $sort_order
  * @property AudioPriceRuleData|null $price_rule
+ * @property AudioDurationSource $duration_source
  * @property string|null $provider_billing_unit
  * @property int|null $provider_unit_price
- * @property string $prompt_field
+ * @property string|null $prompt_field
+ * @property MediaSourceFileField|null $source_file_field
  * @property string|null $lyrics_field
  * @property string|null $voice_field
  * @property string|null $duration_field
@@ -71,9 +75,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'description',
     'sort_order',
     'price_rule',
+    'duration_source',
     'provider_billing_unit',
     'provider_unit_price',
     'prompt_field',
+    'source_file_field',
     'lyrics_field',
     'voice_field',
     'duration_field',
@@ -104,7 +110,9 @@ final class AudioModel extends Model
             'markup_percent' => 'integer',
             'sort_order' => 'integer',
             'price_rule' => AudioPriceRuleData::class,
+            'duration_source' => AudioDurationSource::class,
             'provider_unit_price' => 'integer',
+            'source_file_field' => MediaSourceFileField::class,
             'duration_unit' => AudioDurationUnit::class,
             'duration_min' => 'integer',
             'duration_max' => 'integer',
@@ -137,8 +145,9 @@ final class AudioModel extends Model
     /**
      * Годится ли модель для нового запроса: она есть в перечне приложения,
      * включена администратором, доступна у провайдера, у неё есть формула
-     * и цена за единицу, а формуле, считающей по длительности, известно поле,
-     * которым провайдер её принимает.
+     * и цена за единицу, формуле, считающей по длительности, известно, откуда
+     * её брать, а виду с загруженной записью — поле, которым провайдер её
+     * принимает.
      */
     public function isAvailableForNewRequests(): bool
     {
@@ -147,7 +156,8 @@ final class AudioModel extends Model
             && $this->provider_status->isUsable()
             && $this->price_rule instanceof AudioPriceRuleData
             && $this->provider_unit_price !== null
-            && (! $this->requiresDuration() || $this->offersDuration());
+            && (! $this->requiresDuration() || $this->hasDurationSource())
+            && (! $this->kind->usesSourceFile() || $this->acceptsSourceFile());
     }
 
     /**
@@ -186,6 +196,44 @@ final class AudioModel extends Model
             && $this->duration_unit instanceof AudioDurationUnit
             && $this->duration_min !== null
             && $this->duration_max !== null;
+    }
+
+    /**
+     * Известно ли, откуда взять длительность: у моделей, предлагающих её
+     * параметром, — из их же поля, у расшифровки — из загруженной записи.
+     */
+    public function hasDurationSource(): bool
+    {
+        return $this->readsDurationFromSourceFile()
+            ? $this->acceptsSourceFile()
+            : $this->offersDuration();
+    }
+
+    /**
+     * Читается ли длительность из загруженной записи, а не из заказанной
+     * величины.
+     */
+    public function readsDurationFromSourceFile(): bool
+    {
+        return $this->duration_source->isSourceFile();
+    }
+
+    /**
+     * Принимает ли модель загруженную запись: поле для неё объявлено схемой
+     * входа, и без него запрос расшифровки собрать нечем.
+     */
+    public function acceptsSourceFile(): bool
+    {
+        return $this->source_file_field instanceof MediaSourceFileField;
+    }
+
+    /**
+     * Принимает ли модель основной текст. Расшифровка его не принимает:
+     * весь её вход — загруженная запись.
+     */
+    public function acceptsPrompt(): bool
+    {
+        return $this->prompt_field !== null;
     }
 
     /**

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Data\Audio;
 
+use Illuminate\Http\UploadedFile;
 use Spatie\LaravelData\Attributes\Validation\IntegerType;
 use Spatie\LaravelData\Attributes\Validation\Max;
 use Spatie\LaravelData\Attributes\Validation\Nullable;
+use Spatie\LaravelData\Attributes\Validation\Present;
 use Spatie\LaravelData\Attributes\Validation\Required;
 use Spatie\LaravelData\Attributes\Validation\StringType;
+use Spatie\LaravelData\Attributes\WithoutValidation;
 use Spatie\LaravelData\Data;
 
 /**
@@ -16,6 +19,10 @@ use Spatie\LaravelData\Data;
  * что модель принимает сверх него, — текст песни, голос и длительность.
  * Остальные параметры схемы уходят провайдеру со значениями по умолчанию,
  * и пользователь их не задаёт.
+ *
+ * У расшифровки вход другой: текста нет вовсе, а вместо него загруженная
+ * запись. Поэтому основной текст пустой строкой — допустимый ввод, и вид,
+ * которому нужна запись, проверяет её наличие сам.
  */
 final class AudioGenerationRequestData extends Data
 {
@@ -25,14 +32,16 @@ final class AudioGenerationRequestData extends Data
     public function __construct(
         #[Required, IntegerType]
         public int $audioModelId,
-        #[Required, StringType]
-        public string $prompt,
+        #[Present, StringType]
+        public string $prompt = '',
         #[Nullable, StringType, Max(self::MAX_LYRICS_CHARACTERS)]
         public ?string $lyrics = null,
         #[Nullable, IntegerType]
         public ?int $audioVoiceId = null,
         #[Nullable, IntegerType]
         public ?int $durationSeconds = null,
+        #[WithoutValidation]
+        public ?UploadedFile $sourceFile = null,
     ) {}
 
     /**
@@ -46,6 +55,7 @@ final class AudioGenerationRequestData extends Data
             'lyrics' => 'текст песни',
             'audioVoiceId' => 'голос',
             'durationSeconds' => 'длительность',
+            'sourceFile' => 'запись',
         ];
     }
 }

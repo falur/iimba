@@ -370,17 +370,24 @@ final class FalMediaProvider implements MediaProvider
             return MediaResultData::failed(MediaFailureReason::ProviderError);
         }
 
-        $files = $this->filesOf($response->json());
+        $payload = $response->json();
+        $files = $this->filesOf($payload);
 
-        if ($files === []) {
-            $this->logger->error(message: 'Провайдер вернул результат генерации без файлов.', context: [
-                'reason' => MediaFailureReason::ProviderError->value,
-            ]);
-
-            return MediaResultData::failed(MediaFailureReason::ProviderError);
+        if ($files !== []) {
+            return MediaResultData::completed($files);
         }
 
-        return MediaResultData::completed($files);
+        $text = $this->textOf($payload);
+
+        if ($text !== null) {
+            return MediaResultData::completedWithText($text);
+        }
+
+        $this->logger->error(message: 'Провайдер вернул результат генерации без файлов и без текста.', context: [
+            'reason' => MediaFailureReason::ProviderError->value,
+        ]);
+
+        return MediaResultData::failed(MediaFailureReason::ProviderError);
     }
 
     public function downloadFile(string $url): MediaDownloadData
@@ -800,7 +807,9 @@ final class FalMediaProvider implements MediaProvider
      */
     private function submissionBody(MediaGenerationRequestData $request): array
     {
-        $body = $this->assigned(body: [], path: $request->promptField, value: $request->prompt);
+        $body = $request->prompt === ''
+            ? []
+            : $this->assigned(body: [], path: $request->promptField, value: $request->prompt);
 
         foreach ($request->parameters as $parameter) {
             $body = $this->assigned(
@@ -947,6 +956,29 @@ final class FalMediaProvider implements MediaProvider
         }
 
         return $files;
+    }
+
+    /**
+     * Текст результата. Им отвечают модели расшифровки речи: файла у такого
+     * ответа нет. Дальше сплошного текста ответ не разбирается — разбивку
+     * по говорящим, таймкоды и отметки звуковых событий часть моделей шлёт
+     * рядом, и они остаются формой конкретной модели, а не частью контракта.
+     */
+    private function textOf(mixed $payload): ?string
+    {
+        if (! is_array($payload)) {
+            return null;
+        }
+
+        foreach (['text', 'transcript', 'transcription'] as $key) {
+            $value = $payload[$key] ?? null;
+
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
     }
 
     /**

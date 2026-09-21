@@ -28,6 +28,8 @@ final class MediaGenerationRequestData extends Data
     public const string DEFAULT_PROMPT_FIELD = 'prompt';
 
     /**
+     * @param  string  $prompt  основной текст; пустая строка означает, что модель текста
+     *                          не принимает вовсе — тогда поле текста в запрос не попадает
      * @param  array<int, MediaParameterData>  $parameters  выбранные значения параметров
      * @param  string  $promptField  имя поля, которым провайдер принимает основной текст
      */

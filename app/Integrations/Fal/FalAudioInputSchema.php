@@ -6,6 +6,7 @@ namespace App\Integrations\Fal;
 
 use App\Data\Provider\AudioVoiceDescriptionData;
 use App\Enums\AudioDurationUnit;
+use App\Enums\MediaSourceFileField;
 
 /**
  * Разбор схемы входа аудио-модели у провайдера. Приложение берёт из неё
@@ -35,6 +36,9 @@ final class FalAudioInputSchema
 
     /** Имена поля длительности. */
     private const array DURATION_FIELDS = ['duration', 'duration_seconds', 'seconds_total', 'music_length_ms'];
+
+    /** Поля, которыми модель принимает загруженную запись. */
+    private const array SOURCE_FILE_FIELDS = [MediaSourceFileField::AudioUrl];
 
     public function __construct(private readonly FalSchemaProperties $properties) {}
 
@@ -69,6 +73,24 @@ final class FalAudioInputSchema
     public function durationFieldOf(mixed $schema): ?string
     {
         return $this->firstPresent(schema: $schema, candidates: self::DURATION_FIELDS);
+    }
+
+    /**
+     * Поле, которым модель принимает загруженную запись. Читается так же,
+     * как поле исходного ролика у видео: без него запрос расшифровки собрать
+     * нечем.
+     */
+    public function sourceFileFieldOf(mixed $schema): ?MediaSourceFileField
+    {
+        $properties = $this->properties->inputPropertiesOf($schema);
+
+        foreach (self::SOURCE_FILE_FIELDS as $field) {
+            if (array_key_exists(key: $field->value, array: $properties)) {
+                return $field;
+            }
+        }
+
+        return null;
     }
 
     /**

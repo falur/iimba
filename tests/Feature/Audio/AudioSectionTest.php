@@ -9,8 +9,12 @@ use App\Models\AudioGeneration;
 use App\Models\AudioModel;
 use App\Models\AudioVoice;
 use App\Models\User;
+use Illuminate\Http\Testing\File as TestingFile;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -383,3 +387,194 @@ test('действие над чужой генерацией отвечает �
         ->call($action, $generation->id)
         ->assertNotFound();
 })->with(['openGeneration', 'cancelGeneration', 'deleteGeneration']);
+
+/**
+ * Настоящая запись заданной длительности. Содержимое настоящее: длительность
+ * читает тот же `ffprobe`, и подделать её именем файла нельзя. Форму Livewire
+ * принимает только файл тестовой фабрики, поэтому содержимое перекладывается
+ * в него.
+ */
+function sectionTranscriptionUpload(int $seconds = 90): TestingFile
+{
+    $path = sys_get_temp_dir().'/section-transcription-'.uniqid().'.mp3';
+
+    exec(command: sprintf(
+        'ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t %d -y %s 2>&1',
+        $seconds,
+        escapeshellarg($path),
+    ), result_code: $exitCode);
+
+    expect($exitCode)->toBe(0);
+
+    $contents = (string) file_get_contents($path);
+
+    @unlink($path);
+
+    return UploadedFile::fake()->createWithContent(name: 'запись.mp3', content: $contents);
+}
+
+/**
+ * Модель расшифровки в каталоге: минута записи стоит 60 ₽, наценка 100%.
+ */
+function sectionTranscriptionModel(): AudioModel
+{
+    return AudioModel::factory()->transcription()->create([
+        'markup_percent' => 100,
+        'provider_unit_price' => 6_000_000,
+    ]);
+}
+
+test('переключатель показывает расшифровку, и её форма просит запись вместо текста', function (): void {
+    sectionSpeechVoice();
+    $transcription = sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    Livewire::test(Audios::class)
+        ->assertSeeHtml('id="audio-prompt"')
+        ->call('setKind', AudioKind::Transcription->value)
+        ->assertSet('kind', AudioKind::Transcription->value)
+        ->assertSet('audioModelId', $transcription->id)
+        ->assertSet('audioVoiceId', null)
+        ->assertSet('durationSeconds', null)
+        ->assertSeeHtml('id="audio-source"')
+        ->assertDontSeeHtml('id="audio-prompt"')
+        ->assertSee('mp3, wav, m4a или ogg, не больше 100 МБ');
+});
+
+test('цена расшифровки появляется после загрузки записи', function (): void {
+    sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    $component = Livewire::test(Audios::class)->call('setKind', AudioKind::Transcription->value);
+
+    expect($component->instance()->estimatedPrice())->toBeNull();
+
+    $component->set('sourceFile', sectionTranscriptionUpload());
+
+    // Полторы минуты записи по 60 ₽ за минуту и наценка 100% дают 180 ₽.
+    expect($component->instance()->sourceDurationSeconds())->toBe(90)
+        ->and($component->instance()->estimatedPrice())->toBe(180_00);
+
+    $component->assertSee('Длительность записи: 90 с');
+});
+
+test('одна отрисовка формы читает длительность записи один раз', function (string $output, int $exitCode): void {
+    sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    $component = Livewire::test(Audios::class)->call('setKind', AudioKind::Transcription->value);
+
+    Process::fake(['*ffprobe*' => Process::result(output: $output, exitCode: $exitCode)]);
+
+    $component->set('sourceFile', UploadedFile::fake()->create(name: 'запись.mp3', kilobytes: 10, mimeType: 'audio/mpeg'));
+
+    // Длительность спрашивают и подпись под полем, и цена, и проверка
+    // читаемости записи, а разбор контейнера — запуск подпроцесса: одна
+    // отрисовка обязана обойтись одним.
+    Process::assertRanTimes(
+        callback: static fn (PendingProcess $process): bool => is_array($process->command) && $process->command[0] === 'ffprobe',
+        times: 1,
+    );
+})->with([
+    'запись прочитана' => ['90.0', 0],
+    'запись не прочитана' => ['', 1],
+]);
+
+test('запись неподходящего формата к запуску не принимается', function (): void {
+    sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Transcription->value)
+        ->set('sourceFile', UploadedFile::fake()->create('заметки.txt', 10))
+        ->call('startGeneration')
+        ->assertHasErrors(['sourceFile' => 'mimes']);
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('расшифровка без записи не запускается и говорит об этом', function (): void {
+    sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Transcription->value)
+        ->call('startGeneration')
+        ->assertHasErrors(['sourceFile' => 'required'])
+        ->assertHasNoErrors('prompt');
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('нехватка средств на расшифровку объясняется у поля записи', function (): void {
+    sectionTranscriptionModel();
+
+    $this->actingAs(User::factory()->create(['balance' => 100_00]));
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Transcription->value)
+        ->set('sourceFile', sectionTranscriptionUpload())
+        ->call('startGeneration')
+        ->assertHasErrors('sourceFile')
+        ->assertSee('Не хватает');
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('запуск расшифровки из формы создаёт генерацию и очищает поле записи', function (): void {
+    $model = sectionTranscriptionModel();
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    $this->actingAs($user);
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Transcription->value)
+        ->set('sourceFile', sectionTranscriptionUpload())
+        ->call('startGeneration')
+        ->assertHasNoErrors()
+        ->assertSet('sourceFile', null);
+
+    $generation = AudioGeneration::query()->firstOrFail();
+
+    expect($generation->kind)->toBe(AudioKind::Transcription)
+        ->and($generation->audio_model_id)->toBe($model->id)
+        ->and($generation->duration_seconds)->toBe(90)
+        ->and($generation->held_amount)->toBe(180_00)
+        ->and($generation->sourceAudio())->not->toBeNull();
+});
+
+test('карточка расшифровки показывает текст с копированием и плеер записи', function (): void {
+    $user = User::factory()->create();
+
+    $generation = AudioGeneration::factory()
+        ->for($user)
+        ->transcription()
+        ->succeeded()
+        ->create(['transcript' => 'Здравствуйте, это расшифровка.']);
+
+    // Файл держится переменной: временный файл тестовой фабрики исчезает
+    // вместе с объектом, и путь к нему стал бы недействительным.
+    $record = sectionTranscriptionUpload(1);
+
+    $generation->addMedia($record->getRealPath())
+        ->preservingOriginal()
+        ->usingFileName('source.mp3')
+        ->toMediaCollection(AudioGeneration::SOURCE_COLLECTION);
+
+    $this->actingAs($user);
+
+    Livewire::test(Audios::class)
+        ->assertSee('Здравствуйте, это расшифровка.')
+        ->assertSee('Копировать')
+        ->assertSee('Показать целиком')
+        ->assertSeeHtml('source.mp3')
+        ->call('openGeneration', $generation->id)
+        ->assertSee('Расшифровка')
+        ->assertSee('Загруженная запись')
+        ->assertDontSee('Скачать');
+});

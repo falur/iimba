@@ -7,6 +7,7 @@ namespace App\Integrations\Fal;
 use App\Data\Provider\AudioModelCatalogData;
 use App\Data\Provider\AudioModelDescriptionData;
 use App\Data\Provider\MediaModelPriceData;
+use App\Enums\MediaSourceFileField;
 
 /**
  * Сборка описаний аудио-моделей из метаданных, схемы входа и цен провайдера.
@@ -15,8 +16,10 @@ use App\Data\Provider\MediaModelPriceData;
  * из перечня приложения.
  *
  * Модель не поддерживается, если провайдер не отдал её цену за единицу или
- * если в её схеме нет поля основного текста: без цены генерацию не посчитать,
- * без поля текста — не собрать запрос. Неподдерживаемое описание дальше
+ * если в её схеме нет ни поля основного текста, ни поля записи: без цены
+ * генерацию не посчитать, а без обоих полей — не собрать запрос. Какое
+ * из двух полей обязательно этой модели, решает синхронизация: она знает
+ * вид, а слой интеграций — нет. Неподдерживаемое описание дальше
  * не передаётся — его код возвращается отдельным списком, чтобы синхронизация
  * могла отключить ранее импортированную запись, но новой не создавать.
  */
@@ -77,8 +80,9 @@ final class FalAudioModelCatalog
 
         $schema = $this->schemaOf($item);
         $promptField = $this->inputSchema->promptFieldOf($schema);
+        $sourceFileField = $this->inputSchema->sourceFileFieldOf($schema);
 
-        if ($promptField === null) {
+        if ($promptField === null && ! $sourceFileField instanceof MediaSourceFileField) {
             return null;
         }
 
@@ -96,6 +100,7 @@ final class FalAudioModelCatalog
             billingUnit: $price->billingUnit,
             unitPrice: $price->unitPrice,
             promptField: $promptField,
+            sourceFileField: $sourceFileField,
             lyricsField: $this->inputSchema->lyricsFieldOf($schema),
             voiceField: $voiceField,
             durationField: $durationField,
@@ -106,10 +111,9 @@ final class FalAudioModelCatalog
             durationMax: $durationField === null
                 ? null
                 : $this->inputSchema->durationMaxOf(schema: $schema, durationField: $durationField),
-            maxPromptCharacters: $this->inputSchema->maxPromptCharactersOf(
-                schema: $schema,
-                promptField: $promptField,
-            ),
+            maxPromptCharacters: $promptField === null
+                ? null
+                : $this->inputSchema->maxPromptCharactersOf(schema: $schema, promptField: $promptField),
             voices: $voiceField === null
                 ? []
                 : $this->inputSchema->voicesOf(schema: $schema, voiceField: $voiceField),

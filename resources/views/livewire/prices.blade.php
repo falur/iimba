@@ -167,14 +167,16 @@
 
     <p class="my-3">
         Указана примерная цена при значениях по умолчанию. У озвучки она зависит от длины текста,
-        у музыки и эффектов — от длительности: точную сумму видно до отправки запроса.
+        у музыки и эффектов — от длительности, у расшифровки — от длительности загруженной
+        записи: точную сумму видно до отправки запроса.
     </p>
 
-    @foreach ([\App\Enums\AudioKind::Speech, \App\Enums\AudioKind::Music, \App\Enums\AudioKind::SoundEffect] as $audioKind)
+    @foreach (\App\Enums\AudioKind::cases() as $audioKind)
         @php($audioModels = match ($audioKind) {
             \App\Enums\AudioKind::Speech => $this->speechModels,
             \App\Enums\AudioKind::Music => $this->musicModels,
             \App\Enums\AudioKind::SoundEffect => $this->soundEffectModels,
+            \App\Enums\AudioKind::Transcription => $this->transcriptionModels,
         })
 
         <h3 class="mt-6 mb-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $audioKind->label() }}</h3>

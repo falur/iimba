@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use App\Actions\Audio\SyncAudioModels;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioPriceFormula;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
+use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
 use App\Models\AudioModel;
@@ -422,4 +424,79 @@ test('команда синхронизации сообщает итог', func
         ->expectsOutputToContain('Каталог синхронизирован')
         ->expectsOutputToContain('Голоса: заведено 3')
         ->assertSuccessful();
+});
+
+test('синхронизация заводит модель расшифровки с полем записи и источником длительности', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/asr-test' => [
+            'kind' => 'transcription',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.008',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/asr-test', properties: [
+            'audio_url' => ['type' => 'string'],
+            'language' => ['type' => 'string', 'default' => 'auto'],
+        ])],
+        unit: 'minutes',
+        unitPrice: '0.008',
+    );
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/asr-test')->firstOrFail();
+
+    expect($result->created)->toBe(1)
+        ->and($model->kind)->toBe(AudioKind::Transcription)
+        ->and($model->price_rule?->formula)->toBe(AudioPriceFormula::PerMinute)
+        ->and($model->duration_source)->toBe(AudioDurationSource::SourceFile)
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::AudioUrl)
+        ->and($model->prompt_field)->toBeNull()
+        ->and($model->voice_field)->toBeNull()
+        ->and($model->duration_field)->toBeNull()
+        ->and($model->offersDuration())->toBeFalse()
+        ->and($model->requiresDuration())->toBeTrue()
+        ->and($model->hasDurationSource())->toBeTrue()
+        ->and($model->acceptsSourceFile())->toBeTrue()
+        ->and($model->acceptsPrompt())->toBeFalse();
+});
+
+test('модель расшифровки без поля записи в каталог не попадает', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/asr-test' => [
+            'kind' => 'transcription',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.008',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/asr-test', properties: ['prompt' => ['type' => 'string']])],
+        unit: 'minutes',
+        unitPrice: '0.008',
+    );
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    expect($result->created)->toBe(0)
+        ->and(AudioModel::query()->count())->toBe(0);
+});
+
+test('поле записи у видов, которые её не принимают, не сохраняется', function (): void {
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/tts-test', properties: [
+        'text' => ['type' => 'string'],
+        'audio_url' => ['type' => 'string'],
+    ])]);
+
+    app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/tts-test')->firstOrFail();
+
+    expect($model->kind)->toBe(AudioKind::Speech)
+        ->and($model->source_file_field)->toBeNull()
+        ->and($model->duration_source)->toBe(AudioDurationSource::Parameter);
 });

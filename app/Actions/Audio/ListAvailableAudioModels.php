@@ -19,6 +19,10 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * при значениях по умолчанию, и голоса выбранной модели. Выключенные
  * и недоступные модели в выбор не попадают, как и модель, цену которой
  * посчитать нельзя.
+ *
+ * У расшифровки значений по умолчанию нет вовсе: число единиц даёт
+ * загруженная запись. Поэтому цена такой модели объявляется за минуту
+ * записи — единицей счёта, а не подставляемым в форму значением.
  */
 final class ListAvailableAudioModels
 {
@@ -35,6 +39,14 @@ final class ListAvailableAudioModels
      * Границы модели важнее: значение вписывается в них.
      */
     private const int PREFERRED_DURATION_SECONDS = 30;
+
+    /**
+     * Длительность, за которую объявляется цена модели, считающей единицы
+     * по загруженной записи. В форме такого поля нет — длину даёт сам
+     * файл, — но выбор модели обязан называть цену до загрузки, и минута
+     * записи здесь единица счёта, а не подставляемое значение.
+     */
+    private const int REFERENCE_SOURCE_SECONDS = 60;
 
     public function __construct(private readonly EstimateAudioGenerationPrice $estimatePrice) {}
 
@@ -174,8 +186,10 @@ final class ListAvailableAudioModels
 
         $estimatedPrice = $this->estimatePrice->handle(
             audioModel: $audioModel,
-            promptCharacters: self::NEUTRAL_PROMPT_CHARACTERS,
-            durationSeconds: $durationSeconds,
+            promptCharacters: $audioModel->acceptsPrompt() ? self::NEUTRAL_PROMPT_CHARACTERS : 0,
+            durationSeconds: $audioModel->readsDurationFromSourceFile()
+                ? self::REFERENCE_SOURCE_SECONDS
+                : $durationSeconds,
         );
 
         if ($estimatedPrice === null) {
@@ -204,6 +218,10 @@ final class ListAvailableAudioModels
      */
     private function priceBasisLabel(AudioModel $audioModel, ?int $durationSeconds): string
     {
+        if ($audioModel->readsDurationFromSourceFile()) {
+            return 'за минуту записи';
+        }
+
         return match ($audioModel->price_rule?->formula) {
             AudioPriceFormula::PerKilocharacter => 'за 1000 знаков',
             AudioPriceFormula::PerSecond, AudioPriceFormula::PerMinute => 'за '.$durationSeconds.' с',

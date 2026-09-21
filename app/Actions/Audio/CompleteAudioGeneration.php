@@ -24,7 +24,8 @@ use Throwable;
 /**
  * Завершение генерации: файл скачивается, сохраняется в собственную коллекцию,
  * и в одной транзакции удержание закрывается, а списывается фактическая
- * стоимость.
+ * стоимость. У расшифровки файла нет — провайдер отвечает текстом, — и текст
+ * сохраняется той же транзакцией, что закрывает удержание.
  *
  * Длительность результата из файла не читается: она объявлена при запуске
  * и записана в генерации, поэтому источник расчёта до запуска и при списании
@@ -36,11 +37,15 @@ use Throwable;
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
  *
- * Всё завершение идёт под именованной блокировкой на эту генерацию: файл
- * результата прикрепляется до транзакции со списанием, поэтому два
+ * Файловое завершение идёт под именованной блокировкой на эту генерацию:
+ * файл результата прикрепляется до транзакции со списанием, поэтому два
  * одновременных завершения успели бы прикрепить две копии файла прежде, чем
  * блокировка внутри транзакции отсекла бы двойное списание. Не получивший
  * блокировку опрос выходит молча, не обращаясь к провайдеру.
+ *
+ * Текстовое завершение этой блокировки не берёт: прикреплять нечего, текст
+ * записывается той же транзакцией, что и списание, а от двойного списания
+ * его защищают блокировка самой записи и ключ идемпотентности.
  */
 final class CompleteAudioGeneration
 {
@@ -59,6 +64,18 @@ final class CompleteAudioGeneration
 
     public function handle(int $generationId): void
     {
+        $generation = AudioGeneration::query()->find($generationId);
+
+        if (! $generation instanceof AudioGeneration) {
+            return;
+        }
+
+        if ($generation->kind->hasTextResult()) {
+            $this->complete($generationId);
+
+            return;
+        }
+
         $lock = $this->generationLock->completion(
             kind: MediaGenerationKind::Audio,
             generationId: $generationId,
@@ -106,6 +123,21 @@ final class CompleteAudioGeneration
                 generationId: $generation->id,
                 reason: $this->failureReason($result->failureReason),
             );
+
+            return;
+        }
+
+        if ($generation->kind->hasTextResult()) {
+            if ($result->text === null) {
+                $this->failAudioGeneration->handle(
+                    generationId: $generation->id,
+                    reason: MediaGenerationFailureReason::ProviderError,
+                );
+
+                return;
+            }
+
+            $this->settle(generation: $generation, transcript: $result->text);
 
             return;
         }
@@ -167,8 +199,10 @@ final class CompleteAudioGeneration
      * изменённая после запуска, она уже начатую операцию не пересчитывает.
      * Генерация на модели, стоимость которой посчитать нечем, завершается
      * отказом с полным возвратом удержания.
+     *
+     * @param  string|null  $transcript  текст расшифровки, если результат пришёл им
      */
-    private function settle(AudioGeneration $generation): void
+    private function settle(AudioGeneration $generation, ?string $transcript = null): void
     {
         $rule = $generation->audioModel->price_rule;
         $unitPrice = $generation->audioModel->unitPrice();
@@ -197,7 +231,7 @@ final class CompleteAudioGeneration
             markupPercent: $generation->markup_percent,
         );
 
-        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): void {
+        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount, $transcript): void {
             $locked = AudioGeneration::query()
                 ->whereKey($generation->id)
                 ->lockForUpdate()
@@ -208,6 +242,7 @@ final class CompleteAudioGeneration
             }
 
             $locked->status = MediaGenerationStatus::Succeeded;
+            $locked->transcript = $transcript;
             $locked->provider_cost = $providerCost;
             $locked->charged_amount = $chargedAmount;
             $locked->finished_at = now();

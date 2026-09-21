@@ -43,6 +43,16 @@ final class AudioGenerationStartResultData extends Data
         return new self(isStarted: false, refusalReason: MediaGenerationRefusalReason::PromptTooLong);
     }
 
+    public static function sourceFileMissing(): self
+    {
+        return new self(isStarted: false, refusalReason: MediaGenerationRefusalReason::SourceFileMissing);
+    }
+
+    public static function sourceAudioUnreadable(): self
+    {
+        return new self(isStarted: false, refusalReason: MediaGenerationRefusalReason::SourceAudioUnreadable);
+    }
+
     public static function concurrencyLimit(int $pendingCount): self
     {
         return new self(

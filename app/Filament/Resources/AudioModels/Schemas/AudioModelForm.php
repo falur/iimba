@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\AudioModels\Schemas;
 
+use App\Enums\MediaSourceFileField;
 use App\Models\AudioModel;
 use App\Support\AudioPriceRuleSummary;
 use App\Support\Money;
@@ -56,6 +57,14 @@ final class AudioModelForm
 
                         TextInput::make('prompt_field')
                             ->label('Поле основного текста')
+                            ->formatStateUsing(fn (AudioModel $record): string => $record->prompt_field ?? '—')
+                            ->disabled(),
+
+                        TextInput::make('source_file_field')
+                            ->label('Поле исходной записи')
+                            ->formatStateUsing(fn (AudioModel $record): string => $record->source_file_field instanceof MediaSourceFileField
+                                ? $record->source_file_field->value
+                                : '—')
                             ->disabled(),
 
                         TextInput::make('lyrics_field')
@@ -66,6 +75,11 @@ final class AudioModelForm
                         TextInput::make('voice_field')
                             ->label('Поле голоса')
                             ->formatStateUsing(fn (AudioModel $record): string => $record->voice_field ?? '—')
+                            ->disabled(),
+
+                        TextInput::make('duration_source')
+                            ->label('Источник длительности')
+                            ->formatStateUsing(fn (AudioModel $record): string => $record->duration_source->label())
                             ->disabled(),
 
                         TextInput::make('duration_field')
