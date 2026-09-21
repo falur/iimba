@@ -37,6 +37,11 @@ function launchData(int $telegramUserId = 777_000_111, array $overrides = []): s
 {
     $fields = [
         'auth_date' => (string) now()->getTimestamp(),
+        'chat_instance' => '-1234567890123456789',
+        'chat_type' => 'private',
+        // Подпись открытым ключом Telegram приходит вместе с остальными полями
+        // с Bot API 8.0 и входит в проверяемую строку наравне с ними.
+        'signature' => 'Qm90QXBpOFNpZ25hdHVyZUV4YW1wbGU',
         'user' => json_encode([
             'id' => $telegramUserId,
             'first_name' => 'Иван',

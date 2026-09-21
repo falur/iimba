@@ -42,8 +42,13 @@ final class TelegramMessengerProvider implements MessengerProvider
      */
     private const string LAUNCH_DATA_SALT = 'WebAppData';
 
-    /** Поля данных запуска, не участвующие в проверяемой строке. */
-    private const array LAUNCH_DATA_UNSIGNED_FIELDS = ['hash', 'signature'];
+    /**
+     * Единственное поле данных запуска, не участвующее в проверяемой строке.
+     * Остальные входят в неё все, включая подпись `signature` открытым ключом
+     * Telegram: её исключает проверка этим ключом, а проверка ключом бота
+     * считает хэш вместе с ней.
+     */
+    private const string LAUNCH_DATA_HASH_FIELD = 'hash';
 
     /**
      * Виды обновлений, нужные боту: запуск с ссылки приходит сообщением,
@@ -494,13 +499,14 @@ final class TelegramMessengerProvider implements MessengerProvider
 
     /**
      * Подписаны ли данные ключом этого бота. Проверяемая строка собирается
-     * из всех полей, кроме самой подписи, по возрастанию имени поля.
+     * из всех полей, кроме самого хэша, по возрастанию имени поля.
      *
      * @param  array<string, string>  $fields
      */
     private function hasValidSignature(array $fields, string $hash, string $token): bool
     {
-        $signed = array_diff_key($fields, array_flip(self::LAUNCH_DATA_UNSIGNED_FIELDS));
+        $signed = $fields;
+        unset($signed[self::LAUNCH_DATA_HASH_FIELD]);
 
         ksort($signed);
 
