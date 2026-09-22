@@ -1,6 +1,7 @@
 import Konva from 'konva';
 import { ImageNode } from './image-node';
 import { parseImageAppearance, type ImageAppearance } from './appearance';
+import { crossOriginSource } from './cross-origin';
 import type { SceneObject } from '../../core/document';
 import type { SceneObjectType } from '../../core/object-types';
 
@@ -92,6 +93,6 @@ export async function measureImage(
             reject(new Error('Изображение не загрузилось.'));
         });
 
-        element.src = src;
+        element.src = crossOriginSource(src, isCrossOrigin);
     });
 }
