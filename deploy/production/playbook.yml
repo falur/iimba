@@ -39,6 +39,11 @@
       green: 10.20.0.3
     # Цвет, на который смотрит апстрим фронта до первого выката.
     first_color: blue
+    # Зеркало Docker Hub. Лимит обращений Hub считает на источник запроса, а сервер
+    # уходит наружу по IPv6, и источником оказывается общая подсеть провайдера: квоту
+    # выедают соседние машины, и сборка выката падает с «429 Too Many Requests».
+    # Зеркало провайдера отвечает по своей квоте; сам Hub остаётся запасным путём.
+    docker_registry_mirror: https://dockerhub.timeweb.cloud
     swap_size_mb: 2048
     # Наружу открыто ровно то, что перечислено в контракте плана: доступ по SSH,
     # проверка владения доменом и HTTPS, почта домена и агент мониторинга хостера.
@@ -53,6 +58,13 @@
     - name: Перечитать описание служб
       ansible.builtin.systemd_service:
         daemon_reload: true
+
+    # Перезагрузка, а не перезапуск: перезапуск демона погасил бы работающий цвет,
+    # а зеркало реестра Docker перечитывает и без него.
+    - name: Перечитать настройки Docker
+      ansible.builtin.systemd_service:
+        name: docker.service
+        state: reloaded
 
     # Перезагрузка, а не перезапуск: начатые запросы дорабатывают прежние обработчики.
     - name: Перечитать конфигурацию фронта
@@ -115,6 +127,16 @@
           - docker-compose-plugin
         state: present
         update_cache: true
+
+    - name: Настроить зеркало реестра Docker
+      ansible.builtin.copy:
+        content: |
+          {
+            "registry-mirrors": ["{{ docker_registry_mirror }}"]
+          }
+        dest: /etc/docker/daemon.json
+        mode: '0644'
+      notify: Перечитать настройки Docker
 
     - name: Включить Docker и его автозапуск
       ansible.builtin.systemd_service:
