@@ -244,6 +244,8 @@ test('вход открывает самый свежий проект, а се�
 
     await session.start();
 
+    expect(session.state.isCreateOpen.value).toBe(false);
+    expect(session.state.isLoading.value).toBe(false);
     expect(adapter.reads).toEqual([2]);
     expect(session.state.current.value?.id).toBe(2);
 
@@ -655,6 +657,7 @@ test('уход со страницы отправляет документ не 
     const adapter = createAdapter([PROJECT_TWO], { 2: storedDocument(context, 0) });
 
     registry.install(projectsPlugin({ adapter, defer: timer.defer }));
+    expect(registry.overlays).toHaveLength(1);
 
     await settled();
 
@@ -673,6 +676,7 @@ test('уход со страницы отправляет документ не 
     expect(adapter.saves[0]?.isLeavingPage).toBe(true);
 
     registry.destroy();
+    expect(registry.overlays).toHaveLength(0);
 });
 
 test('отправка по сроку идёт без признака ухода со страницы', async () => {
@@ -1251,4 +1255,53 @@ test('удаление не текущего проекта во время вх
     expect(stores.document.document.objects).toHaveLength(7);
 
     session.dispose();
+});
+
+test('пустой список сразу предлагает имя проекта, не создавая его до подтверждения', async () => {
+    const { context } = createHarness();
+    const adapter = createAdapter([]);
+    const session = createProjectsSession({ context, adapter });
+    await session.start();
+    expect(session.state.isCreateOpen.value).toBe(true);
+    expect(session.state.isLoading.value).toBe(false);
+    expect(adapter.creates).toHaveLength(0);
+    session.dispose();
+});
+
+test('индикатор виден до завершения чтения и снимается после ошибки открытия', async () => {
+    const { context } = createHarness();
+    const adapter = createAdapter([]);
+    let rejectRead: (error: Error) => void = () => undefined;
+    adapter.readProject = () =>
+        new Promise((_resolve, reject) => {
+            rejectRead = reject;
+        });
+    const session = createProjectsSession({ context, adapter });
+    const opening = session.open(PROJECT_ONE);
+    expect(session.state.isLoading.value).toBe(true);
+    await settled();
+    rejectRead(new Error('Нет сети'));
+    await opening;
+    expect(session.state.isLoading.value).toBe(false);
+    expect(session.state.current.value).toBeNull();
+    session.dispose();
+});
+
+test('закрытие редактора отправляет последние изменения до отмены таймера', async () => {
+    const { context, stores, registry } = createHarness();
+    const timer = createTimer();
+    const adapter = createAdapter([PROJECT_TWO], { 2: storedDocument(context, 1) });
+    registry.install(projectsPlugin({ adapter, defer: timer.defer }));
+    await settled();
+
+    drawOnce(stores, 1);
+    expect(timer.pending()).toBe(1);
+    registry.events.emit('editor:destroyed', undefined);
+    registry.destroy();
+    await settled();
+
+    expect(adapter.saves).toHaveLength(1);
+    expect(adapter.saves[0]?.isLeavingPage).toBe(true);
+    expect(objectsIn(adapter.saves[0]?.document ?? '')).toBe(2);
+    expect(timer.pending()).toBe(0);
 });

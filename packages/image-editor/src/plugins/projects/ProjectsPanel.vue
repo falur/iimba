@@ -19,16 +19,16 @@ import { useEditorSession } from '../../composables/use-editor-session';
 import type { EditorProject, ProjectsAdapter } from './adapter';
 import { flattenProjectPages, projectsPageQuery } from './queries';
 import type { ProjectsState } from './state';
-import { PROJECT_SAVE_LABELS, formatUpdatedAt } from './state';
+import { formatUpdatedAt } from './state';
 
-// Вкладка проектов: строка текущей работы с состоянием сохранения, кнопка
+// Вкладка проектов: кнопка
 // новой работы и список сохранённых. Сеть панель не знает — все обращения
 // идут через адаптер, а решения принимает плагин.
 const props = defineProps<{
     adapter: ProjectsAdapter;
     state: ProjectsState;
     onOpen: (project: EditorProject) => Promise<void>;
-    onCreate: (name: string) => Promise<void>;
+    onNew: () => void;
     onRename: (project: EditorProject, name: string) => Promise<void>;
     onDelete: (project: EditorProject) => Promise<void>;
 }>();
@@ -77,9 +77,7 @@ async function busy(action: () => Promise<void>): Promise<void> {
 }
 
 function askNewProject(): void {
-    renamed.value = null;
-    name.value = '';
-    isNameOpen.value = true;
+    props.onNew();
 }
 
 function askRename(project: EditorProject): void {
@@ -99,7 +97,7 @@ async function confirmName(): Promise<void> {
     isNameOpen.value = false;
     renamed.value = null;
 
-    await busy(() => (project === null ? props.onCreate(value) : props.onRename(project, value)));
+    if (project !== null) await busy(() => props.onRename(project, value));
 }
 
 function askDeletion(project: EditorProject): void {
@@ -133,18 +131,6 @@ async function open(project: EditorProject): Promise<void> {
 
 <template>
     <div class="flex flex-col gap-3 p-3">
-        <div class="flex flex-col gap-0.5 rounded-md border border-border p-2">
-            <span class="truncate text-sm font-medium">
-                {{ current?.name ?? 'Пустой холст' }}
-            </span>
-            <span v-if="current" class="text-xs text-muted-foreground">
-                {{ PROJECT_SAVE_LABELS[props.state.saveState.value] }}
-            </span>
-            <span v-else class="text-xs text-muted-foreground">
-                Проект заведётся сам, как только вы что-нибудь измените.
-            </span>
-        </div>
-
         <Button size="sm" :disabled="isBusy" @click="askNewProject">
             <FilePlus2 />
             Новый

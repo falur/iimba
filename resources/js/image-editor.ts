@@ -21,6 +21,7 @@ import { createProjectsAdapter } from './image-editor/projects-adapter';
 import { createStockAdapter } from './image-editor/stock-adapter';
 import type { MountSettings, MountSourceImage } from './image-editor/settings';
 import { readMountSettings } from './image-editor/settings';
+import { registerEditorNavigation } from './image-editor/navigation';
 
 /** Имя стокового источника: им названа вкладка и подписано происхождение картинок. */
 const STOCK_SOURCE_NAME = 'Pixabay';
@@ -33,12 +34,10 @@ const STOCK_SOURCE_URL = 'https://pixabay.com';
  * и вызывает `createEditor` с составом плагинов и адаптером данных.
  * Ни правил генерации, ни знаний о сцене здесь нет — они в пакете и в контуре.
  */
-const container = document.querySelector<HTMLElement>('[data-image-editor]');
-
-if (container !== null) {
+const stopNavigation = registerEditorNavigation(document, (container) => {
     const settings = readMountSettings(container);
 
-    createEditor(container, {
+    return createEditor(container, {
         plugins: pluginsOf(settings),
         document: documentOf(settings.sourceImage),
         // Сцену держат проекты, поэтому черновик браузера выключен передачей
@@ -47,6 +46,10 @@ if (container !== null) {
         // черновика остаётся в пакете возможностью для встраивания без сервера.
         draftStorage: null,
     });
+});
+
+if (import.meta.hot) {
+    import.meta.hot.dispose(stopNavigation);
 }
 
 /** Состав плагинов по их именам из настроек монтирования. */

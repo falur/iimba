@@ -4,6 +4,7 @@ import type { EditorContext, EditorPlugin, PluginTeardown } from '../../core/plu
 import type { EditorProject, ProjectsAdapter } from './adapter';
 import type { Defer } from './autosave';
 import ProjectsPanel from './ProjectsPanel.vue';
+import ProjectsOverlay from './ProjectsOverlay.vue';
 import { createProjectsSession } from './session';
 
 /** Настройки плагина проектов. */
@@ -55,6 +56,16 @@ export function projectsPlugin(options: ProjectsPluginOptions): EditorPlugin {
             const stopLeaving = watchLeaving(() => {
                 void session.flush(true);
             });
+            const stopDestroying = context.on('editor:destroyed', () => {
+                void session.flush(true);
+            });
+
+            context.registerOverlay(() =>
+                h(ProjectsOverlay, {
+                    state: session.state,
+                    onCreate: (name: string) => session.create(name),
+                }),
+            );
 
             context.registerPanelTab({
                 id: 'projects',
@@ -66,7 +77,9 @@ export function projectsPlugin(options: ProjectsPluginOptions): EditorPlugin {
                         adapter: options.adapter,
                         state: session.state,
                         onOpen: (project: EditorProject) => session.open(project),
-                        onCreate: (name: string) => session.create(name),
+                        onNew: () => {
+                            session.state.isCreateOpen.value = true;
+                        },
                         onRename: (project: EditorProject, name: string) =>
                             session.rename(project, name),
                         onDelete: (project: EditorProject) => session.remove(project),
@@ -77,6 +90,7 @@ export function projectsPlugin(options: ProjectsPluginOptions): EditorPlugin {
 
             return () => {
                 stopLeaving();
+                stopDestroying();
                 session.dispose();
             };
         },

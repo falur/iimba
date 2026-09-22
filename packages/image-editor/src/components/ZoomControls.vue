@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Maximize, Minimize, Minus, Plus, Scan } from '@lucide/vue';
+import { Image, Maximize2, Minimize2, Minus, Plus } from '@lucide/vue';
 import { computed } from 'vue';
 import TooltipButton from './TooltipButton.vue';
 import { useEditorSession } from '../composables/use-editor-session';
@@ -53,7 +53,7 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
             title="Вписать холст"
             @click="session.renderer.value?.fit()"
         >
-            <Scan />
+            <Image />
         </TooltipButton>
         <TooltipButton
             variant="ghost"
@@ -61,8 +61,8 @@ const scalePercent = computed(() => Math.round(session.stores.viewport.scale * 1
             :title="session.isFullscreen.value ? 'Выйти из полного экрана' : 'Во весь экран'"
             @click="session.toggleFullscreen()"
         >
-            <Minimize v-if="session.isFullscreen.value" />
-            <Maximize v-else />
+            <Minimize2 v-if="session.isFullscreen.value" />
+            <Maximize2 v-else />
         </TooltipButton>
     </div>
 </template>

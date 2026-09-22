@@ -2,6 +2,7 @@
 import { Redo2, Trash2, Undo2 } from '@lucide/vue';
 import { computed } from 'vue';
 import LayerOpacity from './LayerOpacity.vue';
+import HorizontalScroll from './HorizontalScroll.vue';
 import TooltipButton from './TooltipButton.vue';
 import { removeSelectedLayers } from '../composables/editor-shortcuts';
 import type { SceneObject } from '../core/document';
@@ -49,7 +50,7 @@ function setCanvasBackground(event: Event): void {
         role="toolbar"
         aria-label="Свойства выделения и общие действия"
     >
-        <div class="min-w-0 flex-1 overflow-x-auto [&>div]:flex-nowrap">
+        <HorizontalScroll class="flex-1" content-class="flex items-center [&>div]:flex-nowrap">
             <component :is="typeControls" v-if="typeControls !== null" />
 
             <div
@@ -75,8 +76,10 @@ function setCanvasBackground(event: Event): void {
             <div v-else class="whitespace-nowrap text-sm text-muted-foreground">
                 {{ selected.name }}
             </div>
-        </div>
-        <div class="ml-auto flex shrink-0 items-center gap-1">
+        </HorizontalScroll>
+        <div
+            class="ml-auto flex shrink-0 items-center gap-0 border-l border-border pl-1 md:gap-1 max-md:[&_button]:w-8 max-md:[&_button]:min-w-8"
+        >
             <TooltipButton
                 title="Назад в истории"
                 :disabled="!session.stores.document.canUndo"

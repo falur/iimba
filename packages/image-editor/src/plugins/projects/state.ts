@@ -19,6 +19,8 @@ export const PROJECT_SAVE_LABELS: Record<ProjectSaveState, string> = {
 export interface ProjectsState {
     /** Текущий проект; `null` — пустой холст, которого ещё не меняли. */
     readonly current: Ref<EditorProject | null>;
+    readonly isLoading: Ref<boolean>;
+    readonly isCreateOpen: Ref<boolean>;
     readonly saveState: Ref<ProjectSaveState>;
 }
 
@@ -27,6 +29,8 @@ export function createProjectsState(): ProjectsState {
     return {
         current: ref<EditorProject | null>(null),
         saveState: ref<ProjectSaveState>('saved'),
+        isLoading: ref(false),
+        isCreateOpen: ref(false),
     };
 }
 

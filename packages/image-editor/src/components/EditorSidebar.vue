@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { X } from '@lucide/vue';
+import HorizontalScroll from './HorizontalScroll.vue';
 import { useEditorSession } from '../composables/use-editor-session';
 
 // Лента вкладок с раскрывающейся панелью. Вкладки приносят плагины: ядро
@@ -28,12 +29,12 @@ function toggle(id: string): void {
                 : 'relative flex w-full flex-col-reverse border-t',
         ]"
     >
-        <div
+        <component
+            :is="variant === 'sheet' ? HorizontalScroll : 'div'"
+            :content-class="variant === 'sheet' ? 'flex gap-1 p-2' : undefined"
             :class="[
-                'flex shrink-0 gap-1',
-                variant === 'rail'
-                    ? 'w-20 flex-col overflow-y-auto p-2'
-                    : 'flex-row overflow-x-auto p-2',
+                'shrink-0',
+                variant === 'rail' ? 'flex w-20 flex-col gap-1 overflow-y-auto p-2' : 'w-full',
             ]"
             role="tablist"
             aria-label="Разделы редактора"
@@ -62,7 +63,7 @@ function toggle(id: string): void {
             >
                 Вкладок нет: редактор собран без плагинов.
             </p>
-        </div>
+        </component>
 
         <div
             v-if="openTab !== null"
@@ -70,14 +71,14 @@ function toggle(id: string): void {
                 'min-w-0 overflow-auto overscroll-contain border-border',
                 variant === 'rail'
                     ? 'w-72 border-l'
-                    : 'absolute inset-x-0 bottom-full z-30 max-h-[55dvh] w-full border-t bg-card shadow-lg',
+                    : 'absolute inset-x-0 bottom-full z-30 max-h-[55dvh] w-full rounded-t-2xl border border-b-0 bg-zinc-50 shadow-[0_-12px_32px_rgb(0_0_0/0.24)] dark:border-zinc-600/70 dark:bg-zinc-800 dark:shadow-[0_-12px_36px_rgb(0_0_0/0.5)]',
             ]"
             role="tabpanel"
             :aria-label="openTab.title"
         >
             <div
                 v-if="variant === 'sheet'"
-                class="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-3"
+                class="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-3 dark:border-zinc-700 dark:bg-zinc-800"
             >
                 <span class="text-sm font-medium">{{ openTab.title }}</span>
                 <button

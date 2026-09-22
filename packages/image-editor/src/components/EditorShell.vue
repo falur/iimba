@@ -127,6 +127,11 @@ function onKeydown(event: KeyboardEvent): void {
             </div>
 
             <EditorSidebar v-if="!isWideScreen" v-model:open-tab-id="openTabId" variant="sheet" />
+            <component
+                v-for="(overlay, index) in session.registry.overlays"
+                :is="overlay"
+                :key="index"
+            />
         </div>
     </TooltipProvider>
 </template>

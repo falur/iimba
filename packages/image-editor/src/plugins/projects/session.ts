@@ -71,6 +71,7 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
 
     /** Сколько операций выполняется прямо сейчас. */
     let runningOperations = 0;
+    let loadingOperations = 0;
 
     /**
      * Номер последней заявки на холст. Операции идут одновременно: список
@@ -155,13 +156,17 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
      * Выполнить операцию. Изменение, пришедшее пока она идёт, не теряется:
      * его разбирают, когда операция закончилась и текущий проект уже известен.
      */
-    async function operate(action: () => Promise<void>): Promise<void> {
+    async function operate(action: () => Promise<void>, showLoading = false): Promise<void> {
         runningOperations += 1;
+        if (showLoading) loadingOperations += 1;
+        state.isLoading.value = loadingOperations > 0;
 
         try {
             await action();
         } finally {
             runningOperations -= 1;
+            if (showLoading) loadingOperations -= 1;
+            state.isLoading.value = loadingOperations > 0;
 
             if (runningOperations === 0 && hasMissedChange) {
                 hasMissedChange = false;
@@ -494,6 +499,8 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
 
         if (freshest !== null) {
             await openProject(freshest, claim);
+        } else if (!hasFailedListing && !isSuperseded(claim)) {
+            state.isCreateOpen.value = true;
         }
     }
 
@@ -510,9 +517,9 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
 
     return {
         state,
-        start: () => operate(startWork),
-        open: (project) => operate(() => openProject(project, claimCanvas())),
-        create: (name) => operate(() => createProject(name, claimCanvas())),
+        start: () => operate(startWork, true),
+        open: (project) => operate(() => openProject(project, claimCanvas()), true),
+        create: (name) => operate(() => createProject(name, claimCanvas()), true),
         rename: (project, name) => operate(() => renameProject(project, name)),
         remove: (project) => operate(() => removeProject(project)),
         flush: (isLeavingPage) => autosave.flush(isLeavingPage),

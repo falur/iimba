@@ -99,6 +99,8 @@ export interface EditorContext {
      */
     registerCanvasTool(tool: CanvasTool): void;
     registerPanelTab(tab: PanelTabContribution): void;
+    /** Постоянный интерфейс плагина поверх редактора, независимо от открытой вкладки. */
+    registerOverlay(component: Component): void;
     registerObjectToolbar(toolbar: ObjectToolbarContribution): void;
     registerToolbarAction(action: ToolbarActionContribution): void;
     on<K extends keyof EditorEventMap>(event: K, handler: EditorEventHandler<K>): () => void;
@@ -141,6 +143,12 @@ export class PluginRegistry {
     private readonly objectToolbars = new Map<string, ObjectToolbarContribution>();
 
     private readonly actions: ToolbarActionContribution[] = [];
+
+    private readonly overlayComponents: Component[] = [];
+
+    public get overlays(): readonly Component[] {
+        return [...this.overlayComponents];
+    }
 
     public constructor(
         private readonly stores: EditorStores,
@@ -225,6 +233,10 @@ export class PluginRegistry {
             },
             registerCanvasTool: (tool) => {
                 teardowns.push(this.stores.tools.register(tool));
+            },
+            registerOverlay: (component) => {
+                this.overlayComponents.push(component);
+                teardowns.push(() => remove(this.overlayComponents, component));
             },
             registerPanelTab: (tab) => {
                 this.tabs.push(tab);
