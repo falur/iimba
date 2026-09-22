@@ -15,6 +15,22 @@
         <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" sizes="180x180">
 
+        {{-- Установка на устройство: манифест собирает не приложение, а веб-сервер
+             отдаёт его файлом из `public`. Цвет строки состояния различает
+             системные светлую и тёмную темы и совпадает с цветом шапки. --}}
+        <link rel="manifest" href="/manifest.webmanifest">
+        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="ИИмба">
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+        {{-- Отпечаток сборки фронтенда. Его несёт адрес регистрации service worker:
+             сам файл `sw.js` от выката к выкату не меняется, браузер его
+             не перечитывает, и закэшированный экран «Нет соединения» навсегда
+             остался бы со ссылками на файлы прошлой сборки. --}}
+        <meta name="build-version" content="{{ \Illuminate\Support\Facades\Vite::manifestHash() }}">
+
         <x-theme-script />
 
         @fonts

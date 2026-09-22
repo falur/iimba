@@ -9,8 +9,18 @@
 
         <x-generation-navigation :mini-app="$miniApp" />
 
-        <div class="ml-auto min-w-0">
-            <livewire:app.account-header />
+        {{-- Единственный автоматический отступ строки шапки прижимает вправо
+             всю правую группу разом. Второй `ml-auto` рядом поделил бы
+             свободное место поровну и увёл кнопку установки на середину
+             пустого промежутка вместо соседства с блоком аккаунта. --}}
+        <div class="ml-auto flex min-w-0 items-center gap-3">
+            @unless ($miniApp)
+                <x-install-app-button />
+            @endunless
+
+            <div class="min-w-0">
+                <livewire:app.account-header />
+            </div>
         </div>
     </div>
 </header>

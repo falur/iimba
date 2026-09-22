@@ -60,6 +60,11 @@ Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotification
     ->middleware(VerifyYooKassaNotificationSource::class)
     ->name('payments.yookassa.notification');
 
+// Экран, которым service worker отвечает на открытие страницы без сети.
+// Страница статическая и без Livewire: офлайн его обновления не дойдут.
+// Открыта всем — worker кладёт её в кэш на первом же посещении, до входа.
+Route::view(uri: '/offline', view: 'offline')->name('offline');
+
 // Встроенное приложение Telegram. Страницу-приёмник открывает браузер человека,
 // поэтому она живёт в обычной группе `web` с сессией и проверкой CSRF. Данные
 // запуска приходят якорем адреса и на сервер сами не попадают: страница забирает
