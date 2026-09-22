@@ -299,6 +299,7 @@
                     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с роликом">
                         @if ($generation->isReusableAsSource())
                             <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                            <x-button wire:click="sendToAudio({{ $generation->id }})" text="Озвучить" icon="musical-note" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                         @endif
                         @if ($generation->resultVideo() !== null)
                             <x-button :href="$generation->resultVideo()?->getUrl()" download target="_blank" text="Скачать" icon="arrow-down-tray" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />

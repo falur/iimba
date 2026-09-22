@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\AudioGenerations\Schemas;
 
+use App\Data\Audio\AudioTrackLinkData;
 use App\Enums\BalanceOperationType;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Models\AudioGeneration;
 use App\Models\BalanceOperation;
 use App\Support\MediaPricing;
 use App\Support\Money;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -36,6 +38,11 @@ final class AudioGenerationInfolist
                         ->label('Вид')
                         ->formatStateUsing(fn (AudioGeneration $record): string => $record->kind->label()),
 
+                    TextEntry::make('operation')
+                        ->label('Операция')
+                        ->placeholder('нет')
+                        ->getStateUsing(fn (AudioGeneration $record): ?string => $record->audioModel->operation?->label()),
+
                     TextEntry::make('status')
                         ->label('Статус')
                         ->badge()
@@ -49,6 +56,11 @@ final class AudioGenerationInfolist
                     TextEntry::make('duration_seconds')
                         ->label('Длительность, с')
                         ->placeholder('не задавалась'),
+
+                    TextEntry::make('range')
+                        ->label('Достройка или участок, с')
+                        ->placeholder('нет')
+                        ->getStateUsing(fn (AudioGeneration $record): ?string => self::rangeOf($record)),
 
                     TextEntry::make('prompt_characters')->label('Оплачиваемых знаков'),
 
@@ -151,12 +163,59 @@ final class AudioGenerationInfolist
                         ->url(fn (AudioGeneration $record): ?string => $record->resultAudio()?->getUrl()),
 
                     TextEntry::make('source')
-                        ->label('Загруженная запись')
+                        ->label('Исходный файл')
                         ->placeholder('нет')
                         ->getStateUsing(fn (AudioGeneration $record): ?string => $record->sourceAudio() === null ? null : 'Открыть')
                         ->url(fn (AudioGeneration $record): ?string => $record->sourceAudio()?->getUrl()),
+
+                    TextEntry::make('source_generation_id')
+                        ->label('Исходная генерация')
+                        ->placeholder('загружен файл'),
+
+                    RepeatableEntry::make('tracks')
+                        ->label('Дорожки')
+                        ->columnSpanFull()
+                        ->placeholder('нет')
+                        ->getStateUsing(fn (AudioGeneration $record): array => self::tracksOf($record))
+                        ->schema([
+                            TextEntry::make('name')->label('Дорожка'),
+
+                            TextEntry::make('url')
+                                ->label('Файл')
+                                ->formatStateUsing(fn (): string => 'Открыть')
+                                ->url(fn (mixed $state): string => is_string($state) ? $state : '#'),
+                        ]),
                 ]),
         ]);
+    }
+
+    /**
+     * Пара чисел операции словами: достройка к записи или переделанный
+     * участок. Генерации без пары показывают прочерк.
+     */
+    private static function rangeOf(AudioGeneration $record): ?string
+    {
+        if ($record->range_start_seconds === null && $record->range_end_seconds === null) {
+            return null;
+        }
+
+        return sprintf('%s — %s', $record->range_start_seconds ?? '—', $record->range_end_seconds ?? '—');
+    }
+
+    /**
+     * Дорожки разделённой записи: имя и адрес файла у каждой.
+     *
+     * @return array<int, AudioTrackLinkData>
+     */
+    private static function tracksOf(AudioGeneration $record): array
+    {
+        $tracks = [];
+
+        foreach ($record->resultTracks() as $track) {
+            $tracks[] = new AudioTrackLinkData(name: $track->name, url: $track->getUrl());
+        }
+
+        return $tracks;
     }
 
     /**

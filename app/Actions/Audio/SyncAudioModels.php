@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Actions\Audio;
 
 use App\Data\Audio\AudioModelSyncResultData;
+use App\Data\Audio\AudioPreparationRuleData;
 use App\Data\Audio\AudioPriceRuleData;
 use App\Data\Audio\AudioVoiceSyncTallyData;
 use App\Data\Provider\AudioModelDescriptionData;
 use App\Data\Provider\AudioVoiceDescriptionData;
 use App\Enums\AudioKind;
+use App\Enums\AudioSourceFileKind;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
 use App\Enums\MediaSourceFileField;
@@ -38,10 +40,16 @@ use Psr\Log\LoggerInterface;
  *
  * Модель, которую приложение не умеет ни запустить, ни посчитать, —
  * без формулы, без цены провайдера, с видом, не объявленным перечнем,
- * без поля длительности там, где формула считает по ней, без поля записи
- * у расшифровки или без поля текста у остальных видов — не импортируется:
- * новой записи для неё не создаётся, а ранее импортированная сохраняется
- * ради истории и лишь помечается неподдерживаемой.
+ * без поля длительности там, где формула считает по ней, без поля исходного
+ * файла у видов, которые с него начинаются, или без поля текста у остальных
+ * видов — не импортируется: новой записи для неё не создаётся, а ранее
+ * импортированная сохраняется ради истории и лишь помечается
+ * неподдерживаемой.
+ *
+ * У двухступенчатой модели синхронизация снимает цену и по подготовительному
+ * эндпоинту: своей записи каталога он не заводит, но без его цены и без поля,
+ * которым слепок голоса подставляется во вторую ступень, объявить цену
+ * генерации нечем.
  */
 final class SyncAudioModels implements ShouldBeUnique
 {
@@ -65,20 +73,32 @@ final class SyncAudioModels implements ShouldBeUnique
     public function handle(): AudioModelSyncResultData
     {
         $modelCodes = $this->priceRules->listedModelCodes();
-        $catalog = $this->mediaProvider->audioModelDescriptions($modelCodes);
+        $preparationModelCodes = $this->priceRules->preparationModelCodes();
+        $catalog = $this->mediaProvider->audioModelDescriptions([...$modelCodes, ...$preparationModelCodes]);
 
         if (! $catalog->isAvailable) {
             return AudioModelSyncResultData::unavailable();
         }
 
         $unlisted = $this->unlistRemovedModels($modelCodes);
+        $preparations = $this->preparationDescriptions(
+            descriptions: $catalog->descriptions,
+            preparationModelCodes: $preparationModelCodes,
+        );
         $created = 0;
         $updated = 0;
         $voicesCreated = 0;
         $voicesUnlisted = 0;
-        $unsupportedModelCodes = $catalog->unsupportedModelCodes;
+        $unsupportedModelCodes = $this->listedOnly(
+            modelCodes: $catalog->unsupportedModelCodes,
+            listedModelCodes: $modelCodes,
+        );
 
         foreach ($catalog->descriptions as $description) {
+            if (! in_array(needle: $description->modelCode, haystack: $modelCodes, strict: true)) {
+                continue;
+            }
+
             $kind = $this->priceRules->kindOf($description->modelCode);
             $rule = $this->priceRules->forModel($description->modelCode);
 
@@ -88,7 +108,20 @@ final class SyncAudioModels implements ShouldBeUnique
                 continue;
             }
 
-            if (! $this->isSupported(description: $description, kind: $kind, rule: $rule)) {
+            $preparation = $this->priceRules->preparationOf($description->modelCode);
+            $preparationDescription = $preparation instanceof AudioPreparationRuleData
+                ? ($preparations[$preparation->modelCode] ?? null)
+                : null;
+
+            $isSupported = $this->isSupported(
+                description: $description,
+                kind: $kind,
+                rule: $rule,
+                preparation: $preparation,
+                preparationDescription: $preparationDescription,
+            );
+
+            if (! $isSupported) {
                 $unsupportedModelCodes[] = $description->modelCode;
 
                 continue;
@@ -96,7 +129,17 @@ final class SyncAudioModels implements ShouldBeUnique
 
             $this->reportPriceDivergence(description: $description, rule: $rule);
 
-            $audioModel = $this->store(description: $description, kind: $kind, rule: $rule);
+            if ($preparation instanceof AudioPreparationRuleData && $preparationDescription instanceof AudioModelDescriptionData) {
+                $this->reportPriceDivergence(description: $preparationDescription, rule: $preparation->priceRule);
+            }
+
+            $audioModel = $this->store(
+                description: $description,
+                kind: $kind,
+                rule: $rule,
+                preparation: $preparation,
+                preparationDescription: $preparationDescription,
+            );
 
             $audioModel->wasRecentlyCreated ? $created++ : $updated++;
 
@@ -106,10 +149,15 @@ final class SyncAudioModels implements ShouldBeUnique
             $voicesUnlisted += $sync->voicesUnlisted;
         }
 
+        $missingModelCodes = $this->listedOnly(
+            modelCodes: $catalog->missingModelCodes,
+            listedModelCodes: $modelCodes,
+        );
+
         return AudioModelSyncResultData::completed(
             created: $created,
             updated: $updated,
-            missing: $this->markUnavailable(modelCodes: $catalog->missingModelCodes, status: ModelProviderStatus::Missing),
+            missing: $this->markUnavailable(modelCodes: $missingModelCodes, status: ModelProviderStatus::Missing),
             unsupported: $this->markUnavailable(modelCodes: $unsupportedModelCodes, status: ModelProviderStatus::Unsupported),
             unlisted: $unlisted,
             voicesCreated: $voicesCreated,
@@ -118,22 +166,91 @@ final class SyncAudioModels implements ShouldBeUnique
     }
 
     /**
+     * Описания подготовительных эндпоинтов по их коду. Записей каталога они
+     * не заводят: своей ступенью они принадлежат основной модели, а нужны
+     * от них цена за единицу и поле, которым уходит образец.
+     *
+     * @param  array<int, AudioModelDescriptionData>  $descriptions
+     * @param  array<int, string>  $preparationModelCodes
+     * @return array<string, AudioModelDescriptionData>
+     */
+    private function preparationDescriptions(array $descriptions, array $preparationModelCodes): array
+    {
+        $found = [];
+
+        foreach ($descriptions as $description) {
+            if (in_array(needle: $description->modelCode, haystack: $preparationModelCodes, strict: true)) {
+                $found[$description->modelCode] = $description;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Коды, у которых есть своя запись каталога. Подготовительный эндпоинт,
+     * которого у провайдера не оказалось, отдельной записи не гасит: он гасит
+     * саму двухступенчатую модель, и это решает проверка поддержки.
+     *
+     * @param  array<int, string>  $modelCodes
+     * @param  array<int, string>  $listedModelCodes
+     * @return array<int, string>
+     */
+    private function listedOnly(array $modelCodes, array $listedModelCodes): array
+    {
+        return array_values(array_filter(
+            array: $modelCodes,
+            callback: static fn (string $modelCode): bool => in_array(
+                needle: $modelCode,
+                haystack: $listedModelCodes,
+                strict: true,
+            ),
+        ));
+    }
+
+    /**
      * Умеет ли приложение запустить и посчитать эту модель. Запуск требует
-     * поля, которым модель принимает свой вход: у расшифровки это поле
-     * записи, у остальных видов — поле основного текста. Расчёт требует
-     * длительности там, где формула считает по ней: её даёт либо собственное
-     * поле модели, либо загруженная запись.
+     * поля, которым модель принимает свой вход: у видов, начинающихся
+     * с готового файла, это поле файла, у остальных — поле основного текста.
+     * Модели, говорящей голосом с образца, нужно и то и другое: текст
+     * она озвучивает, а голос берёт с записи.
+     *
+     * Расчёт требует длительности там, где формула считает по ней: её даёт
+     * либо собственное поле модели, либо загруженный файл. У двухступенчатой
+     * модели к этому добавляются цена подготовительного эндпоинта и поле,
+     * которым слепок голоса подставляется во вторую ступень.
      */
     private function isSupported(
         AudioModelDescriptionData $description,
         AudioKind $kind,
         AudioPriceRuleData $rule,
+        ?AudioPreparationRuleData $preparation,
+        ?AudioModelDescriptionData $preparationDescription,
     ): bool {
-        $acceptsInput = $kind->usesSourceFile()
-            ? $description->sourceFileField instanceof MediaSourceFileField
-            : $description->promptField !== null;
+        $requiresSourceFile = $this->sourceFileKindOf(
+            modelCode: $description->modelCode,
+            kind: $kind,
+        ) instanceof AudioSourceFileKind;
 
-        if (! $acceptsInput) {
+        if ($requiresSourceFile && ! $this->sourceFileFieldOf(
+            description: $description,
+            preparationDescription: $preparationDescription,
+        ) instanceof MediaSourceFileField) {
+            return false;
+        }
+
+        if (! $requiresSourceFile && $description->promptField === null) {
+            return false;
+        }
+
+        if ($kind->usesVoice() && $description->promptField === null) {
+            return false;
+        }
+
+        if ($preparation instanceof AudioPreparationRuleData && ! $this->hasPreparation(
+            description: $description,
+            preparationDescription: $preparationDescription,
+        )) {
             return false;
         }
 
@@ -142,8 +259,46 @@ final class SyncAudioModels implements ShouldBeUnique
         }
 
         return $kind->durationSource()->isSourceFile()
-            ? $description->sourceFileField instanceof MediaSourceFileField
+            ? $requiresSourceFile
             : $description->offersDuration();
+    }
+
+    /**
+     * Что модель принимает исходным файлом. Виду, который с файла
+     * начинается, это известно самому; у озвучки образец объявляет перечень
+     * приложения: справочником голосов говорит не всякая её модель.
+     */
+    private function sourceFileKindOf(string $modelCode, AudioKind $kind): ?AudioSourceFileKind
+    {
+        return $this->priceRules->sourceFileKindOf($modelCode) ?? $kind->defaultSourceFileKind();
+    }
+
+    /**
+     * Поле, которым уходит исходный файл. У двухступенчатой модели образец
+     * принимает первая ступень: у второй поля для него нет вовсе, ей
+     * достаётся уже готовый слепок голоса.
+     */
+    private function sourceFileFieldOf(
+        AudioModelDescriptionData $description,
+        ?AudioModelDescriptionData $preparationDescription,
+    ): ?MediaSourceFileField {
+        return $preparationDescription instanceof AudioModelDescriptionData
+            ? $preparationDescription->sourceFileField
+            : $description->sourceFileField;
+    }
+
+    /**
+     * Готова ли подготовительная ступень к запуску: провайдер отдал её цену,
+     * она принимает образец своим полем, а основная модель принимает слепок
+     * голоса своим.
+     */
+    private function hasPreparation(
+        AudioModelDescriptionData $description,
+        ?AudioModelDescriptionData $preparationDescription,
+    ): bool {
+        return $preparationDescription instanceof AudioModelDescriptionData
+            && $preparationDescription->sourceFileField instanceof MediaSourceFileField
+            && $description->preparationResultField !== null;
     }
 
     /**
@@ -170,12 +325,15 @@ final class SyncAudioModels implements ShouldBeUnique
     }
 
     /**
-     * Сохранить данные провайдера, вид и формулу расчёта.
+     * Сохранить данные провайдера, вид, операцию, формулу расчёта
+     * и подготовительную ступень.
      */
     private function store(
         AudioModelDescriptionData $description,
         AudioKind $kind,
         AudioPriceRuleData $rule,
+        ?AudioPreparationRuleData $preparation,
+        ?AudioModelDescriptionData $preparationDescription,
     ): AudioModel {
         $stored = $this->query()
             ->where(column: 'model_code', operator: '=', value: $description->modelCode)
@@ -183,9 +341,17 @@ final class SyncAudioModels implements ShouldBeUnique
 
         $audioModel = $stored ?? new AudioModel;
 
+        $sourceFileKind = $this->sourceFileKindOf(modelCode: $description->modelCode, kind: $kind);
+
         $audioModel->provider = ModelProvider::Fal;
         $audioModel->model_code = $description->modelCode;
         $audioModel->kind = $kind;
+        $audioModel->operation = $kind->usesOperation()
+            ? $this->priceRules->operationOf($description->modelCode)
+            : null;
+        $audioModel->range_form = $kind->usesOperation() ? $description->rangeForm : null;
+        $audioModel->range_start_field = $kind->usesOperation() ? $description->rangeStartField : null;
+        $audioModel->range_end_field = $kind->usesOperation() ? $description->rangeEndField : null;
         $audioModel->provider_name = $description->name;
         $audioModel->provider_description = $description->description;
         $audioModel->provider_status = $description->isDeprecated
@@ -196,14 +362,28 @@ final class SyncAudioModels implements ShouldBeUnique
         $audioModel->duration_source = $kind->durationSource();
         $audioModel->provider_billing_unit = $description->billingUnit;
         $audioModel->provider_unit_price = $description->unitPrice;
+        $audioModel->preparation_model_code = $preparation?->modelCode;
+        $audioModel->preparation_price_rule = $preparation?->priceRule;
+        $audioModel->preparation_provider_billing_unit = $preparationDescription?->billingUnit;
+        $audioModel->preparation_provider_unit_price = $preparationDescription?->unitPrice;
+        $audioModel->preparation_result_field = $preparation instanceof AudioPreparationRuleData
+            ? $description->preparationResultField
+            : null;
         $audioModel->prompt_field = $description->promptField;
-        $audioModel->source_file_field = $kind->usesSourceFile() ? $description->sourceFileField : null;
+        $audioModel->requires_prompt = $this->priceRules->isPromptRequiredOf($description->modelCode);
+        $audioModel->source_file_kind = $sourceFileKind;
+        $audioModel->source_file_field = $sourceFileKind instanceof AudioSourceFileKind
+            ? $this->sourceFileFieldOf(description: $description, preparationDescription: $preparationDescription)
+            : null;
         $audioModel->lyrics_field = $description->lyricsField;
-        $audioModel->voice_field = $kind->usesVoice() ? $description->voiceField : null;
+        $audioModel->voice_field = $kind->usesVoice() && ! $sourceFileKind instanceof AudioSourceFileKind
+            ? $description->voiceField
+            : null;
         $audioModel->duration_field = $description->durationField;
         $audioModel->duration_unit = $description->durationUnit;
         $audioModel->duration_min = $description->durationMin;
-        $audioModel->duration_max = $description->durationMax;
+        $audioModel->duration_max = $description->durationMax
+            ?? $this->priceRules->sourceSecondsMaxOf($description->modelCode);
         $audioModel->max_prompt_characters = $description->maxPromptCharacters;
         $audioModel->synced_at = now();
 

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Process\Factory as ProcessFactory;
 use Psr\Log\LoggerInterface;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
  * Длительность медиафайла. Её приходится читать самим: часть моделей изменения
@@ -22,8 +24,48 @@ final class MediaDurationReader
 
     public function __construct(
         private readonly ProcessFactory $process,
+        private readonly FilesystemFactory $filesystem,
         private readonly LoggerInterface $logger,
     ) {}
+
+    /**
+     * Длительность файла, лежащего в медиатеке. Утилита разбора читает
+     * только локальный путь, а медиа живут в объектном хранилище, поэтому
+     * файл сначала кладётся во временный и убирается сразу после разбора.
+     *
+     * Читается он редко — при выборе готового файла источником и при запуске
+     * генерации на нём, — а не на каждую отрисовку формы: цену форма считает
+     * по уже прочитанной величине.
+     */
+    public function secondsOfMedia(Media $media): ?int
+    {
+        $stream = $this->filesystem->disk($media->disk)->readStream($media->getPathRelativeToRoot());
+
+        if (! is_resource($stream)) {
+            $this->logger->error(message: 'Длительность исходного файла не прочитана: файл не открылся.', context: [
+                'media_id' => $media->id,
+            ]);
+
+            return null;
+        }
+
+        $path = tempnam(directory: sys_get_temp_dir(), prefix: 'media-duration-');
+
+        if ($path === false) {
+            fclose($stream);
+
+            return null;
+        }
+
+        $copied = file_put_contents(filename: $path, data: $stream);
+        fclose($stream);
+
+        $seconds = $copied === false ? null : $this->secondsOf($path);
+
+        unlink($path);
+
+        return $seconds;
+    }
 
     /**
      * Длительность файла в целых секундах с округлением вверх или `null`,

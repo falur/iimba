@@ -7,6 +7,7 @@ namespace App\Data\Audio;
 use Illuminate\Http\UploadedFile;
 use Spatie\LaravelData\Attributes\Validation\IntegerType;
 use Spatie\LaravelData\Attributes\Validation\Max;
+use Spatie\LaravelData\Attributes\Validation\Min;
 use Spatie\LaravelData\Attributes\Validation\Nullable;
 use Spatie\LaravelData\Attributes\Validation\Present;
 use Spatie\LaravelData\Attributes\Validation\Required;
@@ -20,9 +21,10 @@ use Spatie\LaravelData\Data;
  * Остальные параметры схемы уходят провайдеру со значениями по умолчанию,
  * и пользователь их не задаёт.
  *
- * У расшифровки вход другой: текста нет вовсе, а вместо него загруженная
- * запись. Поэтому основной текст пустой строкой — допустимый ввод, и вид,
- * которому нужна запись, проверяет её наличие сам.
+ * У видов, начинающихся с готового файла, вход другой: текста может не быть
+ * вовсе, а вместо него — загруженный файл либо выбранная из своей истории
+ * генерация. Поэтому основной текст пустой строкой — допустимый ввод, а вид,
+ * которому нужен файл, проверяет его наличие сам.
  */
 final class AudioGenerationRequestData extends Data
 {
@@ -42,6 +44,12 @@ final class AudioGenerationRequestData extends Data
         public ?int $durationSeconds = null,
         #[WithoutValidation]
         public ?UploadedFile $sourceFile = null,
+        #[Nullable, IntegerType]
+        public ?int $sourceGenerationId = null,
+        #[Nullable, IntegerType, Min(0)]
+        public ?int $rangeStartSeconds = null,
+        #[Nullable, IntegerType, Min(0)]
+        public ?int $rangeEndSeconds = null,
     ) {}
 
     /**
@@ -55,7 +63,10 @@ final class AudioGenerationRequestData extends Data
             'lyrics' => 'текст песни',
             'audioVoiceId' => 'голос',
             'durationSeconds' => 'длительность',
-            'sourceFile' => 'запись',
+            'sourceFile' => 'исходный файл',
+            'sourceGenerationId' => 'исходная генерация',
+            'rangeStartSeconds' => 'первое число пары',
+            'rangeEndSeconds' => 'второе число пары',
         ];
     }
 }

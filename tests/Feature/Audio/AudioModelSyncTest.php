@@ -6,7 +6,9 @@ use App\Actions\Audio\SyncAudioModels;
 use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
+use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioSourceFileKind;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
 use App\Enums\MediaSourceFileField;
@@ -70,6 +72,29 @@ function audioCatalogModel(
             ],
         ],
     ];
+}
+
+/**
+ * Ответ платформы с аудио-моделями и ценой у каждой своей.
+ *
+ * @param  array<int, array<string, mixed>>  $models
+ * @param  array<string, array<int, string>>  $pricesByModelCode  единица и цена по коду эндпоинта
+ */
+function fakeAudioProviderCatalogWithPrices(array $models, array $pricesByModelCode): void
+{
+    $prices = [];
+
+    foreach ($models as $model) {
+        $modelCode = $model['endpoint_id'];
+        [$unit, $unitPrice] = $pricesByModelCode[$modelCode] ?? ['1000 characters', '0.10'];
+
+        $prices[] = ['endpoint_id' => $modelCode, 'unit' => $unit, 'unit_price' => $unitPrice];
+    }
+
+    Http::fake([
+        'fal.test/v1/models/pricing*' => Http::response(['prices' => $prices, 'has_more' => false, 'next_cursor' => null]),
+        'fal.test/v1/models?*' => Http::response(['models' => $models, 'has_more' => false, 'next_cursor' => null]),
+    ]);
 }
 
 /**
@@ -499,4 +524,235 @@ test('поле записи у видов, которые её не приним
     expect($model->kind)->toBe(AudioKind::Speech)
         ->and($model->source_file_field)->toBeNull()
         ->and($model->duration_source)->toBe(AudioDurationSource::Parameter);
+});
+
+test('синхронизация заводит модель изменения аудио с операцией и записью на входе', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/edit-test' => [
+            'kind' => 'audio_edit',
+            'operation' => 'rework',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0002',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/edit-test', properties: [
+            'tags' => ['type' => 'string'],
+            'audio_url' => ['type' => 'string'],
+        ])],
+        unit: 'seconds',
+        unitPrice: '0.0002',
+    );
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/edit-test')->firstOrFail();
+
+    expect($result->created)->toBe(1)
+        ->and($model->kind)->toBe(AudioKind::AudioEdit)
+        ->and($model->operation)->toBe(AudioOperation::Rework)
+        ->and($model->source_file_kind)->toBe(AudioSourceFileKind::Audio)
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::AudioUrl)
+        ->and($model->duration_source)->toBe(AudioDurationSource::SourceFile)
+        ->and($model->prompt_field)->toBe('tags')
+        ->and($model->voice_field)->toBeNull()
+        ->and($model->hasDurationSource())->toBeTrue();
+});
+
+test('синхронизация заводит модель звука к видео с роликом и пределом длительности перечня', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/video-sound-test' => [
+            'kind' => 'video_sound',
+            'source_seconds_max' => 10,
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'fixed' => ['num_samples' => '1'],
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/video-sound-test', properties: [
+            'text_prompt' => ['type' => 'string'],
+            'video_url' => ['type' => 'string'],
+            'num_samples' => ['type' => 'integer', 'default' => 2],
+        ])],
+        unit: 'seconds',
+        unitPrice: '0.01',
+    );
+
+    app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/video-sound-test')->firstOrFail();
+
+    expect($model->kind)->toBe(AudioKind::VideoSound)
+        ->and($model->source_file_kind)->toBe(AudioSourceFileKind::Video)
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::VideoUrl)
+        ->and($model->duration_max)->toBe(10)
+        ->and($model->offersDuration())->toBeFalse()
+        ->and($model->prompt_field)->toBe('text_prompt')
+        ->and($model->isAvailableForNewRequests())->toBeFalse();
+});
+
+test('синхронизация заводит озвучку образцом без справочника голосов', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/sample-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.025',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/sample-tts', properties: [
+        'text' => ['type' => 'string'],
+        'voice' => ['type' => 'string', 'enum' => ['Aurora', 'Blade']],
+        'reference_audio_url' => ['type' => 'string'],
+    ])]);
+
+    app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/sample-tts')->firstOrFail();
+
+    expect($model->speaksFromSample())->toBeTrue()
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::ReferenceAudioUrl)
+        ->and($model->voice_field)->toBeNull()
+        ->and($model->acceptsVoice())->toBeFalse()
+        ->and($model->voices()->count())->toBe(0);
+});
+
+test('модель, объявленная говорящей с образца, без поля образца не импортируется', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/sample-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.025',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/sample-tts', properties: [
+        'text' => ['type' => 'string'],
+        'voice' => ['type' => 'string', 'enum' => ['Aurora']],
+    ])]);
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    expect($result->created)->toBe(0)
+        ->and(AudioModel::query()->count())->toBe(0);
+});
+
+test('синхронизация снимает цену подготовительной ступени и поле слепка голоса', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/two-stage-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.09',
+            'preparation' => [
+                'model_code' => 'fal-ai/two-stage-clone',
+                'formula' => 'per_minute',
+                'expected_unit' => 'minutes',
+                'expected_price' => '0.0008',
+            ],
+        ],
+    ]);
+
+    fakeAudioProviderCatalogWithPrices(
+        models: [
+            audioCatalogModel('fal-ai/two-stage-tts', properties: [
+                'text' => ['type' => 'string'],
+                'speaker_voice_embedding_file_url' => ['type' => 'string'],
+            ]),
+            audioCatalogModel('fal-ai/two-stage-clone', properties: [
+                'audio_url' => ['type' => 'string'],
+            ]),
+        ],
+        pricesByModelCode: [
+            'fal-ai/two-stage-tts' => ['1000 characters', '0.09'],
+            'fal-ai/two-stage-clone' => ['minutes', '0.0008'],
+        ],
+    );
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/two-stage-tts')->firstOrFail();
+
+    expect($result->created)->toBe(1)
+        ->and(AudioModel::query()->count())->toBe(1)
+        ->and(AudioModel::query()->where('model_code', 'fal-ai/two-stage-clone')->exists())->toBeFalse()
+        ->and($model->requiresPreparation())->toBeTrue()
+        ->and($model->preparation_model_code)->toBe('fal-ai/two-stage-clone')
+        ->and($model->preparation_price_rule?->formula)->toBe(AudioPriceFormula::PerMinute)
+        ->and($model->preparation_provider_billing_unit)->toBe('minutes')
+        ->and($model->preparationUnitPrice())->toBe(8_000)
+        ->and($model->preparation_result_field)->toBe('speaker_voice_embedding_file_url')
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::AudioUrl)
+        ->and($model->hasPreparationPrice())->toBeTrue();
+});
+
+test('двухступенчатая модель без подготовительного эндпоинта у провайдера не импортируется', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/two-stage-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.09',
+            'preparation' => [
+                'model_code' => 'fal-ai/two-stage-clone',
+                'formula' => 'per_minute',
+                'expected_unit' => 'minutes',
+                'expected_price' => '0.0008',
+            ],
+        ],
+    ]);
+
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/two-stage-tts', properties: [
+        'text' => ['type' => 'string'],
+        'speaker_voice_embedding_file_url' => ['type' => 'string'],
+    ])]);
+
+    $result = app(SyncAudioModels::class)->handle();
+
+    expect($result->created)->toBe(0)
+        ->and(AudioModel::query()->count())->toBe(0)
+        ->and($result->missing)->toBe(0);
+});
+
+test('двухступенчатая модель без поля слепка голоса не импортируется', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/two-stage-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.09',
+            'preparation' => [
+                'model_code' => 'fal-ai/two-stage-clone',
+                'formula' => 'per_minute',
+                'expected_unit' => 'minutes',
+                'expected_price' => '0.0008',
+            ],
+        ],
+    ]);
+
+    fakeAudioProviderCatalogWithPrices(
+        models: [
+            audioCatalogModel('fal-ai/two-stage-tts', properties: ['text' => ['type' => 'string']]),
+            audioCatalogModel('fal-ai/two-stage-clone', properties: ['audio_url' => ['type' => 'string']]),
+        ],
+        pricesByModelCode: [
+            'fal-ai/two-stage-tts' => ['1000 characters', '0.09'],
+            'fal-ai/two-stage-clone' => ['minutes', '0.0008'],
+        ],
+    );
+
+    expect(app(SyncAudioModels::class)->handle()->created)->toBe(0)
+        ->and(AudioModel::query()->count())->toBe(0);
 });

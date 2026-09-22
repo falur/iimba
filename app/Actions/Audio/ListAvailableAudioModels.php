@@ -7,6 +7,7 @@ namespace App\Actions\Audio;
 use App\Data\Audio\AudioModelOptionData;
 use App\Data\Audio\AudioVoiceOptionData;
 use App\Enums\AudioKind;
+use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
 use App\Enums\ModelProviderStatus;
 use App\Models\AudioModel;
@@ -20,9 +21,14 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * и недоступные модели в выбор не попадают, как и модель, цену которой
  * посчитать нельзя.
  *
- * У расшифровки значений по умолчанию нет вовсе: число единиц даёт
- * загруженная запись. Поэтому цена такой модели объявляется за минуту
- * записи — единицей счёта, а не подставляемым в форму значением.
+ * У видов, начинающихся с готового файла, значений по умолчанию нет вовсе:
+ * число единиц даёт сам файл. Поэтому цена модели, тарифицируемой за время,
+ * объявляется за минуту записи — единицей счёта, а не подставляемым в форму
+ * значением; у модели с ценой за генерацию она объявляется за генерацию,
+ * потому что длительность на неё не влияет.
+ *
+ * У изменения аудио перечень дополнительно сужается операцией: пользователь
+ * выбирает её до модели, и модели других операций ему не предлагаются.
  */
 final class ListAvailableAudioModels
 {
@@ -51,17 +57,24 @@ final class ListAvailableAudioModels
     public function __construct(private readonly EstimateAudioGenerationPrice $estimatePrice) {}
 
     /**
+     * @param  AudioOperation|null  $operation  операция изменения аудио, если вид её выбирает
      * @return array<int, AudioModelOptionData>
      */
-    public function handle(AudioKind $kind): array
+    public function handle(AudioKind $kind, ?AudioOperation $operation = null): array
     {
         $options = [];
 
-        $audioModels = AudioModel::query()
+        $query = AudioModel::query()
             ->where(column: 'kind', operator: '=', value: $kind)
             ->where(column: 'is_listed', operator: '=', value: true)
             ->where(column: 'is_active', operator: '=', value: true)
-            ->where(column: 'provider_status', operator: '=', value: ModelProviderStatus::Available)
+            ->where(column: 'provider_status', operator: '=', value: ModelProviderStatus::Available);
+
+        if ($kind->usesOperation() && $operation instanceof AudioOperation) {
+            $query->where(column: 'operation', operator: '=', value: $operation);
+        }
+
+        $audioModels = $query
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
@@ -201,6 +214,7 @@ final class ListAvailableAudioModels
             name: $audioModel->displayName(),
             description: $audioModel->displayDescription(),
             kind: $audioModel->kind,
+            operation: $audioModel->operation,
             estimatedPrice: $estimatedPrice,
             priceBasisLabel: $this->priceBasisLabel(audioModel: $audioModel, durationSeconds: $durationSeconds),
             acceptsVoice: $audioModel->acceptsVoice(),
@@ -214,18 +228,31 @@ final class ListAvailableAudioModels
     }
 
     /**
-     * За что объявлена примерная цена модели.
+     * За что объявлена примерная цена модели. Основание даёт формула,
+     * а не источник длительности: у модели с ценой за генерацию длительность
+     * на сумму не влияет, и подпись о минуте обещала бы пользователю зря,
+     * что короткий файл обойдётся дешевле. У двухступенчатой модели названы
+     * обе ступени: в объявленную сумму входит и подготовка образца,
+     * считаемая по его длительности.
      */
     private function priceBasisLabel(AudioModel $audioModel, ?int $durationSeconds): string
     {
-        if ($audioModel->readsDurationFromSourceFile()) {
-            return 'за минуту записи';
-        }
-
-        return match ($audioModel->price_rule?->formula) {
+        $basis = match ($audioModel->price_rule?->formula) {
             AudioPriceFormula::PerKilocharacter => 'за 1000 знаков',
-            AudioPriceFormula::PerSecond, AudioPriceFormula::PerMinute => 'за '.$durationSeconds.' с',
+            AudioPriceFormula::PerSecond, AudioPriceFormula::PerMinute => $audioModel->duration_source->isSourceFile()
+                ? $this->sourceMinuteLabel($audioModel)
+                : 'за '.$durationSeconds.' с',
             default => 'за генерацию',
         };
+
+        return $audioModel->requiresPreparation() ? $basis.' и минуту образца' : $basis;
+    }
+
+    /**
+     * Единица счёта моделей, считающих время по самому исходному файлу.
+     */
+    private function sourceMinuteLabel(AudioModel $audioModel): string
+    {
+        return $audioModel->source_file_kind?->isVideo() === true ? 'за минуту ролика' : 'за минуту записи';
     }
 }

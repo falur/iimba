@@ -316,5 +316,5 @@ test('карточка расшифровки показывает текст в
         ->test(ViewAudioGeneration::class, ['record' => $generation->getRouteKey()])
         ->assertSeeText('Расшифровка')
         ->assertSeeText('Здравствуйте, это расшифровка.')
-        ->assertSeeText('Загруженная запись');
+        ->assertSeeText('Исходный файл');
 });

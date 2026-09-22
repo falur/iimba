@@ -8,7 +8,9 @@ use App\Data\Audio\AudioPriceRuleData;
 use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
+use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioSourceFileKind;
 use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProvider;
 use App\Enums\ModelProviderStatus;
@@ -52,8 +54,15 @@ class AudioModelFactory extends Factory
             'duration_source' => AudioDurationSource::Parameter,
             'provider_billing_unit' => '1000 characters',
             'provider_unit_price' => 1_000_000,
+            'operation' => null,
+            'preparation_model_code' => null,
+            'preparation_price_rule' => null,
+            'preparation_provider_billing_unit' => null,
+            'preparation_provider_unit_price' => null,
+            'preparation_result_field' => null,
             'prompt_field' => 'text',
             'source_file_field' => null,
+            'source_file_kind' => null,
             'lyrics_field' => null,
             'voice_field' => 'voice',
             'duration_field' => null,
@@ -204,6 +213,99 @@ class AudioModelFactory extends Factory
     }
 
     /**
+     * Модель озвучки, говорящая голосом с загруженного образца: справочника
+     * голосов у неё нет, а образец уходит своим полем схемы входа.
+     */
+    public function speechFromSample(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'kind' => AudioKind::Speech,
+            'source_file_kind' => AudioSourceFileKind::Audio,
+            'source_file_field' => MediaSourceFileField::AudioUrl,
+            'voice_field' => null,
+        ]);
+    }
+
+    /**
+     * Двухступенчатая модель озвучки: первое обращение снимает с образца
+     * слепок голоса, второе озвучивает им текст. Цена — сумма ступеней.
+     */
+    public function twoStage(): static
+    {
+        return $this->speechFromSample()->state(fn (array $attributes): array => [
+            'preparation_model_code' => 'fal-ai/qwen-3-tts/clone-voice/1.7b',
+            'preparation_price_rule' => new AudioPriceRuleData(
+                formula: AudioPriceFormula::PerMinute,
+                expectedUnit: 'minutes',
+                expectedUnitPrice: 8_000,
+            ),
+            'preparation_provider_billing_unit' => 'minutes',
+            'preparation_provider_unit_price' => 8_000,
+            'preparation_result_field' => 'speaker_voice_embedding_file_url',
+        ]);
+    }
+
+    /**
+     * Модель изменения готовой записи. Операция задаётся вызывающим: поля
+     * формы и перечень моделей зависят от неё, а число единиц считается
+     * по длительности исходной записи.
+     */
+    public function audioEdit(AudioOperation $operation = AudioOperation::Rework): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'kind' => AudioKind::AudioEdit,
+            'operation' => $operation,
+            'duration_source' => AudioDurationSource::SourceFile,
+            'source_file_kind' => AudioSourceFileKind::Audio,
+            'source_file_field' => MediaSourceFileField::AudioUrl,
+            'price_rule' => new AudioPriceRuleData(
+                formula: AudioPriceFormula::PerSecond,
+                expectedUnit: 'seconds',
+                expectedUnitPrice: 20_000,
+            ),
+            'provider_billing_unit' => 'seconds',
+            'provider_unit_price' => 20_000,
+            'prompt_field' => $operation->requiresPrompt() ? 'tags' : null,
+            'lyrics_field' => null,
+            'voice_field' => null,
+            'duration_field' => null,
+            'duration_unit' => null,
+            'duration_min' => null,
+            'duration_max' => null,
+            'max_prompt_characters' => null,
+        ]);
+    }
+
+    /**
+     * Модель звука к ролику: принимает видео, подсказку текстом и считает
+     * число единиц по длительности ролика.
+     */
+    public function videoSound(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'kind' => AudioKind::VideoSound,
+            'duration_source' => AudioDurationSource::SourceFile,
+            'source_file_kind' => AudioSourceFileKind::Video,
+            'source_file_field' => MediaSourceFileField::VideoUrl,
+            'price_rule' => new AudioPriceRuleData(
+                formula: AudioPriceFormula::PerSecond,
+                expectedUnit: 'seconds',
+                expectedUnitPrice: 100_000,
+            ),
+            'provider_billing_unit' => 'seconds',
+            'provider_unit_price' => 100_000,
+            'prompt_field' => 'text_prompt',
+            'lyrics_field' => null,
+            'voice_field' => null,
+            'duration_field' => null,
+            'duration_unit' => null,
+            'duration_min' => null,
+            'duration_max' => 10,
+            'max_prompt_characters' => null,
+        ]);
+    }
+
+    /**
      * Модель расшифровки: текста не принимает вовсе, запись принимает полем
      * схемы входа, а число единиц считает по длительности этой записи.
      */
@@ -212,6 +314,7 @@ class AudioModelFactory extends Factory
         return $this->state(fn (array $attributes): array => [
             'kind' => AudioKind::Transcription,
             'duration_source' => AudioDurationSource::SourceFile,
+            'source_file_kind' => AudioSourceFileKind::Audio,
             'price_rule' => new AudioPriceRuleData(
                 formula: AudioPriceFormula::PerMinute,
                 expectedUnit: 'minutes',

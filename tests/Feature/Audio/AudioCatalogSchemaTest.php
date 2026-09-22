@@ -6,11 +6,14 @@ use App\Data\Audio\AudioPriceRuleData;
 use App\Enums\AudioDurationSource;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
+use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioSourceFileKind;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Enums\MediaParameterForm;
 use App\Enums\MediaSourceFileField;
 use App\Enums\ModelProviderStatus;
 use App\Enums\QueueName;
@@ -205,6 +208,8 @@ test('база не принимает длительность и суммы в
     'отрицательное удержание' => ['held_amount', -1],
     'отрицательная себестоимость' => ['provider_cost', -1],
     'отрицательное списание' => ['charged_amount', -1],
+    'отрицательное первое число пары' => ['range_start_seconds', -1],
+    'отрицательное второе число пары' => ['range_end_seconds', -1],
 ])->throws(QueryException::class);
 
 test('база не принимает две модели с одним кодом у одного провайдера', function (): void {
@@ -216,9 +221,11 @@ test('база не принимает две модели с одним код�
 test('перечисления домена знают об аудио', function (): void {
     expect(MediaGenerationKind::Audio->value)->toBe('audio')
         ->and(QueueName::Audio->value)->toBe('audio')
-        ->and(AudioKind::cases())->toHaveCount(4)
+        ->and(AudioKind::cases())->toHaveCount(6)
         ->and(AudioPriceFormula::cases())->toHaveCount(4)
-        ->and(AudioDurationSource::cases())->toHaveCount(2);
+        ->and(AudioDurationSource::cases())->toHaveCount(2)
+        ->and(AudioOperation::cases())->toHaveCount(4)
+        ->and(AudioSourceFileKind::cases())->toHaveCount(2);
 });
 
 test('перечень голосов моделей со свободным полем голоса задан настройкой приложения', function (string $modelCode): void {
@@ -278,4 +285,188 @@ test('генерация хранит расшифрованный текст с
     $generation = AudioGeneration::factory()->create(['transcript' => 'Расшифрованная речь.']);
 
     expect($generation->fresh()?->transcript)->toBe('Расшифрованная речь.');
+});
+
+test('фабрика заводит модель озвучки голосом с образца без справочника голосов', function (): void {
+    $model = AudioModel::factory()->speechFromSample()->create();
+
+    expect($model->kind)->toBe(AudioKind::Speech)
+        ->and($model->isAvailableForNewRequests())->toBeTrue()
+        ->and($model->speaksFromSample())->toBeTrue()
+        ->and($model->requiresSourceFile())->toBeTrue()
+        ->and($model->acceptsSourceFile())->toBeTrue()
+        ->and($model->acceptsVoice())->toBeFalse()
+        ->and($model->acceptsPrompt())->toBeTrue()
+        ->and($model->requiresPreparation())->toBeFalse()
+        ->and($model->source_file_kind)->toBe(AudioSourceFileKind::Audio);
+});
+
+test('фабрика заводит двухступенчатую модель с ценой и полем слепка голоса', function (): void {
+    $model = AudioModel::factory()->twoStage()->create();
+
+    expect($model->requiresPreparation())->toBeTrue()
+        ->and($model->hasPreparationPrice())->toBeTrue()
+        ->and($model->isAvailableForNewRequests())->toBeTrue()
+        ->and($model->preparation_price_rule?->formula)->toBe(AudioPriceFormula::PerMinute)
+        ->and($model->preparationUnitPrice())->toBe(8_000)
+        ->and($model->preparation_result_field)->toBe('speaker_voice_embedding_file_url');
+});
+
+test('двухступенчатая модель без цены подготовки новых запросов не принимает', function (string $column): void {
+    $model = AudioModel::factory()->twoStage()->create([$column => null]);
+
+    expect($model->hasPreparationPrice())->toBeFalse()
+        ->and($model->isAvailableForNewRequests())->toBeFalse();
+})->with([
+    'без формулы подготовки' => ['preparation_price_rule'],
+    'без цены провайдера' => ['preparation_provider_unit_price'],
+    'без поля слепка голоса' => ['preparation_result_field'],
+]);
+
+test('фабрика заводит модели изменения аудио по операциям', function (AudioOperation $operation, bool $requiresPrompt): void {
+    $model = AudioModel::factory()->audioEdit($operation)->create();
+
+    expect($model->kind)->toBe(AudioKind::AudioEdit)
+        ->and($model->operation)->toBe($operation)
+        ->and($model->isAvailableForNewRequests())->toBeTrue()
+        ->and($model->requiresSourceFile())->toBeTrue()
+        ->and($model->readsDurationFromSourceFile())->toBeTrue()
+        ->and($model->acceptsPrompt())->toBe($requiresPrompt)
+        ->and($model->acceptsVoice())->toBeFalse()
+        ->and($model->offersDuration())->toBeFalse()
+        ->and($operation->requiresPrompt())->toBe($requiresPrompt);
+})->with([
+    'переделка' => [AudioOperation::Rework, true],
+    'продление' => [AudioOperation::Extend, true],
+    'очистка' => [AudioOperation::Clean, false],
+    'разделение' => [AudioOperation::Split, false],
+]);
+
+test('несколько файлов результата даёт одно разделение на дорожки', function (): void {
+    expect(AudioOperation::Split->hasMultipleResults())->toBeTrue()
+        ->and(AudioOperation::Rework->hasMultipleResults())->toBeFalse()
+        ->and(AudioOperation::Extend->offersExtension())->toBeTrue()
+        ->and(AudioOperation::Clean->offersExtension())->toBeFalse();
+});
+
+test('фабрика заводит модель звука к видео с роликом на входе', function (): void {
+    $model = AudioModel::factory()->videoSound()->create();
+
+    expect($model->kind)->toBe(AudioKind::VideoSound)
+        ->and($model->isAvailableForNewRequests())->toBeTrue()
+        ->and($model->source_file_kind)->toBe(AudioSourceFileKind::Video)
+        ->and($model->source_file_field)->toBe(MediaSourceFileField::VideoUrl)
+        ->and($model->readsDurationFromSourceFile())->toBeTrue()
+        ->and($model->duration_max)->toBe(10)
+        ->and(AudioSourceFileKind::Video->isVideo())->toBeTrue()
+        ->and(AudioSourceFileKind::Audio->isVideo())->toBeFalse();
+});
+
+test('вид сам знает, что принимает исходным файлом', function (AudioKind $kind, ?AudioSourceFileKind $sourceFileKind): void {
+    expect($kind->defaultSourceFileKind())->toBe($sourceFileKind)
+        ->and($kind->usesSourceFile())->toBe($sourceFileKind instanceof AudioSourceFileKind);
+})->with([
+    'озвучка' => [AudioKind::Speech, null],
+    'музыка' => [AudioKind::Music, null],
+    'эффекты' => [AudioKind::SoundEffect, null],
+    'расшифровка' => [AudioKind::Transcription, AudioSourceFileKind::Audio],
+    'изменение аудио' => [AudioKind::AudioEdit, AudioSourceFileKind::Audio],
+    'звук к видео' => [AudioKind::VideoSound, AudioSourceFileKind::Video],
+]);
+
+test('перечень приложения объявляет модели озвучки голосом с образца', function (string $modelCode): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->listedModelCodes())->toContain($modelCode)
+        ->and($rules->kindOf($modelCode))->toBe(AudioKind::Speech)
+        ->and($rules->sourceFileKindOf($modelCode))->toBe(AudioSourceFileKind::Audio)
+        ->and($rules->forModel($modelCode)?->formula)->toBe(AudioPriceFormula::PerKilocharacter);
+})->with([
+    'fal-ai/chatterbox/text-to-speech',
+    'resemble-ai/chatterboxhd/text-to-speech',
+    'fal-ai/zonos',
+    'fal-ai/f5-tts',
+    'fal-ai/qwen-3-tts/text-to-speech/1.7b',
+    'fal-ai/qwen-3-tts/text-to-speech/0.6b',
+]);
+
+test('перечень приложения объявляет подготовительную ступень двухступенчатых моделей', function (
+    string $modelCode,
+    string $preparationModelCode,
+): void {
+    $rules = app(AudioPriceRules::class);
+    $preparation = $rules->preparationOf($modelCode);
+
+    expect($preparation?->modelCode)->toBe($preparationModelCode)
+        ->and($preparation?->priceRule->formula)->toBe(AudioPriceFormula::PerMinute)
+        ->and($preparation?->priceRule->expectedUnit)->toBe('minutes')
+        ->and($rules->preparationModelCodes())->toContain($preparationModelCode)
+        ->and($rules->listedModelCodes())->not->toContain($preparationModelCode);
+})->with([
+    '1.7b' => ['fal-ai/qwen-3-tts/text-to-speech/1.7b', 'fal-ai/qwen-3-tts/clone-voice/1.7b'],
+    '0.6b' => ['fal-ai/qwen-3-tts/text-to-speech/0.6b', 'fal-ai/qwen-3-tts/clone-voice/0.6b'],
+]);
+
+test('одноступенчатая модель подготовительной ступени не имеет', function (): void {
+    expect(app(AudioPriceRules::class)->preparationOf('fal-ai/chatterbox/text-to-speech'))->toBeNull();
+});
+
+test('перечень приложения объявляет модели изменения аудио с их операциями', function (
+    string $modelCode,
+    AudioOperation $operation,
+    AudioPriceFormula $formula,
+): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->listedModelCodes())->toContain($modelCode)
+        ->and($rules->kindOf($modelCode))->toBe(AudioKind::AudioEdit)
+        ->and($rules->operationOf($modelCode))->toBe($operation)
+        ->and($rules->forModel($modelCode)?->formula)->toBe($formula);
+})->with([
+    'Stable Audio 3' => ['fal-ai/stable-audio-3/medium/audio-to-audio', AudioOperation::Rework, AudioPriceFormula::PerGeneration],
+    'Stable Audio 2.5' => ['fal-ai/stable-audio-25/audio-to-audio', AudioOperation::Rework, AudioPriceFormula::PerGeneration],
+    'ACE-Step remix' => ['fal-ai/ace-step/audio-to-audio', AudioOperation::Rework, AudioPriceFormula::PerSecond],
+    'ACE-Step outpaint' => ['fal-ai/ace-step/audio-outpaint', AudioOperation::Extend, AudioPriceFormula::PerSecond],
+    'ACE-Step inpaint' => ['fal-ai/ace-step/audio-inpaint', AudioOperation::Extend, AudioPriceFormula::PerSecond],
+    'Stable Audio outpainting' => ['fal-ai/stable-audio-3/medium/audio-outpainting', AudioOperation::Extend, AudioPriceFormula::PerGeneration],
+    'Mirelo extend' => ['mirelo-ai/sfx1.6/extend-audio', AudioOperation::Extend, AudioPriceFormula::PerSecond],
+    'Mirelo inpaint' => ['mirelo-ai/sfx1.6/inpaint-audio', AudioOperation::Extend, AudioPriceFormula::PerSecond],
+    'ElevenLabs isolation' => ['fal-ai/elevenlabs/audio-isolation', AudioOperation::Clean, AudioPriceFormula::PerMinute],
+    'DeepFilterNet3' => ['fal-ai/deepfilternet3', AudioOperation::Clean, AudioPriceFormula::PerSecond],
+    'Demucs' => ['fal-ai/demucs', AudioOperation::Split, AudioPriceFormula::PerSecond],
+]);
+
+test('перечень приложения объявляет модели звука к видео', function (string $modelCode, ?int $sourceSecondsMax): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->listedModelCodes())->toContain($modelCode)
+        ->and($rules->kindOf($modelCode))->toBe(AudioKind::VideoSound)
+        ->and($rules->sourceSecondsMaxOf($modelCode))->toBe($sourceSecondsMax);
+})->with([
+    'Mirelo SFX v1.5' => ['mirelo-ai/sfx-v1.5/video-to-audio', 10],
+    'Mirelo SFX v1' => ['mirelo-ai/sfx-v1/video-to-audio', 10],
+    'Sonilo эффекты' => ['sonilo/v1.1/video-to-sound-effects', null],
+    'Sonilo музыка' => ['sonilo/v1.1/video-to-music', null],
+    'Kling' => ['fal-ai/kling-video/video-to-audio', null],
+]);
+
+test('модели без поля образца голоса в перечень не входят', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->listedModelCodes())->not->toContain($modelCode);
+})->with([
+    'fal-ai/dia-tts/voice-clone',
+    'fal-ai/chatterbox/text-to-speech/multilingual',
+    'fal-ai/csm-1b',
+]);
+
+test('перечень задаёт число вариантов за запуск и дорожки разделения', function (): void {
+    $rules = app(AudioPriceRules::class);
+
+    $demucs = collect($rules->fixedFieldsOf('fal-ai/demucs'))->keyBy(fn ($field): string => $field->name);
+    $mirelo = collect($rules->fixedFieldsOf('mirelo-ai/sfx-v1.5/video-to-audio'))->keyBy(fn ($field): string => $field->name);
+
+    expect($demucs->get('stems')?->form)->toBe(MediaParameterForm::ListOfText)
+        ->and($demucs->get('stems')?->value)->toBe('vocals,drums,bass,guitar,piano,other')
+        ->and($demucs->get('output_format')?->value)->toBe('mp3')
+        ->and($mirelo->get('num_samples')?->value)->toBe('1')
+        ->and($mirelo->get('num_samples')?->form)->toBe(MediaParameterForm::Auto);
 });

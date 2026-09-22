@@ -6,8 +6,9 @@ namespace App\Enums;
 
 /**
  * Вид аудио-генерации. Категория провайдера озвучку, музыку, звуковые
- * эффекты и расшифровку не различает — она у всех одна, — поэтому вид
- * задаётся перечнем приложения и хранится свойством записи каталога.
+ * эффекты, расшифровку и работу с готовым файлом не различает — она у всех
+ * одна, — поэтому вид задаётся перечнем приложения и хранится свойством
+ * записи каталога.
  */
 enum AudioKind: string
 {
@@ -23,6 +24,12 @@ enum AudioKind: string
     /** Расшифровка загруженной записи в текст. */
     case Transcription = 'transcription';
 
+    /** Изменение готовой записи: переделка, продление, очистка, разделение. */
+    case AudioEdit = 'audio_edit';
+
+    /** Звуковая дорожка к загруженному ролику. */
+    case VideoSound = 'video_sound';
+
     /**
      * Название вида для интерфейса.
      */
@@ -33,20 +40,24 @@ enum AudioKind: string
             self::Music => 'Музыка',
             self::SoundEffect => 'Эффекты',
             self::Transcription => 'Расшифровка',
+            self::AudioEdit => 'Изменение аудио',
+            self::VideoSound => 'Звук к видео',
         };
     }
 
     /**
      * Подпись поля основного текста: у озвучки это произносимый текст,
      * у музыки и эффектов — описание желаемого звучания. У расшифровки
-     * поля текста нет вовсе.
+     * поля текста нет вовсе, у изменения аудио его спрашивает не всякая
+     * операция, а у звука к видео оно необязательно.
      */
     public function promptLabel(): string
     {
         return match ($this) {
             self::Speech => 'Текст для озвучки',
-            self::Music, self::SoundEffect => 'Описание звучания',
+            self::Music, self::SoundEffect, self::AudioEdit => 'Описание звучания',
             self::Transcription => 'Запись для расшифровки',
+            self::VideoSound => 'Подсказка к звуку',
         };
     }
 
@@ -61,11 +72,40 @@ enum AudioKind: string
     }
 
     /**
-     * Загружается ли в этом виде исходная запись.
+     * Начинается ли вид с готового файла. Расшифровке, изменению аудио
+     * и звуку к видео он нужен всегда; озвучке — только у моделей, говорящих
+     * голосом с образца, и это свойство модели, а не вида.
      */
     public function usesSourceFile(): bool
     {
-        return $this === self::Transcription;
+        return match ($this) {
+            self::Transcription, self::AudioEdit, self::VideoSound => true,
+            self::Speech, self::Music, self::SoundEffect => false,
+        };
+    }
+
+    /**
+     * Что вид принимает исходным файлом: изменение аудио и расшифровка —
+     * запись, звук к видео — ролик. У озвучки готового файла в самом виде
+     * нет: образец голоса нужен не всякой её модели, и объявляет его перечень
+     * приложения.
+     */
+    public function defaultSourceFileKind(): ?AudioSourceFileKind
+    {
+        return match ($this) {
+            self::Transcription, self::AudioEdit => AudioSourceFileKind::Audio,
+            self::VideoSound => AudioSourceFileKind::Video,
+            self::Speech, self::Music, self::SoundEffect => null,
+        };
+    }
+
+    /**
+     * Выбирается ли в этом виде операция над записью. Она есть только
+     * у изменения аудио: остальные виды делают ровно одно.
+     */
+    public function usesOperation(): bool
+    {
+        return $this === self::AudioEdit;
     }
 
     /**
@@ -77,12 +117,14 @@ enum AudioKind: string
     }
 
     /**
-     * Откуда вид берёт длительность для расчёта числа единиц: расшифровка —
-     * из загруженной записи, остальные виды — из заказанной величины.
+     * Откуда вид берёт длительность для расчёта числа единиц: виды с готовым
+     * файлом — из него самого, остальные — из заказанной величины. Озвучка
+     * образцом голоса сюда не входит: её основная ступень считается по длине
+     * текста, а длительность образца нужна только ступени подготовки.
      */
     public function durationSource(): AudioDurationSource
     {
-        return $this === self::Transcription
+        return $this->usesSourceFile()
             ? AudioDurationSource::SourceFile
             : AudioDurationSource::Parameter;
     }

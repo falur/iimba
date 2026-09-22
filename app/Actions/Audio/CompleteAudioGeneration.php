@@ -6,8 +6,9 @@ namespace App\Actions\Audio;
 
 use App\Actions\Billing\SettleHold;
 use App\Data\Audio\AudioPriceRuleData;
-use App\Data\Billing\BillingUnitsData;
+use App\Data\Audio\AudioTrackFileData;
 use App\Data\Provider\MediaFileData;
+use App\Enums\AudioTrack;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationKind;
@@ -17,6 +18,7 @@ use App\Models\AudioGeneration;
 use App\Support\AudioPricing;
 use App\Support\MediaGenerationLock;
 use App\Support\MediaPricing;
+use Illuminate\Config\Repository as Config;
 use Illuminate\Database\ConnectionInterface;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
@@ -60,6 +62,7 @@ final class CompleteAudioGeneration
         private readonly FailAudioGeneration $failAudioGeneration,
         private readonly ConnectionInterface $connection,
         private readonly MediaGenerationLock $generationLock,
+        private readonly Config $config,
     ) {}
 
     public function handle(int $generationId): void
@@ -142,6 +145,12 @@ final class CompleteAudioGeneration
             return;
         }
 
+        if ($generation->audioModel->operation?->hasMultipleResults() === true) {
+            $this->completeWithTracks(generation: $generation, files: $result->files);
+
+            return;
+        }
+
         $audio = $result->files[0] ?? null;
 
         if (! $audio instanceof MediaFileData) {
@@ -173,6 +182,102 @@ final class CompleteAudioGeneration
     }
 
     /**
+     * Завершение разделения записи на дорожки: файлов несколько, и все они
+     * принадлежат одной генерации. Списание при этом одно и считается
+     * по длительности исходной записи — провайдер выставляет счёт за один
+     * запрос, и число дорожек в цену не входит.
+     *
+     * Сорвавшееся скачивание любой дорожки оставляет генерацию в выполнении,
+     * если связь оборвалась: задача опроса вернётся к ней снова, а уже
+     * скачанные временные файлы убираются.
+     *
+     * Срок скачивания у всех дорожек общий и равен сроку одного файла
+     * результата: завершение идёт внутри задачи опроса, и её срок посчитан
+     * по одному скачиванию. Возьми каждая дорожка полный срок — шесть дорожек
+     * заняли бы шесть сроков, задачу убило бы на середине, а генерация ходила
+     * бы по кругу до истечения удержания и вернулась бы пользователю ошибкой
+     * с полным возвратом уже оплаченной провайдеру работы.
+     *
+     * @param  array<int, MediaFileData>  $files
+     */
+    private function completeWithTracks(AudioGeneration $generation, array $files): void
+    {
+        if ($files === []) {
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::ProviderError,
+            );
+
+            return;
+        }
+
+        $tracks = [];
+        $timeoutSeconds = $this->trackDownloadTimeout(count($files));
+
+        foreach ($files as $file) {
+            $download = $this->mediaProvider->downloadFile(url: $file->url, timeoutSeconds: $timeoutSeconds);
+
+            if (! $download->isDownloaded || $download->path === null) {
+                foreach ($tracks as $downloaded) {
+                    @unlink($downloaded->path);
+                }
+
+                if ($download->failureReason?->isConnectionFailure() === true) {
+                    return;
+                }
+
+                $this->failAudioGeneration->handle(
+                    generationId: $generation->id,
+                    reason: $this->failureReason($download->failureReason),
+                );
+
+                return;
+            }
+
+            $tracks[] = new AudioTrackFileData(
+                path: $download->path,
+                name: $file->name ?? 'track-'.(count($tracks) + 1),
+            );
+        }
+
+        $this->storeTracks(generation: $generation, tracks: $tracks);
+        $this->settle($generation);
+    }
+
+    /**
+     * Срок скачивания одной дорожки: общий срок скачивания результата,
+     * поделённый на число дорожек. Меньше секунды не отдаётся — запрос
+     * с нулевым сроком не отправить.
+     */
+    private function trackDownloadTimeout(int $files): int
+    {
+        return max(1, intdiv(num1: $this->config->integer('fal.timeouts.download'), num2: $files));
+    }
+
+    /**
+     * Дорожки в собственной коллекции генерации: у каждой своё имя, и оно
+     * показывается пользователю рядом с плеером. Не прикрепившийся файл
+     * убирается — иначе он остался бы во временном каталоге воркера навсегда.
+     *
+     * @param  array<int, AudioTrackFileData>  $tracks
+     */
+    private function storeTracks(AudioGeneration $generation, array $tracks): void
+    {
+        foreach ($tracks as $track) {
+            try {
+                $generation->addMedia($track->path)
+                    ->usingFileName($track->name.'.'.self::RESULT_EXTENSION)
+                    ->usingName(AudioTrack::titleOf($track->name))
+                    ->toMediaCollection(AudioGeneration::TRACKS_COLLECTION);
+            } catch (Throwable $exception) {
+                @unlink($track->path);
+
+                throw $exception;
+            }
+        }
+    }
+
+    /**
      * Файл результата в собственной коллекции генерации: скачанный временный
      * файл переносится в медиатеку. Имя провайдера не переносится: наружу
      * оно и так не уходит, а путь в хранилище строится по идентификатору
@@ -194,8 +299,9 @@ final class CompleteAudioGeneration
 
     /**
      * Расчёт с пользователем: удержание закрывается, списывается фактическая
-     * стоимость по длине текста, заказанной длительности, формуле модели
-     * и цене провайдера за единицу. Наценка берётся сохранённая при запуске:
+     * стоимость по длине текста, длительности, формуле модели и цене
+     * провайдера за единицу; у двухступенчатой модели ступени складываются
+     * так же, как при объявлении цены. Наценка берётся сохранённая при запуске:
      * изменённая после запуска, она уже начатую операцию не пересчитывает.
      * Генерация на модели, стоимость которой посчитать нечем, завершается
      * отказом с полным возвратом удержания.
@@ -207,15 +313,18 @@ final class CompleteAudioGeneration
         $rule = $generation->audioModel->price_rule;
         $unitPrice = $generation->audioModel->unitPrice();
 
-        $units = $rule instanceof AudioPriceRuleData
-            ? AudioPricing::units(
+        $costThousandths = $rule instanceof AudioPriceRuleData && $unitPrice !== null
+            ? AudioPricing::costThousandths(
                 rule: $rule,
+                unitPrice: $unitPrice,
+                preparationRule: $generation->audioModel->preparation_price_rule,
+                preparationUnitPrice: $generation->audioModel->preparationUnitPrice(),
                 promptCharacters: $generation->prompt_characters,
                 durationSeconds: $generation->duration_seconds,
             )
             : null;
 
-        if (! $units instanceof BillingUnitsData || $unitPrice === null) {
+        if ($costThousandths === null) {
             $this->failAudioGeneration->handle(
                 generationId: $generation->id,
                 reason: MediaGenerationFailureReason::ProviderError,
@@ -224,7 +333,6 @@ final class CompleteAudioGeneration
             return;
         }
 
-        $costThousandths = MediaPricing::costThousandths(units: $units, unitPrice: $unitPrice);
         $providerCost = MediaPricing::providerCost($costThousandths);
         $chargedAmount = MediaPricing::amount(
             costThousandths: $costThousandths,

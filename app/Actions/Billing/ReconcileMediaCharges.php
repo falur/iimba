@@ -183,8 +183,10 @@ final class ReconcileMediaCharges implements ShouldBeUnique
         $differenceAmount = 0;
 
         foreach ($candidates as $generation) {
-            $requestId = $generation->provider_request_id;
-            $costThousandths = $requestId === null ? null : ($costs[$requestId] ?? null);
+            $costThousandths = $this->costOf(
+                requestIds: $generation->reconciliationRequestIds(),
+                costs: $costs,
+            );
 
             if ($costThousandths === null) {
                 continue;
@@ -218,6 +220,39 @@ final class ReconcileMediaCharges implements ShouldBeUnique
             refinedCount: $refinedCount,
             differenceAmount: $differenceAmount,
         );
+    }
+
+    /**
+     * Фактическая себестоимость генерации в тысячных долях копейки: сумма
+     * счетов по всем её обращениям к провайдеру. У двухступенчатой озвучки
+     * их два, и учитывать нужно оба — пользователь заплатил за обе ступени.
+     *
+     * Недостающий счёт хотя бы по одному обращению оставляет генерацию
+     * несверенной: уточнить списание по половине счёта значило бы вернуть
+     * пользователю деньги, которые провайдеру уже заплачены.
+     *
+     * @param  array<int, string>  $requestIds
+     * @param  array<string, int>  $costs
+     */
+    private function costOf(array $requestIds, array $costs): ?int
+    {
+        if ($requestIds === []) {
+            return null;
+        }
+
+        $total = 0;
+
+        foreach ($requestIds as $requestId) {
+            $cost = $costs[$requestId] ?? null;
+
+            if ($cost === null) {
+                return null;
+            }
+
+            $total += $cost;
+        }
+
+        return $total;
     }
 
     /**

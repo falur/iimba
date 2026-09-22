@@ -91,6 +91,7 @@ final class FalAudioModelCatalog
 
         $voiceField = $this->inputSchema->voiceFieldOf($schema);
         $durationField = $this->inputSchema->durationFieldOf($schema);
+        $rangeForm = $this->inputSchema->rangeFormOf($schema);
 
         return new AudioModelDescriptionData(
             modelCode: $modelCode,
@@ -101,6 +102,14 @@ final class FalAudioModelCatalog
             unitPrice: $price->unitPrice,
             promptField: $promptField,
             sourceFileField: $sourceFileField,
+            preparationResultField: $this->inputSchema->preparationResultFieldOf($schema),
+            rangeForm: $rangeForm,
+            rangeStartField: $rangeForm === null
+                ? null
+                : $this->inputSchema->rangeFieldOf(schema: $schema, form: $rangeForm, isStart: true),
+            rangeEndField: $rangeForm === null
+                ? null
+                : $this->inputSchema->rangeFieldOf(schema: $schema, form: $rangeForm, isStart: false),
             lyricsField: $this->inputSchema->lyricsFieldOf($schema),
             voiceField: $voiceField,
             durationField: $durationField,

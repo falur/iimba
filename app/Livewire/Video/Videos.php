@@ -16,6 +16,7 @@ use App\Data\Video\VideoGenerationRequestData;
 use App\Data\Video\VideoGenerationStartResultData;
 use App\Data\Video\VideoModelOptionData;
 use App\Data\Video\VideoSourceOptionData;
+use App\Enums\AudioKind;
 use App\Enums\MediaGenerationRefusalReason;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\VideoGenerationMode;
@@ -570,6 +571,29 @@ final class Videos extends Component
     }
 
     /**
+     * Отправка готового ролика на озвучку: раздел аудио открывается видом
+     * «Звук к видео» с уже подставленным роликом — так же, как готовое
+     * изображение уходит отсюда на оживление. Вид называется в адресе явно:
+     * по одному номеру источника раздел аудио не отличил бы приход отсюда
+     * от собственного выбора файла из своей истории.
+     */
+    public function sendToAudio(int $generationId): void
+    {
+        $generation = $this->requireGeneration($generationId);
+
+        if (! $generation->isReusableAsSource()) {
+            $this->addError(name: 'sourceGenerationId', message: 'Эту генерацию нельзя отправить на озвучку.');
+
+            return;
+        }
+
+        $this->redirect(url: route(name: 'audio.index', parameters: [
+            'kind' => AudioKind::VideoSound->value,
+            'source' => $generation->id,
+        ]), navigate: true);
+    }
+
+    /**
      * Открыть детали генерации.
      */
     public function openGeneration(int $generationId): void
@@ -633,6 +657,7 @@ final class Videos extends Component
     {
         return match ($result->refusalReason) {
             MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            MediaGenerationRefusalReason::SourceFileTooLong => 'Исходный файл длиннее, чем принимает модель.',
             MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
                 'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
                 $result->pendingCount,

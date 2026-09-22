@@ -34,6 +34,20 @@
                     @endforeach
                 </div>
 
+                @if ($this->selectedKind->usesOperation())
+                    <div class="space-y-2">
+                        <p class="text-sm font-semibold">Что сделать с записью</p>
+                        <div class="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800/60" role="group" aria-label="Операция">
+                            @foreach (\App\Enums\AudioOperation::cases() as $availableOperation)
+                                <button type="button" wire:key="operation-{{ $availableOperation->value }}" wire:click="setOperation('{{ $availableOperation->value }}')" aria-pressed="{{ $operation === $availableOperation->value ? 'true' : 'false' }}"
+                                    @class(['rounded-lg px-2 py-2.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-indigo-500', 'bg-white text-indigo-600 shadow-sm dark:bg-zinc-800 dark:text-indigo-300' => $operation === $availableOperation->value, 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white' => $operation !== $availableOperation->value])>
+                                    {{ $availableOperation->label() }}
+                                </button>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
                 <div class="space-y-2" x-data="{ expanded: false }" @keydown.escape.stop="expanded = false">
                     <p id="audio-model-label" class="text-sm font-semibold">Модель</p>
                     <button type="button" @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="audio-model-list" aria-labelledby="audio-model-label audio-model-current" class="flex w-full items-center gap-3 rounded-xl border border-zinc-200 p-3 text-left transition hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
@@ -63,27 +77,47 @@
                     <x-error property="audioModelId" />
                 </div>
 
-                @if ($this->selectedKind->usesSourceFile())
+                @if ($this->selectedModel?->requiresSourceFile())
                     <div class="space-y-2">
-                        <label for="audio-source" class="text-sm font-semibold">Запись</label>
-                        <input id="audio-source" type="file" wire:model="sourceFile" accept=".mp3,.wav,.m4a,.ogg"
+                        <label for="audio-source" class="text-sm font-semibold">{{ $this->sourceFileTitle }}</label>
+                        <input id="audio-source" type="file" wire:model="sourceFile" accept="{{ $this->sourceFileAccept }}"
                             class="block w-full cursor-pointer rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-600 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:file:bg-indigo-500/10 dark:file:text-indigo-300">
-                        <p class="text-xs text-zinc-500 dark:text-zinc-400">mp3, wav, m4a или ogg, не больше 100 МБ. Язык определит сама модель.</p>
-                        <div wire:loading wire:target="sourceFile" class="text-xs text-indigo-600 dark:text-indigo-400">Запись загружается…</div>
-                        @if ($sourceFile !== null)
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $this->sourceFileHint }}</p>
+                        <div wire:loading wire:target="sourceFile" class="text-xs text-indigo-600 dark:text-indigo-400">Файл загружается…</div>
+                        @if ($sourceFile !== null || $this->sourceMedia !== null)
                             <div class="flex flex-wrap items-center gap-2" wire:loading.remove wire:target="sourceFile">
                                 @if ($this->sourceDurationSeconds !== null)
-                                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Длительность записи: {{ $this->sourceDurationSeconds }} с</span>
+                                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Длительность {{ $this->selectedModel?->source_file_kind?->genitive() }}: {{ $this->sourceDurationSeconds }} с</span>
                                 @endif
-                                <button type="button" wire:click="clearSourceFile" class="ml-auto text-xs font-medium text-zinc-500 underline-offset-2 transition hover:text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-indigo-400">Убрать запись</button>
+                                <button type="button" wire:click="clearSourceFile" class="ml-auto text-xs font-medium text-zinc-500 underline-offset-2 transition hover:text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-indigo-400">Убрать файл</button>
+                            </div>
+                        @endif
+                        @if (count($this->sourceCandidates) > 0)
+                            <div class="space-y-1 rounded-xl border border-zinc-200 p-2 dark:border-zinc-700">
+                                <p class="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">Или возьмите готовое из своей истории</p>
+                                <div class="max-h-40 space-y-1 overflow-y-auto overscroll-contain">
+                                    @foreach ($this->sourceCandidates as $candidate)
+                                        <button type="button" wire:key="audio-source-{{ $candidate::class }}-{{ $candidate->id }}" wire:click="selectSource({{ $candidate->id }})"
+                                            aria-pressed="{{ $sourceGenerationId === $candidate->id ? 'true' : 'false' }}"
+                                            @class(['block w-full truncate rounded-lg p-2 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-indigo-500', 'bg-indigo-50 dark:bg-indigo-500/15' => $sourceGenerationId === $candidate->id, 'hover:bg-zinc-50 dark:hover:bg-zinc-800' => $sourceGenerationId !== $candidate->id])>
+                                            <span class="block truncate font-medium">{{ $candidate->prompt === '' ? 'Без описания' : $candidate->prompt }}</span>
+                                            <span class="block text-xs text-zinc-500 dark:text-zinc-400">{{ $candidate->created_at?->format('d.m.Y H:i') }}</span>
+                                        </button>
+                                    @endforeach
+                                </div>
                             </div>
                         @endif
                         @if ($this->isSourceUnreadable)
-                            <x-alert text="Запись не прочитана. Попробуйте другой файл: mp3, wav, m4a или ogg." icon="exclamation-triangle" color="red" light />
+                            <x-alert text="{{ $this->sourceFileTitle }} не прочитан{{ $this->selectedModel?->source_file_kind?->isVideo() ? '' : 'а' }}. Попробуйте другой файл: {{ $this->sourceFileHint }}" icon="exclamation-triangle" color="red" light />
+                        @endif
+                        @if ($this->isSourceTooLong)
+                            <x-alert text="Файл длиннее, чем принимает модель: не больше {{ $this->selectedModel->duration_max }} с." icon="exclamation-triangle" color="red" light />
                         @endif
                         <x-error property="sourceFile" />
                     </div>
-                @else
+                @endif
+
+                @if ($this->selectedModel?->acceptsPrompt())
                     <div class="space-y-2">
                         <div class="flex items-center justify-between gap-2">
                             <label for="audio-prompt" class="text-sm font-semibold">{{ $this->selectedKind->promptLabel() }}</label>
@@ -95,6 +129,25 @@
                             placeholder="{{ $this->selectedKind === \App\Enums\AudioKind::Speech ? 'Введите текст, который нужно озвучить…' : 'Опишите звучание: инструменты, темп, настроение…' }}"
                             class="block w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm leading-relaxed placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:placeholder:text-zinc-500"></textarea>
                         <x-error property="prompt" />
+                    </div>
+                @endif
+
+                @if ($this->selectedModel?->rangeForm() !== null)
+                    <div class="grid grid-cols-2 gap-3">
+                        @if ($this->selectedModel->range_start_field !== null)
+                            <div class="space-y-2">
+                                <label for="audio-range-start" class="text-sm font-semibold">{{ $this->selectedModel->rangeForm()->startLabel() }}</label>
+                                <input id="audio-range-start" type="number" wire:model.live.debounce.500ms="rangeStartSeconds" min="0" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
+                                <x-error property="rangeStartSeconds" />
+                            </div>
+                        @endif
+                        @if ($this->selectedModel->range_end_field !== null)
+                            <div class="space-y-2">
+                                <label for="audio-range-end" class="text-sm font-semibold">{{ $this->selectedModel->rangeForm()->endLabel() }}</label>
+                                <input id="audio-range-end" type="number" wire:model.live.debounce.500ms="rangeEndSeconds" min="0" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
+                                <x-error property="rangeEndSeconds" />
+                            </div>
+                        @endif
                     </div>
                 @endif
 
@@ -154,8 +207,8 @@
                         <span class="text-[10px] text-zinc-500 lg:text-sm dark:text-zinc-400">Примерная цена</span>
                         <span class="whitespace-nowrap text-base font-semibold tracking-tight lg:text-xl">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
                     </div>
-                    <x-button class="min-h-11 w-full justify-center whitespace-nowrap py-2.5! lg:py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="selectModel,setKind,prompt,lyrics,durationSeconds,language,sourceFile,clearSourceFile" aria-label="{{ $this->selectedKind->usesSourceFile() ? 'Расшифровать запись' : 'Создать аудио' }}" icon="sparkles" round="xl" :disabled="$this->selectedModel === null">
-                        <span class="lg:hidden">{{ $this->selectedKind->usesSourceFile() ? 'Расшифровать' : 'Создать' }}</span><span class="hidden lg:inline">{{ $this->selectedKind->usesSourceFile() ? 'Расшифровать запись' : 'Создать аудио' }}</span>
+                    <x-button class="min-h-11 w-full justify-center whitespace-nowrap py-2.5! lg:py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="selectModel,setKind,prompt,lyrics,durationSeconds,language,sourceFile,clearSourceFile,selectSource" aria-label="{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать запись' : 'Создать аудио' }}" icon="sparkles" round="xl" :disabled="$this->selectedModel === null">
+                        <span class="lg:hidden">{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать' : 'Создать' }}</span><span class="hidden lg:inline">{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать запись' : 'Создать аудио' }}</span>
                     </x-button>
                 </div>
                 <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
@@ -208,12 +261,30 @@
 
                             @php($source = $generation->sourceAudio())
                             @if ($source !== null)
-                                <audio src="{{ $source->getUrl() }}" controls preload="none" aria-label="Загруженная запись генерации №{{ $generation->id }}" class="w-full"></audio>
+                                @if ($generation->audioModel->source_file_kind?->isVideo())
+                                    <video src="{{ $source->getUrl() }}" controls preload="none" aria-label="Исходный ролик генерации №{{ $generation->id }}" class="w-full rounded-xl"></video>
+                                @else
+                                    <audio src="{{ $source->getUrl() }}" controls preload="none" aria-label="Исходная запись генерации №{{ $generation->id }}" class="w-full"></audio>
+                                @endif
                             @endif
 
                             @php($result = $generation->resultAudio())
                             @if ($result !== null)
                                 <audio src="{{ $result->getUrl() }}" controls preload="none" aria-label="Результат генерации №{{ $generation->id }}" class="w-full"></audio>
+                            @endif
+
+                            @if ($generation->hasTracks())
+                                <div class="space-y-2">
+                                    @foreach ($generation->resultTracks() as $track)
+                                        <div wire:key="track-{{ $track->id }}" class="space-y-1">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <p class="text-xs font-medium text-zinc-600 dark:text-zinc-300">{{ $track->name }}</p>
+                                                <a href="{{ $track->getUrl() }}" download class="text-xs font-medium text-indigo-600 underline-offset-2 transition hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-400">Скачать</a>
+                                            </div>
+                                            <audio src="{{ $track->getUrl() }}" controls preload="none" aria-label="Дорожка «{{ $track->name }}» генерации №{{ $generation->id }}" class="w-full"></audio>
+                                        </div>
+                                    @endforeach
+                                </div>
                             @endif
 
                             <p class="truncate text-xs text-zinc-400">{{ $generation->audioModel->displayName() }} · {{ $generation->created_at?->timezone('Europe/Moscow')->format('d.m H:i') }} МСК</p>
@@ -234,8 +305,8 @@
                             </div>
                             <h3 class="text-xl font-semibold tracking-tight">Пока тихо</h3>
                             <p class="mt-3 max-w-sm text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">Озвучьте текст, сочините трек, создайте звуковой эффект или расшифруйте запись.</p>
-                            @if ($this->selectedKind->usesSourceFile())
-                                <button type="button" @click="document.getElementById('audio-source').focus(); document.getElementById('audio-source').scrollIntoView({ block: 'center', behavior: 'smooth' })" class="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-600 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"><x-icon name="arrow-up-tray" class="size-4" /> Загрузить запись</button>
+                            @if ($this->selectedModel?->requiresSourceFile())
+                                <button type="button" @click="document.getElementById('audio-source').focus(); document.getElementById('audio-source').scrollIntoView({ block: 'center', behavior: 'smooth' })" class="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-600 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"><x-icon name="arrow-up-tray" class="size-4" /> Загрузить {{ mb_strtolower($this->sourceFileTitle) }}</button>
                             @else
                                 <button type="button" @click="document.getElementById('audio-prompt').focus(); document.getElementById('audio-prompt').scrollIntoView({ block: 'center', behavior: 'smooth' })" class="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-600 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"><x-icon name="pencil-square" class="size-4" /> Написать текст</button>
                             @endif
@@ -253,7 +324,7 @@
             @if ($this->selectedGeneration !== null)
                 <span class="block pb-1 text-xs font-normal leading-relaxed text-zinc-500 dark:text-zinc-400">
                     {{ $this->selectedGeneration->created_at?->timezone('Europe/Moscow')->format('d.m.Y H:i') }} МСК ·
-                    {{ $this->selectedGeneration->audioModel->displayName() }} · {{ $this->selectedGeneration->kind->label() }}
+                    {{ $this->selectedGeneration->audioModel->displayName() }} · {{ $this->selectedGeneration->kind->label() }}@if ($this->selectedGeneration->audioModel->operation !== null) · {{ $this->selectedGeneration->audioModel->operation->label() }}@endif
                 </span>
             @endif
         </x-slot:title>
@@ -278,6 +349,21 @@
                     <audio src="{{ $generation->resultAudio()?->getUrl() }}" controls preload="metadata" aria-label="Результат генерации" class="w-full"></audio>
                 @endif
 
+                @if ($generation->hasTracks())
+                    <div class="space-y-3">
+                        <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-zinc-400">Дорожки</p>
+                        @foreach ($generation->resultTracks() as $track)
+                            <div wire:key="modal-track-{{ $track->id }}" class="space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <p class="text-sm font-medium">{{ $track->name }}</p>
+                                    <a href="{{ $track->getUrl() }}" download class="text-xs font-medium text-indigo-600 underline-offset-2 transition hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-400">Скачать</a>
+                                </div>
+                                <audio src="{{ $track->getUrl() }}" controls preload="none" aria-label="Дорожка «{{ $track->name }}»" class="w-full"></audio>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
                 @if ($generation->hasTranscript())
                     <div x-data="{ copied: false }">
                         <div class="flex items-center justify-between gap-3">
@@ -292,8 +378,12 @@
 
                 @if ($generation->sourceAudio() !== null)
                     <div>
-                        <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-zinc-400">Загруженная запись</p>
-                        <audio src="{{ $generation->sourceAudio()?->getUrl() }}" controls preload="metadata" aria-label="Загруженная запись" class="mt-2 w-full"></audio>
+                        <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-zinc-400">Исходный файл</p>
+                        @if ($generation->audioModel->source_file_kind?->isVideo())
+                            <video src="{{ $generation->sourceAudio()?->getUrl() }}" controls preload="metadata" aria-label="Исходный ролик" class="mt-2 w-full rounded-xl"></video>
+                        @else
+                            <audio src="{{ $generation->sourceAudio()?->getUrl() }}" controls preload="metadata" aria-label="Исходная запись" class="mt-2 w-full"></audio>
+                        @endif
                     </div>
                 @endif
 

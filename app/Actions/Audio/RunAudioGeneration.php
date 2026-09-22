@@ -6,12 +6,14 @@ namespace App\Actions\Audio;
 
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaParameterData;
+use App\Data\Provider\MediaPreparationStepData;
 use App\Data\Provider\MediaSourceFileData;
 use App\Enums\MediaFailureReason;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\MediaParameterForm;
+use App\Enums\MediaSourceFileField;
 use App\Enums\QueueName;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\AudioGeneration;
@@ -26,7 +28,7 @@ use Lorisleiva\Actions\Decorators\JobDecorator;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
- * Задача выполнения: отправляет запрос провайдеру, сохраняет идентификатор
+ * Задача выполнения: отправляет запрос провайдеру, сохраняет идентификаторы
  * запроса и ставит задачу опроса. Запись читается по идентификатору и берётся
  * под блокировкой — генерация, отменённая до старта, запроса провайдеру
  * не отправляет, а исчезнувшая завершает задачу молча.
@@ -41,13 +43,25 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * У расшифровки основного текста нет вовсе: наружу уходит содержимое
  * загруженной записи полем, объявленным записью каталога. Ни имени файла,
  * ни адреса хранилища провайдер при этом не получает.
+ *
+ * У двухступенчатой модели обращений два, и оба делает слой интеграций:
+ * первое снимает с образца слепок голоса, второе озвучивает им текст.
+ * Задача ждёт первую ступень сама, поэтому живёт дольше обычной: срок
+ * ожидания ограничен настройкой, и не дождавшись, слой отвечает отказом.
+ * В запись уходят оба идентификатора: провайдер выставляет счёт за каждое
+ * обращение отдельно, и по обоим суточная сверка складывает фактическую
+ * себестоимость генерации.
  */
 final class RunAudioGeneration
 {
     use AsAction;
 
-    /** Срок задачи: длиннее таймаута запроса к провайдеру. Секунды. */
-    public const int JOB_TIMEOUT_SECONDS = 120;
+    /**
+     * Срок задачи: длиннее суммы её запросов к провайдеру — постановки
+     * подготовительной ступени, ожидания её готовности, чтения её результата
+     * и постановки основного запроса. Секунды.
+     */
+    public const int JOB_TIMEOUT_SECONDS = 240;
 
     public function __construct(
         private readonly MediaProvider $mediaProvider,
@@ -80,6 +94,7 @@ final class RunAudioGeneration
         }
 
         $generation->provider_request_id = $submission->requestId;
+        $generation->preparation_request_id = $submission->preparationRequestId;
         $generation->save();
 
         $this->pollAudioGeneration->dispatchJob($generation);
@@ -126,11 +141,35 @@ final class RunAudioGeneration
             sourceFile: $this->sourceFile($generation),
             sourceFileField: $generation->audioModel->source_file_field,
             promptField: $promptField ?? MediaGenerationRequestData::DEFAULT_PROMPT_FIELD,
+            preparation: $this->preparationStep($generation),
         );
     }
 
     /**
-     * Содержимое загруженной записи. Наружу уходит только оно: ни имени
+     * Подготовительная ступень запроса, если модель двухступенчатая. Образец
+     * уходит ей, а её результат подставляется в основной запрос полем,
+     * объявленным записью каталога.
+     */
+    private function preparationStep(AudioGeneration $generation): ?MediaPreparationStepData
+    {
+        $audioModel = $generation->audioModel;
+        $modelCode = $audioModel->preparation_model_code;
+        $resultField = $audioModel->preparation_result_field;
+        $sourceFileField = $audioModel->source_file_field;
+
+        if ($modelCode === null || $resultField === null || ! $sourceFileField instanceof MediaSourceFileField) {
+            return null;
+        }
+
+        return new MediaPreparationStepData(
+            modelCode: $modelCode,
+            sourceFileField: $sourceFileField,
+            resultField: $resultField,
+        );
+    }
+
+    /**
+     * Содержимое исходного файла. Наружу уходит только оно: ни имени
      * файла, ни адреса хранилища провайдер не получает.
      */
     private function sourceFile(AudioGeneration $generation): ?MediaSourceFileData
@@ -190,11 +229,71 @@ final class RunAudioGeneration
             );
         }
 
-        foreach ($this->priceRules->fixedFieldsOf($audioModel->model_code) as $field => $value) {
-            $parameters[] = new MediaParameterData(name: $field, value: $value, form: MediaParameterForm::Auto);
+        foreach ($this->rangeParameters($generation) as $parameter) {
+            $parameters[] = $parameter;
+        }
+
+        foreach ($this->priceRules->fixedFieldsOf($audioModel->model_code) as $field) {
+            $parameters[] = new MediaParameterData(name: $field->name, value: $field->value, form: $field->form);
         }
 
         return $parameters;
+    }
+
+    /**
+     * Пара чисел, которой операция задаёт место работы: достройку к записи
+     * или переделываемый участок. Имена полей приходят из записи каталога,
+     * а у части моделей поле вложено в объект — путь с точкой слой
+     * интеграций раскладывает сам.
+     *
+     * @return array<int, MediaParameterData>
+     */
+    private function rangeParameters(AudioGeneration $generation): array
+    {
+        $audioModel = $generation->audioModel;
+
+        if ($audioModel->rangeForm() === null) {
+            return [];
+        }
+
+        $parameters = [];
+
+        $start = $this->rangeParameter(
+            field: $audioModel->range_start_field,
+            seconds: $generation->range_start_seconds,
+        );
+
+        if ($start instanceof MediaParameterData) {
+            $parameters[] = $start;
+        }
+
+        $end = $this->rangeParameter(
+            field: $audioModel->range_end_field,
+            seconds: $generation->range_end_seconds,
+        );
+
+        if ($end instanceof MediaParameterData) {
+            $parameters[] = $end;
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * Половина пары: параметр провайдера, если модель назвала поле,
+     * а пользователь задал число.
+     */
+    private function rangeParameter(?string $field, ?int $seconds): ?MediaParameterData
+    {
+        if ($field === null || $seconds === null) {
+            return null;
+        }
+
+        return new MediaParameterData(
+            name: $field,
+            value: (string) $seconds,
+            form: MediaParameterForm::Number,
+        );
     }
 
     /**

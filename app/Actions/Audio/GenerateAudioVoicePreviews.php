@@ -168,8 +168,8 @@ final class GenerateAudioVoicePreviews
             form: MediaParameterForm::Text,
         )];
 
-        foreach ($this->priceRules->fixedFieldsOf($audioModel->model_code) as $field => $value) {
-            $parameters[] = new MediaParameterData(name: $field, value: $value, form: MediaParameterForm::Auto);
+        foreach ($this->priceRules->fixedFieldsOf($audioModel->model_code) as $field) {
+            $parameters[] = new MediaParameterData(name: $field->name, value: $field->value, form: $field->form);
         }
 
         return new MediaGenerationRequestData(

@@ -179,6 +179,17 @@ final class VideoGeneration extends Model implements HasMedia
     }
 
     /**
+     * Запросы провайдера, из счетов которых складывается фактическая
+     * себестоимость генерации: обращение здесь одно.
+     *
+     * @return array<int, string>
+     */
+    public function reconciliationRequestIds(): array
+    {
+        return $this->provider_request_id === null ? [] : [$this->provider_request_id];
+    }
+
+    /**
      * Принадлежит ли генерация этому аккаунту.
      */
     public function belongsToUser(User $user): bool

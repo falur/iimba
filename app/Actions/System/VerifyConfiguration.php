@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actions\System;
 
+use App\Actions\Audio\PollAudioGeneration;
+use App\Actions\Audio\RunAudioGeneration;
+use App\Actions\Audio\SyncAudioModels;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -41,9 +44,12 @@ final class VerifyConfiguration
         PollImageGeneration::JOB_TIMEOUT_SECONDS,
         RunVideoGeneration::JOB_TIMEOUT_SECONDS,
         PollVideoGeneration::JOB_TIMEOUT_SECONDS,
+        RunAudioGeneration::JOB_TIMEOUT_SECONDS,
+        PollAudioGeneration::JOB_TIMEOUT_SECONDS,
         SyncChatModels::JOB_TIMEOUT_SECONDS,
         SyncImageModels::JOB_TIMEOUT_SECONDS,
         SyncVideoModels::JOB_TIMEOUT_SECONDS,
+        SyncAudioModels::JOB_TIMEOUT_SECONDS,
         ResumeAbandonedMediaGenerations::JOB_TIMEOUT_SECONDS,
         CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
         ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
@@ -64,8 +70,10 @@ final class VerifyConfiguration
             $this->queueOutlivesWorker(),
             $this->pollOutlivesRequests(chain: 'изображений', jobTimeout: PollImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->pollOutlivesRequests(chain: 'видео', jobTimeout: PollVideoGeneration::JOB_TIMEOUT_SECONDS),
+            $this->pollOutlivesRequests(chain: 'аудио', jobTimeout: PollAudioGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'изображений', jobTimeout: RunImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
+            $this->runOutlivesPreparation(),
             ...$this->uniqueLocksOutliveJobs(),
         ];
 
@@ -125,7 +133,9 @@ final class VerifyConfiguration
 
     /**
      * Задача опроса обязана жить дольше суммы своих запросов к провайдеру:
-     * статуса, результата и скачивания файла.
+     * статуса, результата и скачивания результата. Число файлов результата
+     * в сумму не входит: результат из нескольких файлов делит один срок
+     * скачивания на все свои файлы.
      */
     private function pollOutlivesRequests(string $chain, int $jobTimeout): ?ConfigurationIssueData
     {
@@ -172,6 +182,33 @@ final class VerifyConfiguration
     }
 
     /**
+     * Задача запуска аудио обязана жить дольше обеих своих ступеней: у части
+     * моделей озвучки она сначала ставит подготовительную ступень, ждёт её
+     * готовности и только потом ставит основной запрос. Умерев на ожидании,
+     * она оставила бы генерацию без подтверждённого запроса — и сторож
+     * поставил бы её заново, оплатив подготовку дважды.
+     */
+    private function runOutlivesPreparation(): ?ConfigurationIssueData
+    {
+        $requests = $this->config->integer('fal.timeouts.submit') * 2
+            + $this->config->integer('fal.preparation.timeout')
+            + $this->config->integer('fal.timeouts.status');
+
+        if ($requests < RunAudioGeneration::JOB_TIMEOUT_SECONDS) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'fal.preparation.timeout',
+            problem: sprintf(
+                'Задача запуска аудио живёт %d с, а обе ступени её запроса занимают до %d с: генерация останется без подтверждённого запроса.',
+                RunAudioGeneration::JOB_TIMEOUT_SECONDS,
+                $requests,
+            ),
+        );
+    }
+
+    /**
      * Блокировка уникальности каждой задачи расписания обязана переживать
      * саму задачу: отпущенная раньше срока, она пустила бы в очередь вторую
      * задачу над тем же предметом — ровно то, от чего уникальность и заводилась.
@@ -198,6 +235,12 @@ final class VerifyConfiguration
                 setting: 'App\\Actions\\Video\\SyncVideoModels::JOB_UNIQUE_FOR_SECONDS',
                 jobTimeout: SyncVideoModels::JOB_TIMEOUT_SECONDS,
                 uniqueFor: SyncVideoModels::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'синхронизации каталога аудио-моделей',
+                setting: 'App\\Actions\\Audio\\SyncAudioModels::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: SyncAudioModels::JOB_TIMEOUT_SECONDS,
+                uniqueFor: SyncAudioModels::JOB_UNIQUE_FOR_SECONDS,
             ),
             $this->uniqueLockOutlivesJob(
                 job: 'сторожа брошенных генераций',

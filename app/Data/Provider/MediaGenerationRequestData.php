@@ -19,8 +19,11 @@ use Spatie\LaravelData\Data;
  * поля, под которым домен их передал.
  *
  * Имя поля основного текста тоже приходит извне: у аудио-моделей оно
- * называется четырьмя разными именами, и выбирать его по виду носителя
+ * называется несколькими разными именами, и выбирать его по виду носителя
  * значило бы завести в интеграции знание о домене.
+ *
+ * Запрос бывает двухступенчатым: тогда исходный файл уходит подготовительной
+ * ступени, а её результат подставляется в основной запрос объявленным полем.
  */
 final class MediaGenerationRequestData extends Data
 {
@@ -32,6 +35,7 @@ final class MediaGenerationRequestData extends Data
      *                          не принимает вовсе — тогда поле текста в запрос не попадает
      * @param  array<int, MediaParameterData>  $parameters  выбранные значения параметров
      * @param  string  $promptField  имя поля, которым провайдер принимает основной текст
+     * @param  MediaPreparationStepData|null  $preparation  первая ступень запроса, если обращений два
      */
     public function __construct(
         public string $modelCode,
@@ -41,5 +45,6 @@ final class MediaGenerationRequestData extends Data
         public ?MediaSourceFileData $sourceFile = null,
         public ?MediaSourceFileField $sourceFileField = null,
         public string $promptField = self::DEFAULT_PROMPT_FIELD,
+        public ?MediaPreparationStepData $preparation = null,
     ) {}
 }

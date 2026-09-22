@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioOperation;
+use App\Enums\AudioPriceFormula;
 use App\Livewire\App\Dashboard;
 use App\Livewire\Home;
 use App\Livewire\Prices;
@@ -70,4 +73,66 @@ test('прайс показывает расшифровку с ценой за 
         ->assertSeeText('Расшифровка')
         ->assertSeeText('Расшифровка проверки')
         ->assertSeeText('за минуту записи');
+});
+
+test('прайс показывает изменение аудио с операцией каждой модели', function (): void {
+    AudioModel::factory()->audioEdit(AudioOperation::Rework)->create([
+        'provider_unit_price' => 20_000,
+        'name' => 'Переделка проверки',
+    ]);
+    AudioModel::factory()->audioEdit(AudioOperation::Split)->create([
+        'provider_unit_price' => 20_000,
+        'name' => 'Разделение проверки',
+    ]);
+
+    Livewire::test(Prices::class)
+        ->assertSeeText('Изменение аудио')
+        ->assertSeeText('Переделка проверки')
+        ->assertSeeText(AudioOperation::Rework->label())
+        ->assertSeeText('Разделение проверки')
+        ->assertSeeText(AudioOperation::Split->label())
+        ->assertSeeText('за минуту записи');
+});
+
+test('прайс показывает звук к видео с ценой за минуту ролика', function (): void {
+    AudioModel::factory()->videoSound()->create([
+        'provider_unit_price' => 20_000,
+        'name' => 'Звук проверки',
+    ]);
+
+    Livewire::test(Prices::class)
+        ->assertSeeText('Звук к видео')
+        ->assertSeeText('Звук проверки')
+        ->assertSeeText('за минуту ролика');
+});
+
+test('прайс показывает озвучку образцом голоса в разделе озвучки', function (): void {
+    AudioModel::factory()->twoStage()->create([
+        'provider_unit_price' => 1_000_000,
+        'preparation_provider_unit_price' => 60_000,
+        'name' => 'Голос с образца',
+    ]);
+
+    Livewire::test(Prices::class)
+        ->assertSeeText('Озвучка')
+        ->assertSeeText('Голос с образца')
+        ->assertSeeText('за 1000 знаков и минуту образца');
+});
+
+test('прайс называет цену за генерацию генерацией, а не минутой записи', function (): void {
+    AudioModel::factory()->audioEdit()->create([
+        'name' => 'Переделка за генерацию',
+        'price_rule' => new AudioPriceRuleData(
+            formula: AudioPriceFormula::PerGeneration,
+            expectedUnit: 'audios',
+            expectedUnitPrice: 1_500_000,
+        ),
+        'provider_billing_unit' => 'audios',
+        'provider_unit_price' => 1_500_000,
+    ]);
+
+    Livewire::test(Prices::class)
+        ->assertSeeText('Переделка за генерацию')
+        ->assertSeeText('за генерацию')
+        ->assertDontSeeText('за минуту записи');
 });

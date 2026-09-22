@@ -150,6 +150,24 @@ final class Prices extends Component
     }
 
     /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function audioEditModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::AudioEdit);
+    }
+
+    /**
+     * @return array<int, AudioModelOptionData>
+     */
+    #[Computed]
+    public function videoSoundModels(): array
+    {
+        return $this->listAvailableAudioModels->handle(AudioKind::VideoSound);
+    }
+
+    /**
      * Минимальная сумма одного пополнения в копейках. Её же проверяет ввод
      * в модалке пополнения: цена услуги и правило ввода обязаны называть
      * одно число.

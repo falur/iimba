@@ -469,6 +469,7 @@ final class Images extends Component
     {
         return match ($result->refusalReason) {
             MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            MediaGenerationRefusalReason::SourceFileTooLong => 'Исходный файл длиннее, чем принимает модель.',
             MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
                 'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
                 $result->pendingCount,

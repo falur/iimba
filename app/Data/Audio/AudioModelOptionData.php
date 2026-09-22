@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data\Audio;
 
 use App\Enums\AudioKind;
+use App\Enums\AudioOperation;
 use Spatie\LaravelData\Data;
 
 /**
@@ -16,6 +17,7 @@ use Spatie\LaravelData\Data;
 final class AudioModelOptionData extends Data
 {
     /**
+     * @param  AudioOperation|null  $operation  операция изменения аудио, если вид её выбирает
      * @param  string  $priceBasisLabel  за что объявлена примерная цена
      * @param  bool  $offersDuration  предлагает ли модель выбрать длительность
      * @param  int|null  $durationMin  наименьшая длительность в секундах
@@ -28,6 +30,7 @@ final class AudioModelOptionData extends Data
         public string $name,
         public ?string $description,
         public AudioKind $kind,
+        public ?AudioOperation $operation,
         public int $estimatedPrice,
         public string $priceBasisLabel,
         public bool $acceptsVoice,

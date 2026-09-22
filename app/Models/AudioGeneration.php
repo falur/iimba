@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -42,12 +43,15 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property int $user_id
  * @property int $audio_model_id
  * @property int|null $audio_voice_id
+ * @property int|null $source_generation_id
  * @property AudioKind $kind
  * @property MediaGenerationStatus $status
  * @property string $prompt
  * @property string|null $lyrics
  * @property string|null $transcript
  * @property int|null $duration_seconds
+ * @property int|null $range_start_seconds
+ * @property int|null $range_end_seconds
  * @property int $prompt_characters
  * @property int $held_amount
  * @property int $markup_percent
@@ -55,6 +59,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property int|null $provider_actual_cost
  * @property int|null $charged_amount
  * @property string|null $provider_request_id
+ * @property string|null $preparation_request_id
  * @property MediaGenerationFailureReason|null $failure_reason
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
@@ -71,12 +76,15 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'user_id',
     'audio_model_id',
     'audio_voice_id',
+    'source_generation_id',
     'kind',
     'status',
     'prompt',
     'lyrics',
     'transcript',
     'duration_seconds',
+    'range_start_seconds',
+    'range_end_seconds',
     'prompt_characters',
     'held_amount',
     'markup_percent',
@@ -84,6 +92,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'provider_actual_cost',
     'charged_amount',
     'provider_request_id',
+    'preparation_request_id',
     'failure_reason',
     'started_at',
     'finished_at',
@@ -97,8 +106,22 @@ final class AudioGeneration extends Model implements HasMedia
     /** Файл, полученный от провайдера. */
     public const string RESULT_COLLECTION = 'result';
 
-    /** Запись, загруженная пользователем на расшифровку. */
+    /** Исходный файл: запись или ролик, с которого начинается генерация. */
     public const string SOURCE_COLLECTION = 'source';
+
+    /** Дорожки разделённой записи: их бывает несколько у одной генерации. */
+    public const string TRACKS_COLLECTION = 'tracks';
+
+    /**
+     * Все коллекции файлов генерации: по ним удаление проходит целиком.
+     *
+     * @var array<int, string>
+     */
+    public const array MEDIA_COLLECTIONS = [
+        self::RESULT_COLLECTION,
+        self::SOURCE_COLLECTION,
+        self::TRACKS_COLLECTION,
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -110,7 +133,10 @@ final class AudioGeneration extends Model implements HasMedia
         return [
             'kind' => AudioKind::class,
             'status' => MediaGenerationStatus::class,
+            'source_generation_id' => 'integer',
             'duration_seconds' => 'integer',
+            'range_start_seconds' => 'integer',
+            'range_end_seconds' => 'integer',
             'prompt_characters' => 'integer',
             'held_amount' => 'integer',
             'markup_percent' => 'integer',
@@ -132,6 +158,7 @@ final class AudioGeneration extends Model implements HasMedia
     {
         $this->addMediaCollection(self::RESULT_COLLECTION)->singleFile();
         $this->addMediaCollection(self::SOURCE_COLLECTION)->singleFile();
+        $this->addMediaCollection(self::TRACKS_COLLECTION);
     }
 
     /**
@@ -196,6 +223,22 @@ final class AudioGeneration extends Model implements HasMedia
     }
 
     /**
+     * Запросы провайдера, из счетов которых складывается фактическая
+     * себестоимость генерации. У двухступенчатой озвучки их два: провайдер
+     * выставляет счёт за каждое обращение отдельно, а платит пользователь
+     * за обе ступени одной суммой.
+     *
+     * @return array<int, string>
+     */
+    public function reconciliationRequestIds(): array
+    {
+        return array_values(array_filter(
+            array: [$this->provider_request_id, $this->preparation_request_id],
+            callback: static fn (?string $requestId): bool => $requestId !== null,
+        ));
+    }
+
+    /**
      * Принадлежит ли генерация этому аккаунту.
      */
     public function belongsToUser(User $user): bool
@@ -228,7 +271,7 @@ final class AudioGeneration extends Model implements HasMedia
     }
 
     /**
-     * Запись, загруженная пользователем на расшифровку.
+     * Исходный файл, с которого началась генерация.
      */
     public function sourceAudio(): ?Media
     {
@@ -236,8 +279,28 @@ final class AudioGeneration extends Model implements HasMedia
     }
 
     /**
+     * Дорожки разделённой записи: у каждой своё имя, свой плеер и своё
+     * скачивание. У остальных операций коллекция пуста.
+     *
+     * @return MediaCollection<int, Media>
+     */
+    public function resultTracks(): MediaCollection
+    {
+        return $this->getMedia(self::TRACKS_COLLECTION);
+    }
+
+    /**
+     * Пришёл ли результат несколькими дорожками.
+     */
+    public function hasTracks(): bool
+    {
+        return $this->status === MediaGenerationStatus::Succeeded && $this->resultTracks()->isNotEmpty();
+    }
+
+    /**
      * Можно ли послушать и скачать результат. У расшифровки файла результата
-     * нет: её готовность — сохранённый текст.
+     * нет: её готовность — сохранённый текст, а у разделения на дорожки
+     * файлов несколько, и они лежат своей коллекцией.
      */
     public function hasResult(): bool
     {

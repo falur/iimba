@@ -19,6 +19,7 @@ use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Psr\Log\LoggerInterface;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
  * Запуск генерации аудио. Последовательно проверяются предусловия: модель
@@ -30,15 +31,21 @@ use Psr\Log\LoggerInterface;
  * с причиной и её мерой и не оставляет ни записи генерации, ни операции
  * в журнале.
  *
- * Нечитаемая запись останавливает запуск раньше всего денежного: число
- * единиц у расшифровки даёт сама запись, и объявить цену такой генерации
- * нечем.
+ * Исходным файлом служит либо загруженный, либо результат собственной
+ * готовой генерации: записи берутся из истории аудио, ролики — из истории
+ * видео. Нечитаемый файл останавливает запуск раньше всего денежного: число
+ * единиц у таких видов даёт сам файл, и объявить цену такой генерации нечем
+ * — и у моделей с ценой за генерацию тоже, хотя на цену длительность там
+ * не влияет: единый отказ понятнее правила с исключением, а файл, который
+ * приложение не разобрало, провайдер почти наверняка отклонит. Файл длиннее
+ * того, что модель берёт за один запуск, к запуску тоже не принимается.
  *
  * При успехе в одной транзакции создаётся запись в статусе очереди,
  * удерживается объявленная цена и удержание связывается с генерацией.
- * Загруженная запись сохраняется следом — файл в объектном хранилище
- * не должен зависеть от исхода транзакции, — и генерация уходит в очередь
- * на выполнение.
+ * Исходный файл сохраняется следом — файл в объектном хранилище не должен
+ * зависеть от исхода транзакции, — и генерация уходит в очередь
+ * на выполнение. Выбранный из истории файл копируется в новую генерацию,
+ * поэтому удаление исходной записи её не ломает.
  */
 final class StartAudioGeneration
 {
@@ -48,6 +55,7 @@ final class StartAudioGeneration
         private readonly HoldFunds $holdFunds,
         private readonly EstimateAudioGenerationPrice $estimatePrice,
         private readonly ResolveAudioDuration $resolveDuration,
+        private readonly FindAudioSourceMedia $findSourceMedia,
         private readonly RunAudioGeneration $runAudioGeneration,
         private readonly ApplicationSettings $settings,
         private readonly ConnectionInterface $connection,
@@ -63,13 +71,21 @@ final class StartAudioGeneration
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
-        if ($audioModel->kind->usesSourceFile() && $request->sourceFile === null) {
+        $sourceMedia = $request->sourceFile === null
+            ? $this->findSourceMedia->handle(
+                user: $user,
+                audioModel: $audioModel,
+                sourceGenerationId: $request->sourceGenerationId,
+            )
+            : null;
+
+        if ($audioModel->requiresSourceFile() && $request->sourceFile === null && ! $sourceMedia instanceof Media) {
             return AudioGenerationStartResultData::sourceFileMissing();
         }
 
         $promptCharacters = $audioModel->acceptsPrompt() ? mb_strlen($request->prompt) : 0;
 
-        if ($audioModel->acceptsPrompt() && $promptCharacters === 0) {
+        if ($audioModel->requiresPrompt() && $promptCharacters === 0) {
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
@@ -87,16 +103,23 @@ final class StartAudioGeneration
             audioModel: $audioModel,
             durationSeconds: $request->durationSeconds,
             sourceFile: $request->sourceFile,
+            sourceMedia: $sourceMedia,
         );
 
-        if ($audioModel->requiresDuration() && $durationSeconds === null) {
-            return $audioModel->readsDurationFromSourceFile()
-                ? AudioGenerationStartResultData::sourceAudioUnreadable()
-                : AudioGenerationStartResultData::modelUnavailable();
+        if ($durationSeconds === null && $audioModel->readsDurationFromSourceFile()) {
+            return AudioGenerationStartResultData::sourceAudioUnreadable();
+        }
+
+        if ($durationSeconds === null && $audioModel->requiresDuration()) {
+            return AudioGenerationStartResultData::modelUnavailable();
         }
 
         if ($audioModel->offersDuration() && $durationSeconds !== null && ! $audioModel->acceptsDuration($durationSeconds)) {
             return AudioGenerationStartResultData::modelUnavailable();
+        }
+
+        if ($durationSeconds !== null && ! $audioModel->acceptsSourceDuration($durationSeconds)) {
+            return AudioGenerationStartResultData::sourceFileTooLong();
         }
 
         $pendingCount = $user->pendingGenerationsCount();
@@ -128,12 +151,18 @@ final class StartAudioGeneration
             promptCharacters: $promptCharacters,
             durationSeconds: $durationSeconds,
             amount: $amount,
+            sourceMedia: $sourceMedia,
         );
 
         if ($result->isStarted && $result->generationId !== null) {
             $generation = AudioGeneration::query()->findOrFail($result->generationId);
 
-            $this->storeSourceFile(generation: $generation, request: $request);
+            $this->storeSourceFile(
+                generation: $generation,
+                audioModel: $audioModel,
+                request: $request,
+                sourceMedia: $sourceMedia,
+            );
 
             $this->runAudioGeneration->dispatchJob($generation);
         }
@@ -157,19 +186,36 @@ final class StartAudioGeneration
     }
 
     /**
-     * Загруженная запись сохраняется в собственную коллекцию генерации
-     * и хранится вместе с ней: без неё не разобрать спор по списанию,
-     * а пользователю она видна плеером в карточке расшифровки.
+     * Исходный файл сохраняется в собственную коллекцию генерации и хранится
+     * вместе с ней: без него не разобрать спор по списанию, а пользователю
+     * он виден плеером в карточке. Выбранный из истории файл копируется,
+     * поэтому удаление исходной записи новую генерацию не ломает.
+     *
+     * Модель, которая исходного файла не принимает, его и не получает:
+     * присланный ей файл в запрос к провайдеру не попадает, и хранить
+     * его рядом с генерацией незачем.
      */
-    private function storeSourceFile(AudioGeneration $generation, AudioGenerationRequestData $request): void
-    {
-        if ($request->sourceFile === null || ! $generation->kind->usesSourceFile()) {
+    private function storeSourceFile(
+        AudioGeneration $generation,
+        AudioModel $audioModel,
+        AudioGenerationRequestData $request,
+        ?Media $sourceMedia,
+    ): void {
+        if (! $audioModel->requiresSourceFile()) {
             return;
         }
 
-        $generation->addMedia($request->sourceFile)
-            ->usingFileName('source.'.($request->sourceFile->guessExtension() ?? 'bin'))
-            ->toMediaCollection(AudioGeneration::SOURCE_COLLECTION);
+        if ($request->sourceFile !== null) {
+            $generation->addMedia($request->sourceFile)
+                ->usingFileName('source.'.($request->sourceFile->guessExtension() ?? 'bin'))
+                ->toMediaCollection(AudioGeneration::SOURCE_COLLECTION);
+
+            return;
+        }
+
+        if ($sourceMedia instanceof Media) {
+            $sourceMedia->copy(model: $generation, collectionName: AudioGeneration::SOURCE_COLLECTION);
+        }
     }
 
     /**
@@ -186,6 +232,7 @@ final class StartAudioGeneration
         int $promptCharacters,
         ?int $durationSeconds,
         int $amount,
+        ?Media $sourceMedia,
     ): AudioGenerationStartResultData {
         return $this->connection->transaction(function () use (
             $user,
@@ -195,6 +242,7 @@ final class StartAudioGeneration
             $promptCharacters,
             $durationSeconds,
             $amount,
+            $sourceMedia,
         ): AudioGenerationStartResultData {
             $holdResult = $this->holdFunds->handle(
                 user: $user,
@@ -211,11 +259,14 @@ final class StartAudioGeneration
             $generation->user_id = $user->id;
             $generation->audio_model_id = $audioModel->id;
             $generation->audio_voice_id = $voice?->id;
+            $generation->source_generation_id = $sourceMedia instanceof Media ? $request->sourceGenerationId : null;
             $generation->kind = $audioModel->kind;
             $generation->status = MediaGenerationStatus::Queued;
             $generation->prompt = $request->prompt;
             $generation->lyrics = $audioModel->acceptsLyrics() ? $request->lyrics : null;
             $generation->duration_seconds = $durationSeconds;
+            $generation->range_start_seconds = $audioModel->rangeForm() === null ? null : $request->rangeStartSeconds;
+            $generation->range_end_seconds = $audioModel->rangeForm() === null ? null : $request->rangeEndSeconds;
             $generation->prompt_characters = $promptCharacters;
             $generation->held_amount = $amount;
             $generation->markup_percent = $audioModel->markupPercent($this->settings->defaultMarkupPercent());

@@ -167,8 +167,8 @@
 
     <p class="my-3">
         Указана примерная цена при значениях по умолчанию. У озвучки она зависит от длины текста,
-        у музыки и эффектов — от длительности, у расшифровки — от длительности загруженной
-        записи: точную сумму видно до отправки запроса.
+        у музыки и эффектов — от длительности, а у расшифровки, изменения аудио и звука к видео —
+        от длительности загруженного файла: точную сумму видно до отправки запроса.
     </p>
 
     @foreach (\App\Enums\AudioKind::cases() as $audioKind)
@@ -177,6 +177,8 @@
             \App\Enums\AudioKind::Music => $this->musicModels,
             \App\Enums\AudioKind::SoundEffect => $this->soundEffectModels,
             \App\Enums\AudioKind::Transcription => $this->transcriptionModels,
+            \App\Enums\AudioKind::AudioEdit => $this->audioEditModels,
+            \App\Enums\AudioKind::VideoSound => $this->videoSoundModels,
         })
 
         <h3 class="mt-6 mb-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $audioKind->label() }}</h3>
@@ -197,6 +199,9 @@
                             <tr>
                                 <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">
                                     <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $audioModel->name }}</span>
+                                    @if ($audioModel->operation !== null)
+                                        <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{{ $audioModel->operation->label() }}</span>
+                                    @endif
                                     @if ($audioModel->description !== null)
                                         <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">{{ $audioModel->description }}</span>
                                     @endif

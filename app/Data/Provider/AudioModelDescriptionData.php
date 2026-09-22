@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data\Provider;
 
 use App\Enums\AudioDurationUnit;
+use App\Enums\AudioRangeForm;
 use App\Enums\MediaSourceFileField;
 use Spatie\LaravelData\Attributes\DataCollectionOf;
 use Spatie\LaravelData\Attributes\Validation\ArrayType;
@@ -19,9 +20,9 @@ use Spatie\LaravelData\Data;
 
 /**
  * Описание одной аудио-модели у провайдера: имена полей, которыми она
- * принимает текст, запись, текст песни, голос и длительность, границы
- * длительности в секундах, предел длины текста, перечень голосов и цена
- * за единицу тарификации.
+ * принимает текст, исходный файл, слепок голоса, текст песни, голос
+ * и длительность, границы длительности в секундах, предел длины текста,
+ * перечень голосов и цена за единицу тарификации.
  *
  * Ни вида, ни формулы количества единиц здесь нет: категория провайдера виды
  * не различает, а формулу он публикует только текстом — то и другое приходит
@@ -33,7 +34,11 @@ final class AudioModelDescriptionData extends Data
 {
     /**
      * @param  string|null  $promptField  имя поля основного текста, если модель его принимает
-     * @param  MediaSourceFileField|null  $sourceFileField  поле, которым модель принимает загруженную запись
+     * @param  MediaSourceFileField|null  $sourceFileField  поле, которым модель принимает исходный файл
+     * @param  string|null  $preparationResultField  поле, которым модель принимает слепок голоса со ступени подготовки
+     * @param  AudioRangeForm|null  $rangeForm  чем модель задаёт место работы: достройкой или участком
+     * @param  string|null  $rangeStartField  поле первого числа пары
+     * @param  string|null  $rangeEndField  поле второго числа пары
      * @param  string|null  $lyricsField  имя поля текста песни, если модель его принимает
      * @param  string|null  $voiceField  путь поля голоса, возможно вложенный через точку
      * @param  string|null  $durationField  имя поля длительности
@@ -60,6 +65,13 @@ final class AudioModelDescriptionData extends Data
         #[Present, Nullable, StringType]
         public ?string $promptField = null,
         public ?MediaSourceFileField $sourceFileField = null,
+        #[Present, Nullable, StringType]
+        public ?string $preparationResultField = null,
+        public ?AudioRangeForm $rangeForm = null,
+        #[Present, Nullable, StringType]
+        public ?string $rangeStartField = null,
+        #[Present, Nullable, StringType]
+        public ?string $rangeEndField = null,
         #[Present, Nullable, StringType]
         public ?string $lyricsField = null,
         #[Present, Nullable, StringType]
@@ -103,7 +115,11 @@ final class AudioModelDescriptionData extends Data
             'billingUnit' => 'единица тарификации',
             'unitPrice' => 'цена за единицу',
             'promptField' => 'поле основного текста',
-            'sourceFileField' => 'поле исходной записи',
+            'sourceFileField' => 'поле исходного файла',
+            'preparationResultField' => 'поле слепка голоса',
+            'rangeForm' => 'способ задать место работы',
+            'rangeStartField' => 'поле первого числа',
+            'rangeEndField' => 'поле второго числа',
             'lyricsField' => 'поле текста песни',
             'voiceField' => 'поле голоса',
             'durationField' => 'поле длительности',

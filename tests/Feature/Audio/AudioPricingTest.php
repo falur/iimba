@@ -306,3 +306,94 @@ test('модель, длительность которой взять неот�
         durationSeconds: null,
     ))->toBeNull();
 });
+
+test('цена двухступенчатой модели складывается из подготовки и озвучки', function (): void {
+    $model = AudioModel::factory()->twoStage()->create([
+        'markup_percent' => 0,
+        'provider_unit_price' => 1_000_000,
+        'preparation_provider_unit_price' => 60_000,
+    ]);
+
+    // Тысяча знаков по 1 000 000 за тысячу — 1 000 000 долей копейки,
+    // минута образца по 60 000 за минуту — ещё 60 000.
+    $cost = AudioPricing::costThousandths(
+        rule: $model->price_rule,
+        unitPrice: 1_000_000,
+        preparationRule: $model->preparation_price_rule,
+        preparationUnitPrice: 60_000,
+        promptCharacters: 1000,
+        durationSeconds: 60,
+    );
+
+    expect($cost)->toBe(1_060_000)
+        ->and(app(EstimateAudioGenerationPrice::class)->handle(
+            audioModel: $model,
+            promptCharacters: 1000,
+            durationSeconds: 60,
+        ))->toBe(MediaPricing::amount(costThousandths: 1_060_000, markupPercent: 0));
+});
+
+test('длительность образца меняет только ступень подготовки', function (): void {
+    $model = AudioModel::factory()->twoStage()->create([
+        'markup_percent' => 0,
+        'provider_unit_price' => 1_000_000,
+        'preparation_provider_unit_price' => 60_000,
+    ]);
+
+    $estimate = app(EstimateAudioGenerationPrice::class);
+
+    $shortSample = $estimate->handle(audioModel: $model, promptCharacters: 1000, durationSeconds: 30);
+    $longSample = $estimate->handle(audioModel: $model, promptCharacters: 1000, durationSeconds: 120);
+
+    expect($shortSample)->toBe(MediaPricing::amount(costThousandths: 1_030_000, markupPercent: 0))
+        ->and($longSample)->toBe(MediaPricing::amount(costThousandths: 1_120_000, markupPercent: 0));
+});
+
+test('двухступенчатая модель без длительности образца цены не объявляет', function (): void {
+    $model = AudioModel::factory()->twoStage()->create();
+
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 1000,
+        durationSeconds: null,
+    ))->toBeNull();
+});
+
+test('двухступенчатая модель без цены подготовки цены не объявляет', function (): void {
+    $model = AudioModel::factory()->twoStage()->create(['preparation_provider_unit_price' => null]);
+
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 1000,
+        durationSeconds: 60,
+    ))->toBeNull();
+});
+
+test('цена видов с исходным файлом считается по его длительности', function (string $state, int $seconds, int $costThousandths): void {
+    $model = AudioModel::factory()->{$state}()->create([
+        'markup_percent' => 0,
+        'provider_unit_price' => 20_000,
+    ]);
+
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 0,
+        durationSeconds: $seconds,
+    ))->toBe(MediaPricing::amount(costThousandths: $costThousandths, markupPercent: 0));
+})->with([
+    'изменение аудио' => ['audioEdit', 30, 600_000],
+    'звук к видео' => ['videoSound', 8, 160_000],
+]);
+
+test('цена вида с исходным файлом без длительности не объявляется', function (string $state): void {
+    $model = AudioModel::factory()->{$state}()->create();
+
+    expect(app(EstimateAudioGenerationPrice::class)->handle(
+        audioModel: $model,
+        promptCharacters: 100,
+        durationSeconds: null,
+    ))->toBeNull();
+})->with([
+    'изменение аудио' => ['audioEdit'],
+    'звук к видео' => ['videoSound'],
+]);

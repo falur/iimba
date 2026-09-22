@@ -6,6 +6,7 @@ namespace App\Integrations\Fal;
 
 use App\Data\Provider\AudioVoiceDescriptionData;
 use App\Enums\AudioDurationUnit;
+use App\Enums\AudioRangeForm;
 use App\Enums\MediaSourceFileField;
 
 /**
@@ -16,14 +17,15 @@ use App\Enums\MediaSourceFileField;
  * к ним свои значения по умолчанию.
  *
  * Имена полей у моделей разные, поэтому они не выводятся, а ищутся среди
- * известных приложению: основной текст называется `text`, `prompt`,
- * `text_prompt` или `tags`, длительность — четырьмя именами в двух единицах,
- * а голос бывает вложен в объект настроек.
+ * известных приложению: основной текст называется шестью именами,
+ * длительность — четырьмя в двух единицах, исходный файл — своим именем
+ * у записи, своим у образца голоса и своим у ролика, а голос бывает вложен
+ * в объект настроек.
  */
 final class FalAudioInputSchema
 {
     /** Имена поля основного текста в порядке предпочтения. */
-    private const array PROMPT_FIELDS = ['text', 'prompt', 'text_prompt', 'tags'];
+    private const array PROMPT_FIELDS = ['text', 'gen_text', 'prompt', 'text_prompt', 'sound_effect_prompt', 'tags'];
 
     /** Имена поля текста песни. */
     private const array LYRICS_FIELDS = ['lyrics', 'lyrics_prompt'];
@@ -37,8 +39,36 @@ final class FalAudioInputSchema
     /** Имена поля длительности. */
     private const array DURATION_FIELDS = ['duration', 'duration_seconds', 'seconds_total', 'music_length_ms'];
 
-    /** Поля, которыми модель принимает загруженную запись. */
-    private const array SOURCE_FILE_FIELDS = [MediaSourceFileField::AudioUrl];
+    /**
+     * Поля, которыми модель принимает исходный файл, в порядке предпочтения.
+     * Ролик стоит последним: модель, объявившая оба поля сразу, получает
+     * от приложения запись — ролики ей шлёт только вид «Звук к видео»,
+     * а у его моделей поля записи нет вовсе.
+     */
+    private const array SOURCE_FILE_FIELDS = [
+        MediaSourceFileField::AudioUrl,
+        MediaSourceFileField::ReferenceAudioUrl,
+        MediaSourceFileField::RefAudioUrl,
+        MediaSourceFileField::VideoUrl,
+    ];
+
+    /**
+     * Поля, которыми модель принимает слепок голоса — результат
+     * подготовительной ступени.
+     */
+    private const array PREPARATION_RESULT_FIELDS = ['speaker_voice_embedding_file_url'];
+
+    /** Поля, которыми модель принимает достройку до начала записи. */
+    private const array EXTENSION_START_FIELDS = ['extend_before_duration', 'extend_seconds_before'];
+
+    /** Поля, которыми модель принимает достройку после конца записи. */
+    private const array EXTENSION_END_FIELDS = ['extend_after_duration', 'extend_seconds_after', 'append_duration'];
+
+    /** Поля, которыми модель принимает начало переделываемого участка. */
+    private const array SEGMENT_START_FIELDS = ['start_time', 'segment.start_s'];
+
+    /** Поля, которыми модель принимает конец переделываемого участка. */
+    private const array SEGMENT_END_FIELDS = ['end_time', 'segment.end_s'];
 
     public function __construct(private readonly FalSchemaProperties $properties) {}
 
@@ -76,9 +106,9 @@ final class FalAudioInputSchema
     }
 
     /**
-     * Поле, которым модель принимает загруженную запись. Читается так же,
-     * как поле исходного ролика у видео: без него запрос расшифровки собрать
-     * нечем.
+     * Поле, которым модель принимает исходный файл. Читается так же,
+     * как поле исходного ролика у видео: без него запрос вида, начинающегося
+     * с готового файла, собрать нечем.
      */
     public function sourceFileFieldOf(mixed $schema): ?MediaSourceFileField
     {
@@ -91,6 +121,47 @@ final class FalAudioInputSchema
         }
 
         return null;
+    }
+
+    /**
+     * Имя поля, которым модель принимает слепок голоса со ступени подготовки.
+     * Без него результат первой ступени подставить во вторую нечем, и модель
+     * в каталог не берётся.
+     */
+    public function preparationResultFieldOf(mixed $schema): ?string
+    {
+        return $this->firstPresent(schema: $schema, candidates: self::PREPARATION_RESULT_FIELDS);
+    }
+
+    /**
+     * Чем модель задаёт место работы: достройкой к записи или участком
+     * внутри неё. `null` — ни того, ни другого модель не принимает.
+     */
+    public function rangeFormOf(mixed $schema): ?AudioRangeForm
+    {
+        if ($this->rangeFieldOf(schema: $schema, form: AudioRangeForm::Extension, isStart: false) !== null) {
+            return AudioRangeForm::Extension;
+        }
+
+        return $this->rangeFieldOf(schema: $schema, form: AudioRangeForm::Segment, isStart: false) !== null
+            ? AudioRangeForm::Segment
+            : null;
+    }
+
+    /**
+     * Имя поля пары: первого числа или второго. У части моделей первого поля
+     * нет вовсе — они умеют достраивать только после конца записи.
+     */
+    public function rangeFieldOf(mixed $schema, AudioRangeForm $form, bool $isStart): ?string
+    {
+        $candidates = match (true) {
+            $form === AudioRangeForm::Extension && $isStart => self::EXTENSION_START_FIELDS,
+            $form === AudioRangeForm::Extension => self::EXTENSION_END_FIELDS,
+            $isStart => self::SEGMENT_START_FIELDS,
+            default => self::SEGMENT_END_FIELDS,
+        };
+
+        return $this->firstPresent(schema: $schema, candidates: $candidates);
     }
 
     /**

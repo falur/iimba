@@ -575,6 +575,6 @@ test('карточка расшифровки показывает текст с
         ->assertSeeHtml('source.mp3')
         ->call('openGeneration', $generation->id)
         ->assertSee('Расшифровка')
-        ->assertSee('Загруженная запись')
+        ->assertSee('Исходный файл')
         ->assertDontSee('Скачать');
 });

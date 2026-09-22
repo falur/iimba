@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions\Audio;
 
 use App\Data\Audio\AudioPriceRuleData;
-use App\Data\Billing\BillingUnitsData;
 use App\Models\AudioModel;
 use App\Support\ApplicationSettings;
 use App\Support\AudioPricing;
@@ -15,9 +14,12 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * Примерная цена одной генерации аудио при введённых данных. Она не хранится,
  * а вычисляется: цену за единицу тарификации даёт провайдер, а количество
- * единиц — формула модели по длине введённого текста и заказанной
- * длительности. Модель, число единиц которой вывести нечем, цену объявить
- * не может.
+ * единиц — формула модели по длине введённого текста и длительности. Модель,
+ * число единиц которой вывести нечем, цену объявить не может.
+ *
+ * У двухступенчатой модели цена складывается из обеих ступеней: подготовка
+ * считается по длительности образца, озвучка — по длине текста. Пользователю
+ * они показываются одной суммой: генерация всё равно одна.
  */
 final class EstimateAudioGenerationPrice
 {
@@ -29,7 +31,7 @@ final class EstimateAudioGenerationPrice
      * Цена в копейках или `null`, если посчитать её нельзя.
      *
      * @param  int  $promptCharacters  длина введённого текста в знаках
-     * @param  int|null  $durationSeconds  заказанная длительность, если модель её предлагает
+     * @param  int|null  $durationSeconds  длительность: заказанная либо прочитанная из исходного файла
      */
     public function handle(AudioModel $audioModel, int $promptCharacters, ?int $durationSeconds): ?int
     {
@@ -40,18 +42,21 @@ final class EstimateAudioGenerationPrice
             return null;
         }
 
-        $units = AudioPricing::units(
+        $costThousandths = AudioPricing::costThousandths(
             rule: $rule,
+            unitPrice: $unitPrice,
+            preparationRule: $audioModel->preparation_price_rule,
+            preparationUnitPrice: $audioModel->preparationUnitPrice(),
             promptCharacters: $promptCharacters,
             durationSeconds: $durationSeconds,
         );
 
-        if (! $units instanceof BillingUnitsData) {
+        if ($costThousandths === null) {
             return null;
         }
 
         return MediaPricing::amount(
-            costThousandths: MediaPricing::costThousandths(units: $units, unitPrice: $unitPrice),
+            costThousandths: $costThousandths,
             markupPercent: $audioModel->markupPercent($this->settings->defaultMarkupPercent()),
         );
     }

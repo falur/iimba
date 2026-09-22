@@ -47,6 +47,16 @@ test('постановка в очередь длиннее срока зада�
         ->and($issues[0]->problem)->toContain('без подтверждённого запроса');
 });
 
+test('ожидание подготовительной ступени длиннее срока задачи запуска обнаруживается', function (): void {
+    Config::set('fal.preparation.timeout', 300);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('fal.preparation.timeout')
+        ->and($issues[0]->problem)->toContain('обе ступени её запроса');
+});
+
 test('воркер, живущий дольше срока возврата задачи, обнаруживается', function (): void {
     Config::set('horizon.defaults.supervisor-default.timeout', 600);
 

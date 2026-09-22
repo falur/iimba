@@ -71,6 +71,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Подготовительная ступень
+    |--------------------------------------------------------------------------
+    |
+    | Часть моделей озвучки сначала снимает с образца слепок голоса отдельным
+    | обращением и только потом озвучивает текст. Обе ступени принадлежат
+    | одной генерации, поэтому первую задача запуска дожидается сама: срок
+    | ожидания ограничен, иначе задача погибла бы на нём, оставив генерацию
+    | без подтверждённого запроса. Значения в секундах.
+    |
+    */
+
+    'preparation' => [
+
+        'timeout' => (int) env(key: 'FAL_PREPARATION_TIMEOUT', default: 90),
+
+        'interval' => (int) env(key: 'FAL_PREPARATION_POLL_INTERVAL', default: 3),
+
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Опрос очереди
     |--------------------------------------------------------------------------
     |
@@ -973,8 +994,31 @@ return [
     |--------------------------------------------------------------------------
     |
     | Состав каталога задаётся приложением и меняется только выпуском новой
-    | версии. Вид — озвучка, музыка или эффекты — стоит здесь, потому что
-    | категория провайдера этих видов не различает: у всех троих она одна.
+    | версии. Вид — озвучка, музыка, эффекты, расшифровка, изменение аудио
+    | или звук к видео — стоит здесь, потому что категория провайдера этих
+    | видов не различает: у всех она одна.
+    |
+    | `operation` уточняет вид изменения аудио: переделка по описанию,
+    | продление и достройка, очистка записи или разделение на дорожки.
+    | Пользователь выбирает операцию до модели, поэтому она свойство записи.
+    |
+    | `source_file` объявляет, что модель принимает готовым файлом: `audio` —
+    | запись, `video` — ролик. Отсюда берутся допустимые форматы загрузки
+    | и история, из которой предлагается выбор. Виду, который с готового файла
+    | начинается, объявлять нечего — он и есть ответ, — а вот у озвучки
+    | образцом голоса говорит не всякая модель, и отличает их только этот
+    | ключ. Схема провайдера на вопрос не отвечает вовсе:
+    | `fal-ai/elevenlabs/audio-isolation` объявляет поля и записи, и ролика
+    | сразу, а шлём мы ей только запись.
+    |
+    | `source_seconds_max` — предел длительности исходного файла у моделей,
+    | которые его объявляют не схемой, а страницей: обе модели Mirelo
+    | озвучивают за запуск не больше десяти секунд ролика.
+    |
+    | `preparation` описывает первую ступень двухступенчатой модели: отдельный
+    | эндпоинт, превращающий образец в слепок голоса, и формулу его цены.
+    | Цену за единицу по нему снимает та же синхронизация, а объявленная цена
+    | модели — сумма обеих ступеней.
     |
     | `formula` выбирает вид расчёта количества единиц и следует из единицы,
     | которую отдаёт платформенное API цен: `per_kilocharacter` для
@@ -988,7 +1032,10 @@ return [
     | у MiniMax по умолчанию возвращает звук строкой прямо в теле ответа,
     | у Sonilo — отдаёт `aac` вместо mp3, а Mirelo по умолчанию отдаёт два
     | варианта и счёт за оба. Имена полей у моделей разные, поэтому они
-    | перечисляются, а не выводятся.
+    | перечисляются, а не выводятся. Значение бывает и списком — им задаётся
+    | перечень дорожек разделения: провайдер отдаёт дорожки по своему
+    | умолчанию, а состав результата — решение приложения, и меняется оно
+    | выпуском версии.
     |
     | `voices` задаёт перечень голосов там, где схема модели его не объявляет,
     | то есть поле голоса у неё свободная строка, или где владелец хочет
@@ -1190,6 +1237,228 @@ return [
             'formula' => 'per_second',
             'expected_unit' => 'seconds',
             'expected_price' => '0.0000694',
+        ],
+
+        // Озвучка голосом с загруженного образца. Голоса из справочника
+        // у этих моделей не берутся: голос приносит сама запись пользователя,
+        // а поле образца у каждой модели своё. Модели, объявляющие себя
+        // говорящими с образца, но поля образца не имеющие, в перечень
+        // не входят: передать им запись нечем.
+        'fal-ai/chatterbox/text-to-speech' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.025',
+        ],
+
+        'resemble-ai/chatterboxhd/text-to-speech' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.04',
+        ],
+
+        'fal-ai/zonos' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.05',
+        ],
+
+        'fal-ai/f5-tts' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.05',
+        ],
+
+        // Две ступени: `clone-voice` снимает с образца слепок голоса,
+        // `text-to-speech` озвучивает им текст. Цена подготовки идёт
+        // за минуту образца, цена озвучки — за тысячу знаков.
+        'fal-ai/qwen-3-tts/text-to-speech/1.7b' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.09',
+            'preparation' => [
+                'model_code' => 'fal-ai/qwen-3-tts/clone-voice/1.7b',
+                'formula' => 'per_minute',
+                'expected_unit' => 'minutes',
+                'expected_price' => '0.0008',
+            ],
+        ],
+
+        'fal-ai/qwen-3-tts/text-to-speech/0.6b' => [
+            'kind' => 'speech',
+            'source_file' => 'audio',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.07',
+            'preparation' => [
+                'model_code' => 'fal-ai/qwen-3-tts/clone-voice/0.6b',
+                'formula' => 'per_minute',
+                'expected_unit' => 'minutes',
+                'expected_price' => '0.0007',
+            ],
+        ],
+
+        // Изменение аудио: переделка готовой записи по описанию.
+        'fal-ai/stable-audio-3/medium/audio-to-audio' => [
+            'kind' => 'audio_edit',
+            'operation' => 'rework',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.0417',
+            'fixed' => ['output_format' => 'mp3'],
+        ],
+
+        'fal-ai/stable-audio-25/audio-to-audio' => [
+            'kind' => 'audio_edit',
+            'operation' => 'rework',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.20',
+        ],
+
+        'fal-ai/ace-step/audio-to-audio' => [
+            'kind' => 'audio_edit',
+            'operation' => 'rework',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0002',
+        ],
+
+        // Изменение аудио: продление записи и достройка внутри неё.
+        'fal-ai/ace-step/audio-outpaint' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0002',
+        ],
+
+        'fal-ai/ace-step/audio-inpaint' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0002',
+        ],
+
+        'fal-ai/stable-audio-3/medium/audio-outpainting' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_generation',
+            'expected_unit' => 'audios',
+            'expected_price' => '0.0446',
+            'fixed' => ['output_format' => 'mp3'],
+        ],
+
+        'mirelo-ai/sfx1.6/extend-audio' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'fixed' => ['num_samples' => '1', 'upload_audio_format' => 'mp3'],
+        ],
+
+        'mirelo-ai/sfx1.6/inpaint-audio' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'fixed' => ['num_samples' => '1', 'upload_audio_format' => 'mp3'],
+        ],
+
+        // Изменение аудио: очистка записи от всего, кроме голоса.
+        // `audio-isolation` принимает и запись, и ролик, но шлём мы ей запись.
+        'fal-ai/elevenlabs/audio-isolation' => [
+            'kind' => 'audio_edit',
+            'operation' => 'clean',
+            'formula' => 'per_minute',
+            'expected_unit' => 'minutes',
+            'expected_price' => '0.10',
+        ],
+
+        'fal-ai/deepfilternet3' => [
+            'kind' => 'audio_edit',
+            'operation' => 'clean',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.001',
+            'fixed' => ['audio_format' => 'mp3'],
+        ],
+
+        // Изменение аудио: разделение записи на дорожки. Перечень дорожек
+        // задаёт приложение: провайдер отдаёт свой набор по умолчанию,
+        // а состав результата — наше решение и меняется выпуском версии.
+        // Счёт за запрос один и считается по длительности записи, поэтому
+        // число дорожек на цену не влияет.
+        'fal-ai/demucs' => [
+            'kind' => 'audio_edit',
+            'operation' => 'split',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.0007',
+            'fixed' => [
+                'output_format' => 'mp3',
+                'stems' => ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other'],
+            ],
+        ],
+
+        // Звук к своему ролику. Обе модели Mirelo озвучивают за запуск
+        // не больше десяти секунд ролика и по умолчанию отдают два варианта
+        // и счёт за оба.
+        'mirelo-ai/sfx-v1.5/video-to-audio' => [
+            'kind' => 'video_sound',
+            'source_seconds_max' => 10,
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'fixed' => ['num_samples' => '1'],
+        ],
+
+        'mirelo-ai/sfx-v1/video-to-audio' => [
+            'kind' => 'video_sound',
+            'source_seconds_max' => 10,
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.007',
+            'fixed' => ['num_samples' => '1'],
+        ],
+
+        'sonilo/v1.1/video-to-sound-effects' => [
+            'kind' => 'video_sound',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.009',
+            'fixed' => ['audio_format' => 'mp3'],
+        ],
+
+        'sonilo/v1.1/video-to-music' => [
+            'kind' => 'video_sound',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.009',
+            'fixed' => ['num_samples' => '1'],
+        ],
+
+        // Подсказка этой модели обязательна: её поле объявлено со своим
+        // значением по умолчанию, и запрос без текста вернул бы звук
+        // из примера провайдера, а не по ролику пользователя.
+        'fal-ai/kling-video/video-to-audio' => [
+            'kind' => 'video_sound',
+            'prompt_required' => true,
+            'formula' => 'per_generation',
+            'expected_unit' => 'videos',
+            'expected_price' => '0.035',
         ],
 
     ],
