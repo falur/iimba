@@ -11,6 +11,12 @@
         <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
         <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
 
+        {{-- Тот же отпечаток сборки, что и в раскладках: сборка `app.js` ниже
+             регистрирует service worker и на этой странице, а без отпечатка
+             адрес регистрации остался бы безверсионным, и вход из бота
+             переставлял бы worker с версионного адреса на безверсионный. --}}
+        <meta name="build-version" content="{{ \Illuminate\Support\Facades\Vite::manifestHash() }}">
+
         <x-theme-script />
 
         {{-- Мост Telegram обязан приходить с домена Telegram: собрать его в свою

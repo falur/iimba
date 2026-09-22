@@ -2,10 +2,11 @@
 
 @php($chatWorkspace = request()->routeIs('chats.*'))
 @php($mediaWorkspace = request()->routeIs('images.*', 'videos.*'))
-{{-- Сеанс встроенного приложения Telegram: та же раскладка кабинета с тремя
-     отличиями — мост Telegram, отступы от безопасной области его окна и без
-     подвала с юридическими ссылками и уведомления о файлах cookie: их место
-     занимает разметка самого Telegram. --}}
+{{-- Сеанс встроенного приложения Telegram: та же раскладка кабинета с четырьмя
+     отличиями — мост Telegram, отступы от безопасной области его окна, без
+     подвала с юридическими ссылками и уведомления о файлах cookie, место
+     которых занимает разметка самого Telegram, и без кнопки установки:
+     приложением человеку служит сам Telegram. --}}
 @php($miniApp = session()->get(\App\Support\MiniAppSession::FLAG_KEY) === true)
 
 <!DOCTYPE html>
@@ -20,6 +21,22 @@
         <link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
         <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" sizes="180x180">
+
+        {{-- Установка на устройство: манифест собирает не приложение, а веб-сервер
+             отдаёт его файлом из `public`. Цвет строки состояния различает
+             системные светлую и тёмную темы и совпадает с цветом шапки. --}}
+        <link rel="manifest" href="/manifest.webmanifest">
+        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="ИИмба">
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+        {{-- Отпечаток сборки фронтенда. Его несёт адрес регистрации service worker:
+             сам файл `sw.js` от выката к выкату не меняется, браузер его
+             не перечитывает, и закэшированный экран «Нет соединения» навсегда
+             остался бы со ссылками на файлы прошлой сборки. --}}
+        <meta name="build-version" content="{{ \Illuminate\Support\Facades\Vite::manifestHash() }}">
 
         <x-theme-script />
 
@@ -52,8 +69,18 @@
 
                 <x-generation-navigation :mini-app="$miniApp" />
 
-                <div class="ml-auto min-w-0">
-                    <livewire:app.account-header />
+                {{-- Единственный автоматический отступ строки шапки прижимает вправо
+                     всю правую группу разом. Второй `ml-auto` рядом поделил бы
+                     свободное место поровну и увёл кнопку установки на середину
+                     пустого промежутка вместо соседства с блоком аккаунта. --}}
+                <div class="ml-auto flex min-w-0 items-center gap-3">
+                    @unless ($miniApp)
+                        <x-install-app-button />
+                    @endunless
+
+                    <div class="min-w-0">
+                        <livewire:app.account-header />
+                    </div>
                 </div>
             </div>
         </header>
