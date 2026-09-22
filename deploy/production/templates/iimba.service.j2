@@ -1,7 +1,15 @@
-# Единственная точка управления окружением приложения: старт, стоп и перезапуск
-# идут через эту службу. Перезагрузка сервера возвращает окружение в работу сама.
+# Точка управления сменной частью окружения: старт, стоп и перезапуск активного цвета
+# идут через эту службу. Перезагрузка сервера возвращает цвет в работу сама.
+#
+# Постоянный слой сюда не входит: фронт и почта живут своими службами, заведёнными
+# плейбуком, и порядка между всеми тремя не требуется. Фронт держит порты при погашенных
+# цветах и отвечает шлюзом 502, а цвет от фронта и почты не зависит.
+#
+# Порядок запуска и остановки живёт в одном месте — в сценарии выката, который приезжает
+# вместе с релизом. Unit только зовёт его действия: они знают про цепочку ссылок,
+# из которой читается работающая версия.
 [Unit]
-Description=Окружение приложения ИИмба
+Description=Активный цвет приложения ИИмба
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
@@ -10,13 +18,11 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 User={{ deploy_user }}
-WorkingDirectory={{ deploy_root }}/current/docker/production
+WorkingDirectory={{ deploy_root }}
 
-# Тег образов равен имени релиза, а имя релиза — это имя каталога, на который
-# указывает `current`: у работающей версии один источник истины, сам симлинк.
 Environment=DEPLOY_ROOT={{ deploy_root }}
-ExecStart=/bin/sh -c 'RELEASE_TAG=$(basename "$(readlink -f "$DEPLOY_ROOT/current")") exec docker compose --env-file "$DEPLOY_ROOT/shared/.env" up -d --wait'
-ExecStop=/bin/sh -c 'RELEASE_TAG=$(basename "$(readlink -f "$DEPLOY_ROOT/current")") exec docker compose --env-file "$DEPLOY_ROOT/shared/.env" down'
+ExecStart={{ deploy_root }}/current/deploy/production/deploy.sh up
+ExecStop={{ deploy_root }}/current/deploy/production/deploy.sh down
 
 # Первый запуск тянет образы и ждёт готовности всех служб: предел по времени
 # здесь только помешал бы.
