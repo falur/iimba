@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\Auth\SocialCallbackController;
+use App\Http\Controllers\Auth\SocialRedirectController;
 use App\Http\Controllers\ImageEditor\GalleryImageDeleteController;
 use App\Http\Controllers\ImageEditor\GalleryImageListController;
 use App\Http\Controllers\ImageEditor\GalleryImageUploadController;
@@ -20,10 +22,13 @@ use App\Http\Controllers\ImageEditor\ProjectShowController;
 use App\Http\Controllers\ImageEditor\StockImageImportController;
 use App\Http\Controllers\ImageEditor\StockImageListController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
+use App\Http\Controllers\Telegram\MiniAppEnterController;
 use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
+use App\Livewire\Article\Articles;
+use App\Livewire\Article\ShowArticle;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
@@ -42,18 +47,41 @@ Route::get(uri: '/', action: Home::class)->name('home');
 Route::get(uri: '/legal/personal-data', action: PersonalData::class)->name('legal.personal-data');
 Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
 
+Route::get(uri: '/articles', action: Articles::class)->name('articles.index');
+Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)->name('articles.show');
+
 Route::get(uri: '/prices', action: Prices::class)->name('prices');
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
 
-// Единственное входящее обращение извне. Подписи у уведомления нет, поэтому
+// Одно из трёх входящих обращений извне. Подписи у уведомления нет, поэтому
 // подлинность источника проверяет middleware по перечню сетей провайдера,
 // а состояние платежа приложение всё равно спрашивает у API само.
 Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotificationController::class)
     ->middleware(VerifyYooKassaNotificationSource::class)
     ->name('payments.yookassa.notification');
 
+// Встроенное приложение Telegram. Страницу-приёмник открывает браузер человека,
+// поэтому она живёт в обычной группе `web` с сессией и проверкой CSRF. Данные
+// запуска приходят якорем адреса и на сервер сами не попадают: страница забирает
+// их у моста Telegram и передаёт вторым обращением.
+Route::middleware('throttle:telegram-mini-app')->group(function (): void {
+    Route::view(uri: '/telegram', view: 'telegram.entry')->name('telegram.entry');
+    Route::post(uri: '/telegram/enter', action: MiniAppEnterController::class)->name('telegram.enter');
+});
+
 Route::middleware('guest')->group(function (): void {
     Route::get(uri: '/login', action: Login::class)->name('login');
+
+    // Быстрый вход через соцсеть: обе стороны обмена — переадресации браузера,
+    // а не страницы. Сегмент `{provider}` связывается значением перечисления,
+    // поэтому чужое имя провайдера даёт 404 до контроллера. Частоту обращений
+    // ограничивает точка входа: она бережёт канал, а не данные.
+    Route::middleware('throttle:social-login')->group(function (): void {
+        Route::get(uri: '/auth/{provider}/redirect', action: SocialRedirectController::class)
+            ->name('auth.social.redirect');
+        Route::get(uri: '/auth/{provider}/callback', action: SocialCallbackController::class)
+            ->name('auth.social.callback');
+    });
 });
 
 Route::middleware('auth')->group(function (): void {

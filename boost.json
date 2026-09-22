@@ -15,6 +15,8 @@
         "laravel-best-practices",
         "testing-best-practices",
         "configuring-horizon",
+        "mcp-development",
+        "socialite-development",
         "livewire-development",
         "tailwindcss-development"
     ]

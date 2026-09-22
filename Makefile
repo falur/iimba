@@ -6,7 +6,7 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
+.PHONY: help init up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback reload-config deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -121,9 +121,15 @@ deploy: ## Выкатить текущий HEAD вручную: make deploy DEPL
 		trap - ERR; \
 		"$$release_dir/deploy/production/deploy.sh" deploy "$$release"'
 
-rollback: ## Вернуть предыдущий релиз: make rollback DEPLOY_HOST=...
+rollback: ## Вернуть релиз второго цвета: make rollback DEPLOY_HOST=...
 	$(require_deploy_host)
 	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh rollback'
+
+# Правка `shared/.env` применяется работающему окружению: контейнеры не пересоздаются,
+# и выкладывать ради неё новую версию не нужно.
+reload-config: ## Применить правку настроек рабочего сервера: make reload-config DEPLOY_HOST=...
+	$(require_deploy_host)
+	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh reload-config'
 
 deploy-logs: ## Показать журнал рабочего сервера: make deploy-logs DEPLOY_HOST=... ARGS="horizon"
 	$(require_deploy_host)

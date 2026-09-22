@@ -12,6 +12,8 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\PruneBotUpdates;
+use App\Actions\Telegram\SendBotMessage;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Actions\Video\SyncVideoModels;
@@ -48,6 +50,8 @@ final class VerifyConfiguration
         CloseExpiredHolds::JOB_TIMEOUT_SECONDS,
         ReconcileMediaCharges::JOB_TIMEOUT_SECONDS,
         ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
+        SendBotMessage::JOB_TIMEOUT_SECONDS,
+        PruneBotUpdates::JOB_TIMEOUT_SECONDS,
     ];
 
     public function __construct(private readonly Config $config) {}
@@ -67,6 +71,7 @@ final class VerifyConfiguration
             $this->runOutlivesSubmit(chain: 'изображений', jobTimeout: RunImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
             $this->stockWaitFitsRequest(),
+            $this->botMessageOutlivesRequest(),
             ...$this->uniqueLocksOutliveJobs(),
         ];
 
@@ -207,6 +212,29 @@ final class VerifyConfiguration
     }
 
     /**
+     * Задача сообщения бота обязана жить дольше своего запроса к Telegram:
+     * умерев на нём, она не узнает исхода отправки — а исход решает и судьбу
+     * подключения, и нужен ли повтор.
+     */
+    private function botMessageOutlivesRequest(): ?ConfigurationIssueData
+    {
+        $request = $this->config->integer('telegram.timeout');
+
+        if ($request < SendBotMessage::JOB_TIMEOUT_SECONDS) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'telegram.timeout',
+            problem: sprintf(
+                'Задача сообщения бота живёт %d с, а запрос к Telegram занимает до %d с: задачу убьёт на отправке.',
+                SendBotMessage::JOB_TIMEOUT_SECONDS,
+                $request,
+            ),
+        );
+    }
+
+    /**
      * Блокировка уникальности каждой задачи расписания обязана переживать
      * саму задачу: отпущенная раньше срока, она пустила бы в очередь вторую
      * задачу над тем же предметом — ровно то, от чего уникальность и заводилась.
@@ -257,6 +285,12 @@ final class VerifyConfiguration
                 setting: 'App\\Actions\\Billing\\ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS',
                 jobTimeout: ReconcilePendingPayments::JOB_TIMEOUT_SECONDS,
                 uniqueFor: ReconcilePendingPayments::JOB_UNIQUE_FOR_SECONDS,
+            ),
+            $this->uniqueLockOutlivesJob(
+                job: 'уборки обновлений телеграм-бота',
+                setting: 'App\\Actions\\Telegram\\PruneBotUpdates::JOB_UNIQUE_FOR_SECONDS',
+                jobTimeout: PruneBotUpdates::JOB_TIMEOUT_SECONDS,
+                uniqueFor: PruneBotUpdates::JOB_UNIQUE_FOR_SECONDS,
             ),
         ];
     }

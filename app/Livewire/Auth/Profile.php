@@ -7,6 +7,7 @@ namespace App\Livewire\Auth;
 use App\Actions\Auth\CompleteProfile;
 use App\Data\Auth\ProfileData;
 use App\Models\User;
+use App\Support\MiniAppSession;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -34,12 +35,15 @@ final class Profile extends Component
 
     private Guard $guard;
 
+    private MiniAppSession $miniAppSession;
+
     /**
      * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет.
      */
-    public function boot(Guard $guard): void
+    public function boot(Guard $guard, MiniAppSession $miniAppSession): void
     {
         $this->guard = $guard;
+        $this->miniAppSession = $miniAppSession;
     }
 
     /**
@@ -55,7 +59,26 @@ final class Profile extends Component
 
         $this->name = $user instanceof User ? (string) $user->name : '';
 
+        if ($this->name === '' && $user instanceof User) {
+            $this->name = $this->nameFromTelegram($user) ?? '';
+        }
+
         return null;
+    }
+
+    /**
+     * Имя из подключённого Telegram. Предзаполняется только в сеансе
+     * встроенного приложения: пришедший на сайт обычным путём своё имя
+     * из Telegram здесь не ждёт. Поле остаётся редактируемым, а согласия
+     * человек отмечает сам.
+     */
+    private function nameFromTelegram(User $user): ?string
+    {
+        if (! $this->miniAppSession->isActive()) {
+            return null;
+        }
+
+        return $user->telegramAccount?->displayName();
     }
 
     public function save(CompleteProfile $completeProfile): RedirectResponse

@@ -26,9 +26,18 @@ PostgreSQL, Redis с Horizon, медиа в S3-совместимом храни
 Адрес `docker/dev/compose.yaml` задан переменной `COMPOSE_FILE` в `.env`, поэтому
 `docker compose …` работает из корня проекта без флага `-f`.
 
-Стек: nginx с приложением, PostgreSQL, Redis, Horizon, Node с Vite и перехватчик почты mailpit.
+Стек: nginx с приложением, PostgreSQL, Redis, Horizon, Node с Vite, перехватчик почты mailpit
+и объектное хранилище minio.
 Наружу письма не уходят: всё отправленное приложением видно в веб-интерфейсе перехватчика
 на `http://localhost:${MAILPIT_UI_PORT}` (по умолчанию `8025`, в этом окружении `7825`).
+
+Медиа локально лежат в minio — том же S3-протоколе, которым приложение ходит в Timeweb Object
+Storage на рабочем сервере: загрузка файлов проверяется до выката, а не после. Бакет создаётся
+разовой службой `minio-bucket` при подъёме стека, его панель — на `http://localhost:${MINIO_UI_PORT}`
+(по умолчанию `9001`). Учётные данные хранилища задаются `AWS_ACCESS_KEY_ID` и
+`AWS_SECRET_ACCESS_KEY`: ими же поднимается сам minio. Адрес `AWS_URL` обязан совпадать
+с `FORWARD_MINIO_PORT` — по нему браузер забирает медиа, и их разъезд оставит картинки битыми.
+Образы minio берутся с quay.io: в Docker Hub каталог закрыт.
 
 - `make init` — поднять проект с нуля: образ, сервисы, зависимости, база, ассеты.
 - `make up` / `make down` — запустить и остановить стек; данные PostgreSQL и Redis живут в томах.
@@ -162,8 +171,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 # Test Enforcement
 
-- Test every code change by adding or updating a test.
-- Run the affected tests and ensure they pass.
+- Add or update tests for behavior and logic changes when a test provides meaningful regression coverage.
+- Pure copy, styling, and layout-only changes do not require new or updated tests.
+- When test coverage applies, run the affected tests and ensure they pass.
 - Test the changed behavior and its important failure modes, but do not add tests beyond them.
 - Read the `testing-best-practices` skill before writing tests.
 

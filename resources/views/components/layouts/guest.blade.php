@@ -1,6 +1,6 @@
 @props(['title' => null, 'wide' => false])
 
-@php($landing = request()->routeIs('home', 'prices', 'contacts', 'legal.*'))
+@php($landing = request()->routeIs('home', 'articles.*', 'prices', 'contacts', 'legal.*'))
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -26,6 +26,8 @@
         'bg-slate-50 dark:bg-[#080b1a]' => $landing,
         'bg-linear-to-br from-slate-50 via-indigo-50/50 to-white dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-900' => ! $landing,
     ])>
+        <x-yandex-metrika />
+
         <main @class(['flex flex-1 justify-center px-4 py-10', 'items-start' => $landing, 'items-center' => ! $landing])>
             <div @class([
                 'w-full',
@@ -38,13 +40,14 @@
                         <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                         {{ config('app.name') }}
                     </a>
-                    @if (request()->routeIs('home', 'prices', 'contacts', 'legal.*'))
+                    @if (request()->routeIs('home', 'articles.*', 'prices', 'contacts', 'legal.*'))
                         <nav aria-label="Основная навигация" class="order-3 flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto">
-                            @foreach (['home' => 'Главная', 'prices' => 'Цены', 'contacts' => 'Контакты'] as $page => $label)
-                                <a href="{{ route($page) }}" wire:navigate @if (request()->routeIs($page)) aria-current="page" @endif @class([
+                            @foreach (['home' => 'Главная', 'articles.index' => 'Записки', 'prices' => 'Цены', 'contacts' => 'Контакты'] as $page => $label)
+                                @php($current = request()->routeIs($page) || ($page === 'articles.index' && request()->routeIs('articles.show')))
+                                <a href="{{ route($page) }}" wire:navigate @if ($current) aria-current="page" @endif @class([
                                     'rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500',
-                                    'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' => request()->routeIs($page),
-                                    'text-slate-600 hover:bg-white/40 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white' => ! request()->routeIs($page),
+                                    'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' => $current,
+                                    'text-slate-600 hover:bg-white/40 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white' => ! $current,
                                 ])>{{ $label }}</a>
                             @endforeach
                         </nav>
@@ -77,6 +80,8 @@
             <span class="mx-2">·</span>
             <a href="{{ route('legal.terms') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
         </footer>
+
+        <x-cookie-notice />
 
         <x-toast />
         <x-dialog />

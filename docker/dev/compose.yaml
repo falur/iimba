@@ -24,6 +24,8 @@ services:
                 condition: service_healthy
             mailpit:
                 condition: service_healthy
+            minio-bucket:
+                condition: service_completed_successfully
 
     nginx:
         image: nginx:1.30-alpine3.24
@@ -56,6 +58,8 @@ services:
                 condition: service_healthy
             mailpit:
                 condition: service_healthy
+            minio-bucket:
+                condition: service_completed_successfully
 
     pgsql:
         image: postgres:18-trixie
@@ -106,6 +110,53 @@ services:
             timeout: 5s
             retries: 10
 
+    # Объектное хранилище локальной разработки. На рабочем сервере медиа лежат
+    # в Timeweb Object Storage, и приложение ходит туда тем же S3-протоколом:
+    # локальный minio держит этот путь рабочим, поэтому загрузка файлов
+    # проверяется до выката, а не после.
+    #
+    # Образы берутся с quay.io: в Docker Hub каталог minio закрыт.
+    minio:
+        image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+        command: ['server', '/data', '--console-address', ':9001']
+        environment:
+            # Учётные данные хранилища — те же, которыми ходит приложение:
+            # двух наборов секретов на одно хранилище не бывает.
+            MINIO_ROOT_USER: '${AWS_ACCESS_KEY_ID:-iimba}'
+            MINIO_ROOT_PASSWORD: '${AWS_SECRET_ACCESS_KEY:-iimba-secret}'
+            TZ: '${APP_TIMEZONE:-Europe/Moscow}'
+        ports:
+            - '${FORWARD_MINIO_PORT:-9000}:9000'
+            - '${MINIO_UI_PORT:-9001}:9001'
+        volumes:
+            - minio-data:/data
+        healthcheck:
+            test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    # Разовая подготовка бакета: сам minio его не заводит. Клиент `mc` лежит
+    # в том же образе, поэтому отдельный не нужен. Политика `download` отдаёт
+    # объекты по прямой ссылке без подписи — так же, как рабочее хранилище:
+    # приложение раздаёт медиа постоянными ссылками мимо себя.
+    minio-bucket:
+        image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+        entrypoint: ['sh', '-c']
+        command:
+            - >-
+              mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+              mc mb --ignore-existing "local/$$AWS_BUCKET" &&
+              mc anonymous set download "local/$$AWS_BUCKET"
+        environment:
+            MINIO_ROOT_USER: '${AWS_ACCESS_KEY_ID:-iimba}'
+            MINIO_ROOT_PASSWORD: '${AWS_SECRET_ACCESS_KEY:-iimba-secret}'
+            AWS_BUCKET: '${AWS_BUCKET:-iimba-media}'
+            TZ: '${APP_TIMEZONE:-Europe/Moscow}'
+        depends_on:
+            minio:
+                condition: service_healthy
+
     node:
         image: node:24-alpine3.24
         user: '${WWWUID:-1000}:${WWWGID:-1000}'
@@ -124,3 +175,4 @@ services:
 volumes:
     pgsql-data:
     redis-data:
+    minio-data:

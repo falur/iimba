@@ -16,6 +16,18 @@
 
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    /* Фирменные цвета соцсетей: кнопка быстрого входа узнаётся цветом своей
+       соцсети, и палитра Tailwind таких оттенков не содержит. Тёмный вариант
+       каждого — состояния наведения и фокуса. */
+    --color-brand-yandex: #fc3f1d;
+    --color-brand-yandex-dark: #e02f0f;
+    --color-brand-vk: #0077ff;
+    --color-brand-vk-dark: #0062d6;
+    --color-brand-ok: #ee8208;
+    --color-brand-ok-dark: #cc6f06;
+    --color-brand-mail: #0a44cf;
+    --color-brand-mail-dark: #0836a8;
 }
 
 @theme inline {

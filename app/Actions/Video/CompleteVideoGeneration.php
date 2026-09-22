@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Video;
 
 use App\Actions\Billing\SettleHold;
+use App\Actions\Telegram\NotifyGenerationFinished;
 use App\Data\Billing\BillingUnitsData;
 use App\Data\Provider\MediaFileData;
 use App\Data\Video\VideoGenerationParameterData;
@@ -52,6 +53,7 @@ final class CompleteVideoGeneration
         private readonly FailVideoGeneration $failVideoGeneration,
         private readonly ConnectionInterface $connection,
         private readonly MediaGenerationLock $generationLock,
+        private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
     public function handle(int $generationId): void
@@ -206,14 +208,14 @@ final class CompleteVideoGeneration
             markupPercent: $generation->markup_percent,
         );
 
-        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): void {
+        $settled = $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): bool {
             $locked = VideoGeneration::query()
                 ->whereKey($generation->id)
                 ->lockForUpdate()
                 ->first();
 
             if (! $locked instanceof VideoGeneration || $locked->status->isFinished()) {
-                return;
+                return false;
             }
 
             $locked->status = MediaGenerationStatus::Succeeded;
@@ -230,7 +232,19 @@ final class CompleteVideoGeneration
                 idempotencyKey: 'video-generation:'.$locked->id.':settle',
                 subject: $locked,
             );
+
+            return true;
         });
+
+        if ($settled) {
+            // Сообщение уходит только после фиксации транзакции списания
+            // и судьбу генерации не меняет: его неудача не трогает ни статус,
+            // ни списание, ни возврат удержания.
+            $this->notifyGenerationFinished->handle(
+                kind: MediaGenerationKind::Video,
+                generationId: $generation->id,
+            );
+        }
     }
 
     /**

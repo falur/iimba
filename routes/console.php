@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -10,6 +11,7 @@ use App\Actions\Billing\ResendUnsentRefunds;
 use App\Actions\Chat\SyncChatModels;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\PruneBotUpdates;
 use App\Actions\Video\SyncVideoModels;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -61,6 +63,14 @@ Schedule::call(static function (ReconcilePendingRefunds $reconcilePendingRefunds
 Schedule::call(static function (ResendUnsentRefunds $resendUnsentRefunds): void {
     $resendUnsentRefunds->dispatchJob();
 })->name('refunds:resend-unsent')->everyTenMinutes();
+
+Schedule::call(static function (PruneArticleAttachments $pruneArticleAttachments): void {
+    $pruneArticleAttachments->dispatchJob();
+})->name('articles:prune-attachments')->dailyAt('04:45');
+
+Schedule::call(static function (PruneBotUpdates $pruneBotUpdates): void {
+    $pruneBotUpdates->dispatchJob();
+})->name('telegram:prune-updates')->dailyAt('04:50');
 
 // Панель очередей рисует метрики по снимкам: без них графики пропускной способности
 // и времени ожидания остаются пустыми. Снимок — единственное событие, которое

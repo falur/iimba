@@ -1,3 +1,5 @@
+@props(['miniApp' => false])
+
 <header class="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90">
     <div class="mx-auto flex w-full max-w-[1600px] items-center justify-between flex-wrap gap-3 px-4 py-3">
         <a href="{{ route('app') }}" wire:navigate class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
@@ -5,7 +7,7 @@
             {{ config('app.name') }}
         </a>
 
-        <x-generation-navigation />
+        <x-generation-navigation :mini-app="$miniApp" />
 
         <div class="ml-auto min-w-0">
             <livewire:app.account-header />

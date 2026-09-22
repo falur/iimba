@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\System\VerifyConfiguration;
+use App\Actions\Telegram\PruneBotUpdates;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\Console\Command\Command;
 
@@ -25,6 +26,18 @@ test('очередь, возвращающая задачу раньше её с
     expect($issues)->not->toBeEmpty()
         ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
         ->and($issues[0]->problem)->toContain('две задачи');
+});
+
+test('возврат задачи не позже срока уборки обновлений бота обнаруживается', function (): void {
+    // Сроки задач расписания проверка обязана знать все: не попавшая в перечень
+    // задача проходит мимо неё молча, и выкат одобрит несогласованные настройки.
+    Config::set('queue.connections.redis.retry_after', PruneBotUpdates::JOB_TIMEOUT_SECONDS);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
+        ->and($issues[0]->problem)->toContain(sprintf('живёт %d с', PruneBotUpdates::JOB_TIMEOUT_SECONDS));
 });
 
 test('скачивание длиннее срока задачи опроса обнаруживается', function (): void {

@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
@@ -41,11 +42,13 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string|null $remember_token
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property-read Collection<int, SocialAccount> $socialAccounts
  * @property-read Collection<int, BalanceOperation> $balanceOperations
  * @property-read Collection<int, Payment> $payments
  * @property-read Collection<int, PaymentRefund> $paymentRefunds
  * @property-read Collection<int, ImageGeneration> $imageGenerations
  * @property-read Collection<int, VideoGeneration> $videoGenerations
+ * @property-read TelegramAccount|null $telegramAccount
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token', 'permanent_login_code'])]
@@ -135,6 +138,17 @@ class User extends Authenticatable implements HasMedia, HasName
     }
 
     /**
+     * Привязки профилей соцсетей к аккаунту: по ним человек входит быстрым
+     * входом, не запрашивая код.
+     *
+     * @return HasMany<SocialAccount, $this>
+     */
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(SocialAccount::class);
+    }
+
+    /**
      * Журнал денежных операций аккаунта.
      *
      * @return HasMany<BalanceOperation, $this>
@@ -183,6 +197,29 @@ class User extends Authenticatable implements HasMedia, HasName
     public function videoGenerations(): HasMany
     {
         return $this->hasMany(VideoGeneration::class);
+    }
+
+    /**
+     * Подключение аккаунта к телеграм-боту. Оно единственно: у аккаунта
+     * не больше одного Telegram.
+     *
+     * @return HasOne<TelegramAccount, $this>
+     */
+    public function telegramAccount(): HasOne
+    {
+        return $this->hasOne(TelegramAccount::class);
+    }
+
+    /**
+     * Получатель ли аккаунт сообщений бота: подключение есть и оно не молчит.
+     * Молчащее подключение означает, что бот заблокирован получателем, —
+     * писать ему нельзя, хотя вход во встроенное приложение работает.
+     */
+    public function isTelegramMessageRecipient(): bool
+    {
+        $telegramAccount = $this->telegramAccount;
+
+        return $telegramAccount !== null && ! $telegramAccount->isMuted();
     }
 
     /**

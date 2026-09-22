@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -12,6 +13,7 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\PruneBotUpdates;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Actions\Video\SyncVideoModels;
@@ -56,7 +58,7 @@ function releaseUniqueJobLock(string $action): void
 }
 
 /**
- * Все девять задач расписания: имя события, Action и очередь, в которую
+ * Все одиннадцать задач расписания: имя события, Action и очередь, в которую
  * событие обязано её поставить.
  *
  * @return array<string, array<int, mixed>>
@@ -73,6 +75,8 @@ function scheduledJobs(): array
         'досверка платежей' => ['payments:reconcile-pending', ReconcilePendingPayments::class, QueueName::Default],
         'досверка возвратов' => ['refunds:reconcile-pending', ReconcilePendingRefunds::class, QueueName::Default],
         'досылка возвратов' => ['refunds:resend-unsent', ResendUnsentRefunds::class, QueueName::Default],
+        'уборка картинок записок' => ['articles:prune-attachments', PruneArticleAttachments::class, QueueName::Default],
+        'уборка обновлений бота' => ['telegram:prune-updates', PruneBotUpdates::class, QueueName::Default],
     ];
 }
 
