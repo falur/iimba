@@ -59,6 +59,16 @@ final class UserPolicy extends ResourcePolicy
     }
 
     /**
+     * Просмотр галереи редактора изображений в карточке пользователя. Право
+     * отдельное от карточки: галерея — личные файлы пользователя, а вкладка
+     * работает только на чтение.
+     */
+    public function viewGallery(User $user, User $account): bool
+    {
+        return $this->isAllowed(user: $user, permission: Permission::UsersViewGallery);
+    }
+
+    /**
      * Блокировка аккаунта. Последний обладатель системной роли не блокирует себя:
      * иначе административная часть осталась бы без доступа.
      */

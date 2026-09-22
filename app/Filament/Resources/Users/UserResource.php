@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\RelationManagers\BalanceOperationsRelationManager;
+use App\Filament\Resources\Users\RelationManagers\GalleryImagesRelationManager;
 use App\Filament\Resources\Users\RelationManagers\ImageGenerationsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\PaymentRefundsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\VideoGenerationsRelationManager;
@@ -57,6 +58,7 @@ class UserResource extends Resource
             PaymentRefundsRelationManager::class,
             ImageGenerationsRelationManager::class,
             VideoGenerationsRelationManager::class,
+            GalleryImagesRelationManager::class,
         ];
     }
 

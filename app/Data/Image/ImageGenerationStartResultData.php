@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Data\Image;
 
 use App\Enums\MediaGenerationRefusalReason;
+use App\Support\Money;
 use Spatie\LaravelData\Data;
 
 /**
@@ -21,6 +22,28 @@ final class ImageGenerationStartResultData extends Data
         public int $shortfallAmount = 0,
         public int $pendingCount = 0,
     ) {}
+
+    /**
+     * Причина отказа словами пользователя: что произошло и что с этим делать.
+     * Живёт здесь, а не в точке входа: раздел изображений и редактор объясняют
+     * один и тот же отказ одинаково.
+     */
+    public function refusalMessage(): string
+    {
+        return match ($this->refusalReason) {
+            MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
+                'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
+                $this->pendingCount,
+            ),
+            MediaGenerationRefusalReason::InsufficientFunds => sprintf(
+                'Не хватает %s на балансе. Пополните баланс и повторите запуск.',
+                Money::format($this->shortfallAmount),
+            ),
+            MediaGenerationRefusalReason::SourceFileMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            null => 'Генерация не запущена. Попробуйте ещё раз.',
+        };
+    }
 
     public static function started(int $generationId, int $heldAmount): self
     {

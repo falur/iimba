@@ -43,3 +43,13 @@
     --color-dark-900: var(--color-zinc-900);
     --color-dark-950: var(--color-zinc-950);
 }
+
+@keyframes editor-stars {
+    0%, 100% { transform: scale(1) rotate(-5deg); opacity: 0.8; }
+    50% { transform: scale(1.15) rotate(8deg); opacity: 1; filter: drop-shadow(0 0 4px rgb(255 255 255 / 0.6)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .editor-invite-stars { animation: editor-stars 3s ease-in-out infinite; }
+    .editor-invite-twinkle { animation: editor-stars 3s ease-in-out -1.5s infinite; }
+}

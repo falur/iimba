@@ -33,9 +33,6 @@
                 <p class="px-3 py-8 text-center text-sm leading-6 text-slate-500 dark:text-zinc-400">Здесь появятся ваши диалоги.<br>Начните с нового чата.</p>
             @endforelse
         </nav>
-        <div class="border-t border-zinc-200 dark:border-zinc-700 px-5 py-4">
-            <a href="{{ route('app') }}" wire:navigate class="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400 transition hover:text-indigo-600 dark:hover:text-indigo-400"><x-icon name="arrow-left" class="size-4" /> Личный кабинет</a>
-        </div>
     </aside>
 
     <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-zinc-900">

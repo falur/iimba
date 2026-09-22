@@ -1,0 +1,25 @@
+{
+    "compilerOptions": {
+        "target": "esnext",
+        "lib": ["esnext", "dom", "dom.iterable"],
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "types": ["vite/client"],
+        "paths": {
+            "@/*": ["./src/*"]
+        },
+        "strict": true,
+        "noEmit": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noFallthroughCasesInSwitch": true,
+        "isolatedModules": true,
+        "verbatimModuleSyntax": true,
+        "skipLibCheck": true,
+        "resolveJsonModule": true
+    },
+    // `vite.config.ts` в проверку типов не входит: его разбирает сам Vite+,
+    // а глубина типов `defineConfig` с плагинами Vue и Tailwind роняет
+    // компилятор внутри `vue-tsc`.
+    "include": ["src/**/*.ts", "src/**/*.vue", "sandbox/**/*.ts", "tests/**/*.ts"]
+}

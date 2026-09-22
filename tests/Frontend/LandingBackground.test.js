@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import landingBackground from '../../resources/js/landing-background.js';
 
 for (const reducedMotion of [false, true]) {
@@ -14,7 +13,7 @@ for (const reducedMotion of [false, true]) {
             background.$nextTick = (callback) => callback();
             background.$refs = { canvas: { getContext: () => null } };
             background.init();
-            assert.equal(background.playing, !reducedMotion);
+            expect(background.playing).toBe(!reducedMotion);
         } finally {
             if (previous) Object.defineProperty(globalThis, 'window', previous);
             else delete globalThis.window;

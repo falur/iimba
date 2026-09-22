@@ -70,6 +70,7 @@ final class VerifyConfiguration
             $this->pollOutlivesRequests(chain: 'видео', jobTimeout: PollVideoGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'изображений', jobTimeout: RunImageGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
+            $this->stockWaitFitsRequest(),
             $this->botMessageOutlivesRequest(),
             ...$this->uniqueLocksOutliveJobs(),
         ];
@@ -172,6 +173,40 @@ final class VerifyConfiguration
                 $chain,
                 $jobTimeout,
                 $submit,
+            ),
+        );
+    }
+
+    /**
+     * Ожидание места в окне частоты стока вместе с обращениями к нему обязано
+     * укладываться в предел времени выполнения запроса: и поиск, и добавление
+     * картинки идут прямо в запросе пользователя, а обработчиков PHP
+     * на рабочем сервере восемь — ждущий дольше положенного запрос занимает
+     * один из них до самого разрыва соединения.
+     */
+    private function stockWaitFitsRequest(): ?ConfigurationIssueData
+    {
+        $limit = $this->config->integer('pixabay.request_time_limit');
+
+        if ($limit === 0) {
+            return null;
+        }
+
+        $wait = $this->config->integer('pixabay.rate.wait_budget');
+        $requests = $this->config->integer('pixabay.timeouts.search')
+            + $this->config->integer('pixabay.timeouts.download');
+
+        if ($wait + $requests < $limit) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'pixabay.rate.wait_budget',
+            problem: sprintf(
+                'Запрос к стоку ждёт места в окне до %d с и обращается к Pixabay до %d с, а предел времени выполнения запроса — %d с: обработчик PHP будет занят до разрыва соединения.',
+                $wait,
+                $requests,
+                $limit,
             ),
         );
     }

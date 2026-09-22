@@ -20,6 +20,7 @@ enum Permission: string
     case UsersUpdate = 'users.update';
     case UsersDelete = 'users.delete';
     case UsersRefund = 'users.refund';
+    case UsersViewGallery = 'users.view_gallery';
 
     case ChatModelsViewAny = 'chat_models.view_any';
     case ChatModelsView = 'chat_models.view';
@@ -91,6 +92,7 @@ enum Permission: string
             self::UsersUpdate => 'Пользователи: изменение',
             self::UsersDelete => 'Пользователи: удаление',
             self::UsersRefund => 'Пользователи: возврат средств',
+            self::UsersViewGallery => 'Пользователи: галерея редактора изображений',
             self::ChatModelsViewAny => 'Каталог моделей: список',
             self::ChatModelsView => 'Каталог моделей: карточка',
             self::ChatModelsUpdate => 'Каталог моделей: изменение',

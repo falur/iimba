@@ -270,7 +270,11 @@ final class CompleteImageGeneration
             try {
                 $generation->addMedia($path)
                     ->usingFileName($this->fileName(index: $index, image: $images[$index]))
-                    ->withCustomProperties([ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels()])
+                    ->withCustomProperties([
+                        ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels(),
+                        ImageGeneration::WIDTH_PROPERTY => $sizes[$index]->width,
+                        ImageGeneration::HEIGHT_PROPERTY => $sizes[$index]->height,
+                    ])
                     ->toMediaCollection(ImageGeneration::RESULT_COLLECTION);
             } catch (Throwable $exception) {
                 $this->discard(array_slice(array: $paths, offset: $index));

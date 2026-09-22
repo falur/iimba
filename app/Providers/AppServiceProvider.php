@@ -10,8 +10,10 @@ use App\Integrations\Contracts\MediaProvider;
 use App\Integrations\Contracts\MessengerProvider;
 use App\Integrations\Contracts\PaymentProvider;
 use App\Integrations\Contracts\SocialIdentityProvider;
+use App\Integrations\Contracts\StockImageProvider;
 use App\Integrations\Fal\FalMediaProvider;
 use App\Integrations\OpenRouter\OpenRouterChatProvider;
+use App\Integrations\Pixabay\PixabayStockImageProvider;
 use App\Integrations\Socialite\SocialiteIdentityProvider;
 use App\Integrations\Telegram\TelegramMessengerProvider;
 use App\Integrations\YooKassa\YooKassaPaymentProvider;
@@ -157,6 +159,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(abstract: PaymentProvider::class, concrete: YooKassaPaymentProvider::class);
         $this->app->bind(abstract: MessengerProvider::class, concrete: TelegramMessengerProvider::class);
         $this->app->bind(abstract: SocialIdentityProvider::class, concrete: SocialiteIdentityProvider::class);
+        $this->app->bind(abstract: StockImageProvider::class, concrete: PixabayStockImageProvider::class);
     }
 
     /**

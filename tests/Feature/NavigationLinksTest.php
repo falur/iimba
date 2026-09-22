@@ -100,6 +100,13 @@ test('каждая ссылка на маршрут приложения нес�
                 continue;
             }
 
+            // Редактор изображений держит на странице приложение Vue во весь
+            // экран и живёт под собственным макетом: переход без перезагрузки
+            // оставил бы холст в памяти со слушателями окна.
+            if (str_contains($tag, "route('image-editor'")) {
+                continue;
+            }
+
             if (! str_contains($tag, 'wire:navigate')) {
                 $forgotten[] = $template->getRelativePathname().': '.$tag;
             }
