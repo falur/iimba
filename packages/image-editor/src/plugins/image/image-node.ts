@@ -1,6 +1,7 @@
 import Konva from 'konva';
 import type { ImageObjectData } from './image-object';
 import { applyImageColors, parseImageAppearance } from './appearance';
+import { crossOriginSource } from './cross-origin';
 import { imageMaskPath } from './masks';
 
 export class ImageNode extends Konva.Image {
@@ -42,7 +43,7 @@ export class ImageNode extends Konva.Image {
                         'Изображение не загрузилось. Проверьте ссылку или выберите другой файл.',
                     );
             };
-            element.src = data.src;
+            element.src = crossOriginSource(data.src, data.isCrossOrigin);
         } else this.paint();
     }
     private paint(): void {
