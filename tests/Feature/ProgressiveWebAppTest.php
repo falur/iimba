@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use App\Support\MiniAppSession;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Vite;
 
 /**
@@ -233,9 +234,11 @@ test('страницы объявляют отпечаток сборки, ко�
     }
 });
 
-test('шапка кабинета несёт кнопку установки', function (): void {
+test('включённая настройка выводит кнопку установки в шапке кабинета', function (): void {
     // Кнопка сама по себе не видна: разметка приходит скрытой и открывается
     // только там, где браузер предложил установку.
+    Config::set('pwa.install_button', true);
+
     $this->actingAs(User::factory()->create())
         ->get(route('app'))
         ->assertOk()
@@ -243,9 +246,24 @@ test('шапка кабинета несёт кнопку установки', f
         ->assertSee('Установить приложение');
 });
 
+test('по умолчанию кнопки установки в шапке кабинета нет', function (): void {
+    // Умолчание настройки и есть проверяемое поведение: без него выпуск
+    // с этим кодом сразу начал бы предлагать установку всем.
+    expect(config('pwa.install_button'))->toBeFalse();
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('app'))
+        ->assertOk()
+        ->assertDontSee('iimbaInstallButton()', escape: false)
+        ->assertDontSee('Установить приложение');
+});
+
 test('в сеансе встроенного приложения Telegram кнопки установки нет', function (): void {
     // Приложением человеку служит сам Telegram: устанавливать сайт из его окна
-    // некуда, и браузерного приглашения там не бывает.
+    // некуда, и браузерного приглашения там не бывает. Настройка включена
+    // намеренно: иначе кнопку убирало бы умолчание, а не раскладка.
+    Config::set('pwa.install_button', true);
+
     $this->actingAs(User::factory()->create())
         ->withSession([MiniAppSession::FLAG_KEY => true])
         ->get(route('app'))
