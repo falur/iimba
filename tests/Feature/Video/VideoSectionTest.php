@@ -12,6 +12,7 @@ use App\Models\ImageGeneration;
 use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -45,8 +46,11 @@ test('чужая генерация не открывается', function (): v
 
     $this->actingAs(User::factory()->create());
 
-    loadDeferredPage(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
-        ->assertNotFound();
+    // Владельца проверяет маршрут, поэтому отказ приходит первым ответом:
+    // догрузка отложенной страницы показала бы его уже пустым скелетоном.
+    $this->get(route(name: 'videos.show', parameters: ['generation' => $generation->id]))
+        ->assertNotFound()
+        ->assertDontSee('Страница загружается');
 });
 
 test('смена режима начинает форму заново и меняет набор моделей', function (): void {
@@ -140,6 +144,29 @@ test('готовая генерация отменяется и удаляетс
     expect($queued->refresh()->status)->toBe(MediaGenerationStatus::Cancelled)
         ->and(VideoGeneration::query()->whereKey($succeeded->id)->exists())->toBeFalse()
         ->and(VideoGeneration::query()->withTrashed()->whereKey($succeeded->id)->exists())->toBeTrue();
+});
+
+test('удаление генерации, названной в адресе, уводит в раздел', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $generation = VideoGeneration::factory()->for($user)->succeeded()->create();
+
+    // Адрес страницы живёт в снимке компонента: оставь его — и следующий
+    // запрос Livewire разобрал бы его заново и не нашёл удалённой записи.
+    Livewire::actingAs($user)
+        ->test(Videos::class, ['generation' => $generation])
+        ->assertSet('pathGenerationId', $generation->id)
+        ->call('deleteGeneration', $generation->id)
+        ->assertRedirect(route('videos.index'));
+});
+
+test('удаление из истории раздела никуда не уводит', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $generation = VideoGeneration::factory()->for($user)->succeeded()->create();
+
+    Livewire::actingAs($user)
+        ->test(Videos::class)
+        ->call('deleteGeneration', $generation->id)
+        ->assertNoRedirect();
 });
 
 test('готовый ролик отправляется на изменение', function (): void {
@@ -302,4 +329,27 @@ test('пустой промпт не отправляет подтвержден
         ->assertHasErrors('prompt')
         ->assertNotDispatched('video-generation-started')
         ->assertNotDispatched('ts-ui:toast');
+});
+
+test('история видео разбита на страницы и прежние генерации доступны переходом', function (): void {
+    $user = User::factory()->create();
+    $model = VideoModel::factory()->create();
+
+    VideoGeneration::factory()
+        ->count(25)
+        ->for($user)
+        ->for($model, 'videoModel')
+        ->sequence(fn (Sequence $sequence): array => [
+            'prompt' => 'Генерация номер '.$sequence->index,
+        ])
+        ->create();
+
+    $this->actingAs($user);
+
+    Livewire::test(Videos::class)
+        ->assertSee('Генерация номер 24')
+        ->assertDontSee('Генерация номер 0')
+        ->call('gotoPage', 2)
+        ->assertSee('Генерация номер 0')
+        ->assertDontSee('Генерация номер 24');
 });

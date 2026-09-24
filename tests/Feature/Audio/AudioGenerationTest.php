@@ -58,7 +58,7 @@ function fakeAudioQueueResponses(
         'queue.fal.test/*' => $submitFails
             ? Http::response(['detail' => 'bad request'], 422)
             : Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => Http::response('содержимое-звука'),
+        'storage.fal.test/*' => Http::response(audioBytes()),
     ]);
 }
 

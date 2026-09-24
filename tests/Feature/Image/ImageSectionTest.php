@@ -13,6 +13,7 @@ use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -367,6 +368,31 @@ test('удаление убирает генерацию из истории в�
         ->and($generation->refresh()->resultImages())->toBeEmpty();
 });
 
+test('удаление генерации, названной в адресе, уводит в раздел', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
+
+    // Адрес страницы живёт в снимке компонента: оставь его — и следующий
+    // запрос Livewire разобрал бы его заново и не нашёл удалённой записи.
+    Livewire::actingAs($user)->test(Images::class, ['generation' => $generation])
+        ->assertSet('pathGenerationId', $generation->id)
+        ->call('deleteGeneration', $generation->id)
+        ->assertRedirect(route('images.index'));
+});
+
+test('удаление из истории раздела никуда не уводит', function (): void {
+    fakeSectionProvider();
+
+    $user = imageSectionUser();
+    $generation = completeGeneration(ImageGeneration::factory()->create(['user_id' => $user->id]));
+
+    Livewire::actingAs($user)->test(Images::class)
+        ->call('deleteGeneration', $generation->id)
+        ->assertNoRedirect();
+});
+
 test('чужая генерация отвечает 404', function (): void {
     $user = imageSectionUser();
     $stranger = User::factory()->create(['consent_at' => now()]);
@@ -374,7 +400,11 @@ test('чужая генерация отвечает 404', function (): void {
 
     $this->actingAs($user);
 
-    loadDeferredPage(route('images.show', ['generation' => $foreign->id]))->assertNotFound();
+    // Владельца проверяет маршрут, поэтому отказ приходит первым ответом:
+    // догрузка отложенной страницы показала бы его уже пустым скелетоном.
+    $this->get(route('images.show', ['generation' => $foreign->id]))
+        ->assertNotFound()
+        ->assertDontSee('Страница загружается');
 
     Livewire::actingAs($user)->test(Images::class)
         ->call('openGeneration', $foreign->id)
@@ -410,4 +440,27 @@ test('списание за генерацию в истории операци�
 
     expect(deferredPageHtml(route('transactions')))
         ->toContain(route('images.show', ['generation' => $generation->id]));
+});
+
+test('история изображений разбита на страницы и прежние генерации доступны переходом', function (): void {
+    $user = User::factory()->create();
+    $model = ImageModel::factory()->create();
+
+    ImageGeneration::factory()
+        ->count(25)
+        ->for($user)
+        ->for($model, 'imageModel')
+        ->sequence(fn (Sequence $sequence): array => [
+            'prompt' => 'Генерация номер '.$sequence->index,
+        ])
+        ->create();
+
+    $this->actingAs($user);
+
+    Livewire::test(Images::class)
+        ->assertSee('Генерация номер 24')
+        ->assertDontSee('Генерация номер 0')
+        ->call('gotoPage', 2)
+        ->assertSee('Генерация номер 0')
+        ->assertDontSee('Генерация номер 24');
 });

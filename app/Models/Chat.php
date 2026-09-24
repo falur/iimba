@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Contracts\BelongsToUser;
 use Carbon\CarbonImmutable;
 use Database\Factories\ChatFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -41,7 +42,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'context_depth',
     'last_message_at',
 ])]
-final class Chat extends Model
+final class Chat extends Model implements BelongsToUser
 {
     /** @use HasFactory<ChatFactory> */
     use HasFactory, SoftDeletes;

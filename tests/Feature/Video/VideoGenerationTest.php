@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Video\CancelVideoGeneration;
 use App\Actions\Video\CompleteVideoGeneration;
 use App\Actions\Video\DeleteVideoGeneration;
@@ -80,7 +81,7 @@ function fakeVideoQueueResponses(
             : Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
         'storage.fal.test/*' => $storageFails
             ? Http::response('', 500)
-            : Http::response('содержимое-ролика'),
+            : Http::response(videoBytes()),
     ]);
 }
 
@@ -160,7 +161,7 @@ function fakeVideoConnectionFailure(string $step, ?int $failures = null): void
             ? $fail
             : Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
         'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => $step === 'скачивание' ? $fail : Http::response('содержимое-ролика'),
+        'storage.fal.test/*' => $step === 'скачивание' ? $fail : Http::response(videoBytes()),
     ]);
 }
 
@@ -548,6 +549,72 @@ test('удаление убирает файлы, оставляя запись 
         ->and($deleted->balanceOperations()->count())->toBeGreaterThan(0);
 });
 
+test('расширение файла результата берётся из содержимого, а не из адреса провайдера', function (): void {
+    // Адрес обещает webm, а отдан mp4: под именем файла ролик скачивает
+    // пользователь, и его же наследует копия исходного файла.
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.webm']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response(videoBytes()),
+    ]);
+
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+    app(CompleteVideoGeneration::class)->handle($generation->id);
+
+    $media = $generation->refresh()->getMedia(VideoGeneration::RESULT_COLLECTION)->first();
+
+    expect($media?->file_name)->toBe('result.mp4')
+        ->and($media?->mime_type)->toBe('video/mp4');
+});
+
+test('незнакомый тип файла результата оставляет запасное расширение', function (): void {
+    // Настоящий ролик в контейнере, которого приложение не знает: формата оно
+    // не обещает, поэтому готового результата пользователь не теряет.
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.webm']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response(videoBytes(format: 'flv')),
+    ]);
+
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+    app(CompleteVideoGeneration::class)->handle($generation->id);
+
+    expect($generation->refresh()->getMedia(VideoGeneration::RESULT_COLLECTION)->first()?->file_name)
+        ->toBe('result.mp4');
+});
+
+test('файл результата, роликом не являющийся, не сохраняется и удержание возвращается целиком', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['video' => ['url' => 'https://storage.fal.test/result.mp4']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response(str_repeat('вовсе не ролик ', 100)),
+    ]);
+
+    $generation = queuedVideoGeneration();
+    $user = $generation->user;
+    $temporaryFiles = temporaryVideoFilesCount();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+    app(CompleteVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->getMedia(VideoGeneration::RESULT_COLLECTION))->toBeEmpty()
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000)
+        ->and(videoBalanceMatchesJournal($user))->toBeTrue()
+        ->and(temporaryVideoFilesCount())->toBe($temporaryFiles);
+});
+
 test('повторное завершение дважды не списывает', function (): void {
     fakeVideoQueueResponses();
 
@@ -589,4 +656,29 @@ test('занятая блокировка завершения заставля�
 
     expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Running)
         ->and($generation->getMedia(VideoGeneration::RESULT_COLLECTION))->toBeEmpty();
+});
+
+test('генерация со снятым по сроку удержанием не доводится до списания', function (): void {
+    fakeVideoQueueResponses();
+
+    $generation = queuedVideoGeneration();
+
+    app(RunVideoGeneration::class)->handle($generation->id);
+
+    BalanceOperation::query()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Hold)
+        ->where(column: 'status', operator: '=', value: BalanceOperationStatus::Active)
+        ->update(['expires_at' => now()->subMinute()]);
+
+    expect(app(CloseExpiredHolds::class)->handle())->toBe(1);
+
+    app(CompleteVideoGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(1_000_000)
+        ->and(videoBalanceMatchesJournal($generation->user))->toBeTrue();
 });

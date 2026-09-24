@@ -31,7 +31,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * Задача выполнения: отправляет запрос провайдеру, сохраняет идентификаторы
  * запроса и ставит задачу опроса. Запись читается по идентификатору и берётся
  * под блокировкой — генерация, отменённая до старта, запроса провайдеру
- * не отправляет, а исчезнувшая завершает задачу молча.
+ * не отправляет, а исчезнувшая завершает задачу молча. Генерация, удержание
+ * под которую уже снято по истечении срока, провайдеру тоже не уходит:
+ * платить за работу, которую пользователю не выставить, незачем.
  *
  * Имена полей запрос берёт из записи каталога: основной текст, запись,
  * текст песни, голос и длительность у аудио-моделей называются по-разному,
@@ -82,6 +84,15 @@ final class RunAudioGeneration
             return;
         }
 
+        if ($generation->hasReleasedHold()) {
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::HoldExpired,
+            );
+
+            return;
+        }
+
         $submission = $this->mediaProvider->submitGeneration($this->providerRequest($generation));
 
         if (! $submission->isSubmitted || $submission->requestId === null) {
@@ -129,6 +140,10 @@ final class RunAudioGeneration
      * Запрос к провайдеру: основной текст своим полем, содержимое загруженной
      * записи своим и значения остальных полей. Ничего, что связывало бы
      * запрос с пользователем, в него не входит.
+     *
+     * Часть моделей содержимого внутри запроса не принимает — им файл уходит
+     * загрузкой в хранилище провайдера. Это свойство модели, и объявляет его
+     * перечень приложения: схема входа такого не сообщает.
      */
     private function providerRequest(AudioGeneration $generation): MediaGenerationRequestData
     {
@@ -142,6 +157,7 @@ final class RunAudioGeneration
             sourceFileField: $generation->audioModel->source_file_field,
             promptField: $promptField ?? MediaGenerationRequestData::DEFAULT_PROMPT_FIELD,
             preparation: $this->preparationStep($generation),
+            uploadsSourceFile: $this->priceRules->uploadsSourceFileOf($generation->audioModel->model_code),
         );
     }
 
@@ -304,6 +320,7 @@ final class RunAudioGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

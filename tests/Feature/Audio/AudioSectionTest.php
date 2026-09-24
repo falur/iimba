@@ -9,6 +9,7 @@ use App\Models\AudioGeneration;
 use App\Models\AudioModel;
 use App\Models\AudioVoice;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Http\Testing\File as TestingFile;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
@@ -55,8 +56,11 @@ test('чужая генерация не открывается', function (): v
 
     $this->actingAs(User::factory()->create());
 
-    loadDeferredPage(route(name: 'audio.show', parameters: ['generation' => $generation->id]))
-        ->assertNotFound();
+    // Владельца проверяет маршрут, поэтому отказ приходит первым ответом:
+    // догрузка отложенной страницы показала бы его уже пустым скелетоном.
+    $this->get(route(name: 'audio.show', parameters: ['generation' => $generation->id]))
+        ->assertNotFound()
+        ->assertDontSee('Страница загружается');
 });
 
 test('своя генерация открывается со своими деталями', function (): void {
@@ -227,6 +231,31 @@ test('пустой текст генерацию не запускает', funct
     expect(AudioGeneration::query()->count())->toBe(0);
 });
 
+test('отказ по пустому тексту называет поле так, как оно подписано в форме', function (
+    AudioKind $kind,
+    string $message,
+): void {
+    match ($kind) {
+        AudioKind::Music => AudioModel::factory()->music()->create(),
+        AudioKind::VideoSound => AudioModel::factory()->videoSound()->create(['requires_prompt' => true]),
+        default => sectionSpeechVoice(),
+    };
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', $kind->value)
+        ->set('prompt', '')
+        ->call('startGeneration')
+        ->assertHasErrors(['prompt' => 'required'])
+        ->assertSeeText($message);
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+})->with([
+    'озвучка' => [AudioKind::Speech, 'Поле текст для озвучки обязательно для заполнения.'],
+    'музыка' => [AudioKind::Music, 'Поле описание звучания обязательно для заполнения.'],
+    'звук к видео' => [AudioKind::VideoSound, 'Поле подсказка к звуку обязательно для заполнения.'],
+]);
+
 test('нехватка средств показывает недостающую сумму', function (): void {
     sectionSpeechVoice();
 
@@ -377,6 +406,70 @@ test('генерацию можно удалить из истории', functio
 
     expect(AudioGeneration::query()->whereKey($generation->id)->exists())->toBeFalse()
         ->and(AudioGeneration::withTrashed()->whereKey($generation->id)->exists())->toBeTrue();
+});
+
+test('удаление генерации, названной в адресе, уводит в раздел', function (): void {
+    $user = User::factory()->create();
+    $generation = AudioGeneration::factory()->for($user)->succeeded()->create();
+
+    // Адрес страницы живёт в снимке компонента: оставь его — и следующий
+    // запрос Livewire разобрал бы его заново и не нашёл удалённой записи.
+    Livewire::actingAs($user)
+        ->test(Audios::class, ['generation' => $generation])
+        ->assertSet('pathGenerationId', $generation->id)
+        ->call('deleteGeneration', $generation->id)
+        ->assertSet('showGeneration', false)
+        ->assertRedirect(route('audio.index'));
+});
+
+test('удаление другой генерации со страницы генерации из раздела не уводит', function (): void {
+    $user = User::factory()->create();
+    $opened = AudioGeneration::factory()->for($user)->succeeded()->create();
+    $other = AudioGeneration::factory()->for($user)->succeeded()->create();
+
+    Livewire::actingAs($user)
+        ->test(Audios::class, ['generation' => $opened])
+        ->call('deleteGeneration', $other->id)
+        ->assertNoRedirect();
+});
+
+test('удаление из истории раздела никуда не уводит', function (): void {
+    $user = User::factory()->create();
+    $generation = AudioGeneration::factory()->for($user)->succeeded()->create();
+
+    Livewire::actingAs($user)
+        ->test(Audios::class)
+        ->assertSet('pathGenerationId', null)
+        ->call('deleteGeneration', $generation->id)
+        ->assertNoRedirect();
+});
+
+test('счётчик знаков склоняет слово по числу', function (int $characters, string $counter): void {
+    $voice = sectionSpeechVoice();
+    $voice->audioModel->max_prompt_characters = null;
+    $voice->audioModel->save();
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->set('prompt', str_repeat(string: 'а', times: $characters))
+        ->assertSeeText($counter);
+})->with([
+    'один знак' => [1, '1 знак'],
+    'два знака' => [2, '2 знака'],
+    'пять знаков' => [5, '5 знаков'],
+    'двадцать один знак' => [21, '21 знак'],
+    'сто одиннадцать знаков' => [111, '111 знаков'],
+]);
+
+test('счётчик знаков с пределом склоняет слово по самому пределу', function (): void {
+    $voice = sectionSpeechVoice();
+    $voice->audioModel->max_prompt_characters = 502;
+    $voice->audioModel->save();
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->set('prompt', 'а')
+        ->assertSeeText('1/502 знака');
 });
 
 test('действие над чужой генерацией отвечает отказом', function (string $action): void {
@@ -577,4 +670,116 @@ test('карточка расшифровки показывает текст с
         ->assertSee('Расшифровка')
         ->assertSee('Исходный файл')
         ->assertDontSee('Скачать');
+});
+
+test('история разбита на страницы и прежние генерации доступны переходом', function (): void {
+    $user = User::factory()->create();
+    $model = AudioModel::factory()->create();
+
+    $generations = AudioGeneration::factory()
+        ->count(25)
+        ->for($user)
+        ->for($model, 'audioModel')
+        ->sequence(fn (Sequence $sequence): array => [
+            'prompt' => 'Генерация номер '.$sequence->index,
+        ])
+        ->create();
+
+    $oldest = $generations->first();
+
+    $this->actingAs($user);
+
+    Livewire::test(Audios::class)
+        ->assertSee('Генерация номер 24')
+        ->assertDontSee('Генерация номер 0')
+        ->assertSeeHtml('Постраничная навигация')
+        ->call('gotoPage', 2)
+        ->assertSee('Генерация номер 0')
+        ->assertDontSee('Генерация номер 24');
+
+    expect($oldest->prompt)->toBe('Генерация номер 0');
+});
+
+test('незавершённая генерация на прежней странице держит опрос страницы', function (): void {
+    $user = User::factory()->create();
+    $model = AudioModel::factory()->create();
+
+    AudioGeneration::factory()
+        ->count(21)
+        ->for($user)
+        ->for($model, 'audioModel')
+        ->create(['status' => MediaGenerationStatus::Succeeded]);
+
+    AudioGeneration::factory()
+        ->for($user)
+        ->for($model, 'audioModel')
+        ->create(['status' => MediaGenerationStatus::Queued, 'created_at' => now()->subDay()]);
+
+    $this->actingAs($user);
+
+    // Опрос страницы включает сама разметка: незавершённая генерация не обязана
+    // попасть на открытую страницу, чтобы за ней следили.
+    Livewire::test(Audios::class)->assertSeeHtml('wire:poll.5s');
+});
+
+test('у отменённой и отказавшей генерации подпись говорит о возврате, а не об удержании', function (): void {
+    $user = User::factory()->create();
+    $model = AudioModel::factory()->create();
+
+    AudioGeneration::factory()->for($user)->for($model, 'audioModel')->create([
+        'status' => MediaGenerationStatus::Cancelled,
+        'held_amount' => 12_00,
+        'charged_amount' => null,
+        'finished_at' => now(),
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test(Audios::class)
+        ->assertSee('Возвращено')
+        ->assertDontSee('Удержано');
+});
+
+test('модель, которой нужен текст песни, без него запуск не принимает', function (): void {
+    AudioModel::factory()->music()->create([
+        'requires_lyrics' => true,
+        'markup_percent' => 100,
+        'provider_unit_price' => 20_000,
+    ]);
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->set('prompt', 'спокойный эмбиент')
+        ->call('startGeneration')
+        ->assertHasErrors(['lyrics' => 'required']);
+
+    expect(AudioGeneration::query()->count())->toBe(0);
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->set('prompt', 'спокойный эмбиент')
+        ->set('lyrics', 'первая строчка')
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    expect(AudioGeneration::query()->count())->toBe(1);
+});
+
+test('модель, которой текст песни необязателен, без него запускается', function (): void {
+    AudioModel::factory()->music()->create([
+        'markup_percent' => 100,
+        'provider_unit_price' => 20_000,
+    ]);
+
+    $this->actingAs(User::factory()->create(['balance' => 1_000_000]));
+
+    Livewire::test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->set('prompt', 'спокойный эмбиент')
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    expect(AudioGeneration::query()->count())->toBe(1);
 });

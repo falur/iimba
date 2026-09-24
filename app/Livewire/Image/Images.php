@@ -16,6 +16,7 @@ use App\Data\Image\ImageModelOptionData;
 use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationMode;
 use App\Enums\MediaGenerationRefusalReason;
+use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
@@ -23,15 +24,17 @@ use App\Support\ImageSizeCalculator;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Livewire\WithPagination;
 use TallStackUi\Traits\Interactions;
 
 /**
@@ -45,9 +48,26 @@ final class Images extends Component
 {
     use Interactions;
     use WithFileUploads;
+    use WithPagination;
+
+    /**
+     * Сколько генераций показывает одна страница истории. Столько же
+     * показывает страница истории транзакций: одна мера на всё приложение.
+     */
+    private const int GENERATIONS_PER_PAGE = 20;
 
     /** Открытая генерация; `null` — раздел без деталей. */
     public ?int $generationId = null;
+
+    /**
+     * Генерация, названная в адресе страницы. Её удаление уводит
+     * пользователя в раздел: адрес остаётся в снимке компонента на весь
+     * срок жизни страницы, и следующий же запрос Livewire разобрал бы
+     * его заново и не нашёл удалённой записи. Значение заполняет только
+     * сервер — менять его из браузера нельзя.
+     */
+    #[Locked]
+    public ?int $pathGenerationId = null;
 
     public bool $showGeneration = false;
 
@@ -111,6 +131,7 @@ final class Images extends Component
         }
 
         $this->generationId = $generation->id;
+        $this->pathGenerationId = $generation->id;
         $this->showGeneration = true;
     }
 
@@ -179,19 +200,21 @@ final class Images extends Component
     }
 
     /**
-     * История генераций пользователя: свежие сверху.
+     * История генераций пользователя: свежие сверху, страницами. Показываются
+     * все генерации, а не последние несколько десятков: собственный адрес
+     * прежней генерации пользователю взять неоткуда, и без перехода
+     * по страницам она пропадала бы из приложения совсем.
      *
-     * @return Collection<int, ImageGeneration>
+     * @return LengthAwarePaginator<int, ImageGeneration>
      */
     #[Computed]
-    public function generations(): Collection
+    public function generations(): LengthAwarePaginator
     {
         return ImageGeneration::query()
             ->with(['imageModel', 'media'])
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->orderByDesc('id')
-            ->limit(60)
-            ->get();
+            ->paginate(self::GENERATIONS_PER_PAGE);
     }
 
     #[Computed]
@@ -257,9 +280,10 @@ final class Images extends Component
     #[Computed]
     public function hasPendingGenerations(): bool
     {
-        return $this->generations()->contains(
-            static fn (ImageGeneration $generation): bool => $generation->isPending(),
-        );
+        return ImageGeneration::query()
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->whereIn(column: 'status', values: MediaGenerationStatus::pending())
+            ->exists();
     }
 
     /**
@@ -344,6 +368,8 @@ final class Images extends Component
         $this->dispatch('image-generation-started', generationId: $result->generationId);
         $this->toast()->success('Генерация запущена')->send();
 
+        $this->resetPage();
+
         unset($this->generations, $this->hasPendingGenerations);
     }
 
@@ -364,6 +390,12 @@ final class Images extends Component
     /**
      * Удаление генерации: из истории она исчезает вместе с файлами,
      * а списание в журнале остаётся.
+     *
+     * Удалённая генерация, названная в адресе страницы, уводит пользователя
+     * в раздел. Адрес страницы лежит в снимке компонента и уходит с каждым
+     * запросом Livewire: тот разбирает его заново, а привязка не находит
+     * удалённой записи — и на любое следующее действие страница получала бы
+     * «не найдено» вместо ответа компонента.
      */
     public function deleteGeneration(int $generationId, DeleteImageGeneration $deleteImageGeneration): void
     {
@@ -375,6 +407,10 @@ final class Images extends Component
         }
 
         unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations);
+
+        if ($this->pathGenerationId === $generationId) {
+            $this->redirect(url: route('images.index'), navigate: true);
+        }
     }
 
     /**

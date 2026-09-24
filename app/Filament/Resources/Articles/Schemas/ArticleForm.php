@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Articles\Schemas;
 
+use App\Actions\Article\ArticleImageRejectedException;
 use App\Actions\Article\BuildArticleSlug;
 use App\Data\Article\ArticleData;
+use App\Filament\Forms\Components\ArticleImageUpload;
+use App\Filament\Forms\Components\MarkdownEditorWithAttachmentNotice;
 use App\Models\Article;
 use App\Support\ArticleAttachments;
-use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Str;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 class ArticleForm
 {
@@ -54,27 +57,123 @@ class ArticleForm
                     ->rows(3)
                     ->helperText('Виден в плитке раздела, не длиннее 500 знаков.'),
 
-                FileUpload::make('preview_image_path')
+                ArticleImageUpload::make('preview_image_path')
                     ->label('Картинка предпоказа')
                     ->required()
-                    ->image()
+                    ->acceptedFileTypes(array_keys(ArticleAttachments::ALLOWED_TYPES))
+                    ->maxSize(self::maxKilobytes())
+                    ->getUploadedFileNameForStorageUsing(
+                        static fn (TemporaryUploadedFile $file, ArticleAttachments $attachments): string => self::attachmentFileName(file: $file, attachments: $attachments),
+                    )
                     ->disk(fn (ArticleAttachments $attachments): string => $attachments->diskName())
                     ->directory(ArticleAttachments::DIRECTORY)
                     ->visibility('public')
-                    ->helperText('Обязательна: без неё записка не сохраняется.'),
+                    ->helperText(self::attachmentNotice('Обязательна: без неё записка не сохраняется.')),
 
-                MarkdownEditor::make('body')
+                MarkdownEditorWithAttachmentNotice::make('body')
                     ->label('Полный текст')
                     ->required()
                     ->fileAttachmentsDisk(fn (ArticleAttachments $attachments): string => $attachments->diskName())
                     ->fileAttachmentsDirectory(ArticleAttachments::DIRECTORY)
+                    ->fileAttachmentsAcceptedFileTypes(array_keys(ArticleAttachments::ALLOWED_TYPES))
+                    ->fileAttachmentsMaxSize(self::maxKilobytes())
+                    ->saveUploadedFileAttachmentUsing(
+                        static fn (TemporaryUploadedFile $file, ArticleAttachments $attachments): string => self::storeAttachment(file: $file, attachments: $attachments),
+                    )
                     ->columnSpanFull()
-                    ->helperText('Разметка Markdown. Вставленные изображения переезжают к записке при сохранении.'),
+                    ->helperText(self::attachmentNotice('Разметка Markdown. Вставленные изображения переезжают к записке при сохранении.')),
 
                 Toggle::make('is_published')
                     ->label('Опубликована')
                     ->helperText('Снятый признак возвращает записку в черновики и убирает её из публичного раздела.'),
             ]);
+    }
+
+    /**
+     * Потолок размера вложения в килобайтах: правилами Laravel размер файла
+     * задаётся только так.
+     */
+    private static function maxKilobytes(): int
+    {
+        return intdiv(num1: ArticleAttachments::MAX_BYTES, num2: 1024);
+    }
+
+    /**
+     * Подсказка поля: своё пояснение и общее правило приёма. Перечень форматов
+     * и потолок размера берутся у самого каталога вложений, а не повторяются
+     * строкой: подсказка, разошедшаяся с правилом, обещает пользователю не то,
+     * что приём выполняет.
+     */
+    private static function attachmentNotice(string $explanation): string
+    {
+        return sprintf(
+            '%s Принимаются %s до %d МБ.',
+            $explanation,
+            ArticleAttachments::allowedFormats(),
+            intdiv(num1: ArticleAttachments::MAX_BYTES, num2: 1024 * 1024),
+        );
+    }
+
+    /**
+     * Байты вложения. Читаются они и ради типа, и ради самого сохранения:
+     * тип вложения приложение определяет по содержимому.
+     */
+    private static function attachmentContents(TemporaryUploadedFile $file): string
+    {
+        $contents = $file->get();
+
+        if (! is_string($contents)) {
+            throw ArticleImageRejectedException::make('Картинка не читается.');
+        }
+
+        return $contents;
+    }
+
+    /**
+     * Расширение вложения по его содержимому. Расширение клиента
+     * не переносится: оно приходит вместе с файлом и типу ничего не обещает,
+     * а каталог вложений раздаётся публично. Спрашивается тут тот же каталог,
+     * что и у прочих дверей, — средства формы про тип не спрашиваются нигде.
+     */
+    private static function attachmentExtension(string $contents, ArticleAttachments $attachments): string
+    {
+        $extension = $attachments->extensionForContents($contents);
+
+        if ($extension === null) {
+            throw ArticleImageRejectedException::make(sprintf(
+                'Такой тип картинки не принимается. Допустимы %s.',
+                ArticleAttachments::allowedFormats(),
+            ));
+        }
+
+        return $extension;
+    }
+
+    /**
+     * Имя, под которым вложение ложится во временный каталог: то же, что даёт
+     * приём картинки от AI-клиента, — случайный идентификатор и расширение
+     * из закрытого перечня.
+     */
+    private static function attachmentFileName(TemporaryUploadedFile $file, ArticleAttachments $attachments): string
+    {
+        $extension = self::attachmentExtension(contents: self::attachmentContents($file), attachments: $attachments);
+
+        return Str::uuid()->toString().'.'.$extension;
+    }
+
+    /**
+     * Картинка, вставленная в редакторе, ложится во временный каталог тем же
+     * путём, что и принятая от AI-клиента: одна дверь в каталог — одно правило
+     * имени и расширения.
+     */
+    private static function storeAttachment(TemporaryUploadedFile $file, ArticleAttachments $attachments): string
+    {
+        $contents = self::attachmentContents($file);
+
+        return $attachments->store(
+            contents: $contents,
+            extension: self::attachmentExtension(contents: $contents, attachments: $attachments),
+        );
     }
 
     /**

@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Audio\StartAudioGeneration;
 use App\Data\Audio\AudioGenerationRequestData;
 use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
@@ -16,6 +18,8 @@ use App\Models\AudioModel;
 use App\Models\BalanceOperation;
 use App\Models\User;
 use App\Models\VideoGeneration;
+use App\Support\Money;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Config;
@@ -153,7 +157,11 @@ test('исходным файлом служит своя готовая ген�
         ->and($generation->duration_seconds)->toBe(20)
         ->and($generation->held_amount)->toBe(40_00)
         ->and($copied)->not->toBeNull()
-        ->and($copied?->id)->not->toBe($source->resultAudio()?->id);
+        ->and($copied?->id)->not->toBe($source->resultAudio()?->id)
+        // Копия называется исходным файлом этой генерации, а не результатом той,
+        // из которой она взята: имя `result.mp3` говорило бы о файле не то.
+        ->and($copied?->file_name)->toBe('source.mp3')
+        ->and($source->resultAudio()?->file_name)->toBe('result.mp3');
 });
 
 test('удаление исходной генерации новую генерацию не ломает', function (): void {
@@ -496,4 +504,144 @@ test('выбранный из истории файл читается один 
         callback: static fn (PendingProcess $process): bool => is_array($process->command) && $process->command[0] === 'ffprobe',
         times: 1,
     );
+});
+
+test('заказанная длительность не доходит до генерации на исходном файле', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    // Схема провайдера поле длительности у такой модели объявляет, но в цену
+    // и в запрос идёт длительность самого файла.
+    $model = audioEditModel();
+    $model->duration_field = 'seconds_total';
+    $model->duration_unit = AudioDurationUnit::Seconds;
+    $model->duration_min = 1;
+    $model->duration_max = 380;
+    $model->save();
+
+    $source = finishedAudioGeneration(user: $user, seconds: 20);
+
+    Livewire::actingAs($user)
+        ->test(Audios::class)
+        ->call('setKind', $model->kind->value)
+        ->assertSet('audioModelId', $model->id)
+        ->call('selectSource', $source->id)
+        ->set('prompt', 'сделай трек спокойнее')
+        ->set('durationSeconds', 300)
+        ->call('startGeneration')
+        ->assertHasNoErrors();
+
+    $started = AudioGeneration::query()->where(column: 'audio_model_id', operator: '=', value: $model->id)->firstOrFail();
+
+    expect($started->duration_seconds)->toBe(20);
+});
+
+test('исходный файл модели, не берущей содержимое, уходит провайдеру ссылкой на его хранилище', function (): void {
+    Config::set('fal.storage_url', 'https://rest.fal.test');
+    Config::set('fal.audio_models', [
+        'fal-ai/upload-test' => [
+            'kind' => 'audio_edit',
+            'operation' => 'rework',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'uploads_source_file' => true,
+        ],
+    ]);
+
+    Http::fake([
+        'rest.fal.test/*' => Http::response([
+            'file_url' => 'https://cdn.fal.test/files/source.mp3',
+            'upload_url' => 'https://cdn.fal.test/upload/signed-1',
+        ]),
+        'cdn.fal.test/upload/*' => Http::response(status: 200),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-upload', 'status' => 'IN_QUEUE']),
+    ]);
+
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $model = audioEditModel();
+    $model->model_code = 'fal-ai/upload-test';
+    $model->save();
+
+    $result = app(StartAudioGeneration::class)->handle(
+        user: $user,
+        request: new AudioGenerationRequestData(
+            audioModelId: $model->id,
+            prompt: 'сделай трек спокойнее',
+            sourceFile: sourceUpload(10),
+        ),
+    );
+
+    app(RunAudioGeneration::class)->handle((int) $result->generationId);
+
+    Http::assertSent(fn (Request $request): bool => str_contains(haystack: $request->url(), needle: 'queue.fal.test')
+        && $request[$model->source_file_field?->value] === 'https://cdn.fal.test/files/source.mp3');
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://cdn.fal.test/upload/signed-1'
+        && $request->method() === 'PUT');
+});
+
+test('файл длиннее предела модели объясняется одной фразой и цены рядом не показывает', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $model = AudioModel::factory()->videoSound()->create([
+        'duration_max' => 10,
+        'markup_percent' => 100,
+        'provider_unit_price' => 100_000,
+    ]);
+
+    $component = Livewire::actingAs($user)
+        ->test(Audios::class)
+        ->call('setKind', $model->kind->value)
+        ->set('prompt', 'подсказка')
+        ->set('sourceFile', UploadedFile::fake()->createWithContent(
+            name: 'ролик.mp4',
+            content: (string) file_get_contents(sourceMediaFile(seconds: 12, extension: 'mp4')),
+        ))
+        ->call('startGeneration');
+
+    $component->assertHasNoErrors('sourceFile');
+
+    expect($component->instance()->isSourceTooLong())->toBeTrue()
+        ->and($component->instance()->estimatedPrice())->toBeNull()
+        ->and(substr_count(haystack: $component->html(), needle: 'Файл длиннее, чем принимает модель'))->toBe(1)
+        ->and(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('прочитанный файл негодного типа цены рядом с отказом не показывает', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $model = audioEditModel();
+
+    $component = Livewire::actingAs($user)
+        ->test(Audios::class)
+        ->call('setKind', $model->kind->value)
+        ->set('prompt', 'сделай трек спокойнее')
+        ->set('sourceFile', UploadedFile::fake()->createWithContent(
+            name: 'ролик.mp4',
+            content: (string) file_get_contents(sourceMediaFile(seconds: 8, extension: 'mp4')),
+        ))
+        ->call('startGeneration');
+
+    $component->assertHasErrors(['sourceFile' => 'mimes']);
+
+    expect($component->instance()->sourceDurationSeconds())->toBe(8)
+        ->and($component->instance()->estimatedPrice())->toBeNull()
+        ->and($component->html())->not->toContain(Money::format(8 * 100 * 2))
+        ->and(AudioGeneration::query()->count())->toBe(0);
+});
+
+test('нечитаемый файл объясняется одной фразой и цены рядом не показывает', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $model = audioEditModel();
+
+    $component = Livewire::actingAs($user)
+        ->test(Audios::class)
+        ->call('setKind', $model->kind->value)
+        ->set('prompt', 'сделай трек спокойнее')
+        ->set('sourceFile', UploadedFile::fake()->createWithContent(name: 'запись.mp3', content: 'не запись'))
+        ->call('startGeneration');
+
+    $component->assertHasNoErrors('sourceFile');
+
+    expect($component->instance()->isSourceUnreadable())->toBeTrue()
+        ->and($component->instance()->estimatedPrice())->toBeNull()
+        ->and(substr_count(haystack: $component->html(), needle: 'Файл не прочитан'))->toBe(0)
+        ->and(AudioGeneration::query()->count())->toBe(0);
 });

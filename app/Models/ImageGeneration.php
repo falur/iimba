@@ -11,6 +11,7 @@ use App\Enums\ImageGenerationMode;
 use App\Enums\ImageParameter;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationStatus;
+use App\Models\Contracts\BelongsToUser;
 use Carbon\CarbonImmutable;
 use Database\Factories\ImageGenerationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -76,7 +77,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'finished_at',
     'reconciled_at',
 ])]
-final class ImageGeneration extends Model implements HasMedia
+final class ImageGeneration extends Model implements BelongsToUser, HasMedia
 {
     /** @use HasFactory<ImageGenerationFactory> */
     use HasFactory, InteractsWithMedia, SoftDeletes;
@@ -163,6 +164,31 @@ final class ImageGeneration extends Model implements HasMedia
             ->first();
 
         return $hold instanceof BalanceOperation ? $hold : null;
+    }
+
+    /**
+     * Снято ли удержание под эту генерацию до её завершения. Так выглядит
+     * удержание, закрытое фоновой операцией по истечении срока: сама
+     * генерация ещё не завершена, а средства пользователю уже вернулись.
+     * Отмена и отказ закрывают удержание вместе с генерацией, поэтому
+     * у незавершённой записи закрытое удержание означает ровно истёкший срок.
+     */
+    public function hasReleasedHold(): bool
+    {
+        return $this->balanceOperations()
+            ->where(column: 'type', operator: '=', value: BalanceOperationType::Hold)
+            ->where(column: 'status', operator: '=', value: BalanceOperationStatus::Closed)
+            ->exists();
+    }
+
+    /**
+     * Возвращено ли удержание под эту генерацию без списания: так кончаются
+     * отказ и отмена. Пока генерация не завершена, удержание ещё держится,
+     * а у готовой на его месте стоит списание.
+     */
+    public function isHoldReturned(): bool
+    {
+        return $this->charged_amount === null && $this->status->isFinished();
     }
 
     /**

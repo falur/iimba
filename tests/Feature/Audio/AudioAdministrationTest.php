@@ -146,6 +146,24 @@ test('карточка модели расшифровки объясняет у
         ]);
 });
 
+test('карточка модели показывает обязательность основного текста и текста песни', function (): void {
+    $music = AudioModel::factory()->music()->create([
+        'requires_lyrics' => true,
+        'requires_prompt' => true,
+    ]);
+    $speech = AudioModel::factory()->create();
+
+    $administrator = administrator();
+
+    Livewire::actingAs($administrator)
+        ->test(EditAudioModel::class, ['record' => $music->getRouteKey()])
+        ->assertFormSet(['requires_prompt' => true, 'requires_lyrics' => true]);
+
+    Livewire::actingAs($administrator)
+        ->test(EditAudioModel::class, ['record' => $speech->getRouteKey()])
+        ->assertFormSet(['requires_prompt' => false, 'requires_lyrics' => false]);
+});
+
 test('модель аудио не создаётся и не удаляется из панели', function (): void {
     $administrator = administrator();
     $model = AudioModel::factory()->create();

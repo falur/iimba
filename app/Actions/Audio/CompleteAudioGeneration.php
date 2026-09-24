@@ -17,6 +17,7 @@ use App\Integrations\Contracts\MediaProvider;
 use App\Models\AudioGeneration;
 use App\Support\AudioPricing;
 use App\Support\MediaGenerationLock;
+use App\Support\MediaMp3Converter;
 use App\Support\MediaPricing;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Database\ConnectionInterface;
@@ -34,8 +35,10 @@ use Throwable;
  * один и тот же, а расхождение с фактом ловит суточная сверка. Число знаков
  * текста известно точно и тоже записано при запуске.
  *
- * Если удержание к этому моменту уже закрыто по истечении срока, повторное
- * не создаётся: списывается только фактическая стоимость.
+ * Генерация, удержание под которую к этому моменту уже снято по истечении
+ * срока, до результата не доводится: она завершается отказом, а списания
+ * не происходит. Списать после снятого удержания значило бы взять деньги
+ * там, где пользователю уже сказали, что их вернули.
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
  *
@@ -62,6 +65,7 @@ final class CompleteAudioGeneration
         private readonly FailAudioGeneration $failAudioGeneration,
         private readonly ConnectionInterface $connection,
         private readonly MediaGenerationLock $generationLock,
+        private readonly MediaMp3Converter $mp3Converter,
         private readonly Config $config,
     ) {}
 
@@ -109,6 +113,15 @@ final class CompleteAudioGeneration
         }
 
         if ($generation->status->isFinished() || $generation->provider_request_id === null) {
+            return;
+        }
+
+        if ($generation->hasReleasedHold()) {
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::HoldExpired,
+            );
+
             return;
         }
 
@@ -177,7 +190,20 @@ final class CompleteAudioGeneration
             return;
         }
 
-        $this->storeAudio(generation: $generation, path: $download->path);
+        $audioPath = $this->mp3Converter->mp3Of($download->path);
+
+        if ($audioPath === null) {
+            @unlink($download->path);
+
+            $this->failAudioGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::DownloadFailed,
+            );
+
+            return;
+        }
+
+        $this->storeAudio(generation: $generation, path: $audioPath);
         $this->settle($generation);
     }
 
@@ -190,6 +216,10 @@ final class CompleteAudioGeneration
      * Сорвавшееся скачивание любой дорожки оставляет генерацию в выполнении,
      * если связь оборвалась: задача опроса вернётся к ней снова, а уже
      * скачанные временные файлы убираются.
+     *
+     * Каждая дорожка проходит то же приведение к mp3, что и одиночный
+     * результат: под расширением mp3 она уходит в медиатеку и в скачивание,
+     * а формат ответа провайдер выбирает сам.
      *
      * Срок скачивания у всех дорожек общий и равен сроку одного файла
      * результата: завершение идёт внутри задачи опроса, и её срок посчитан
@@ -218,9 +248,7 @@ final class CompleteAudioGeneration
             $download = $this->mediaProvider->downloadFile(url: $file->url, timeoutSeconds: $timeoutSeconds);
 
             if (! $download->isDownloaded || $download->path === null) {
-                foreach ($tracks as $downloaded) {
-                    @unlink($downloaded->path);
-                }
+                $this->discardTracks($tracks);
 
                 if ($download->failureReason?->isConnectionFailure() === true) {
                     return;
@@ -234,14 +262,41 @@ final class CompleteAudioGeneration
                 return;
             }
 
+            $trackPath = $this->mp3Converter->mp3Of($download->path);
+
+            if ($trackPath === null) {
+                @unlink($download->path);
+                $this->discardTracks($tracks);
+
+                $this->failAudioGeneration->handle(
+                    generationId: $generation->id,
+                    reason: MediaGenerationFailureReason::DownloadFailed,
+                );
+
+                return;
+            }
+
             $tracks[] = new AudioTrackFileData(
-                path: $download->path,
+                path: $trackPath,
                 name: $file->name ?? 'track-'.(count($tracks) + 1),
             );
         }
 
         $this->storeTracks(generation: $generation, tracks: $tracks);
         $this->settle($generation);
+    }
+
+    /**
+     * Убрать временные файлы дорожек, которые в медиатеку не попали: иначе
+     * они остались бы во временном каталоге воркера навсегда.
+     *
+     * @param  array<int, AudioTrackFileData>  $tracks
+     */
+    private function discardTracks(array $tracks): void
+    {
+        foreach ($tracks as $track) {
+            @unlink($track->path);
+        }
     }
 
     /**
@@ -256,21 +311,26 @@ final class CompleteAudioGeneration
 
     /**
      * Дорожки в собственной коллекции генерации: у каждой своё имя, и оно
-     * показывается пользователю рядом с плеером. Не прикрепившийся файл
-     * убирается — иначе он остался бы во временном каталоге воркера навсегда.
+     * показывается пользователю рядом с плеером. Имя файла при этом строит
+     * само приложение: ключ ответа провайдера уходит только в показываемое
+     * название, а в имени файла он нёс бы и собственное расширение.
+     *
+     * Не прикрепившиеся файлы убираются — и та дорожка, на которой сорвалось
+     * прикрепление, и все следующие за ней: иначе они остались бы во временном
+     * каталоге воркера навсегда.
      *
      * @param  array<int, AudioTrackFileData>  $tracks
      */
     private function storeTracks(AudioGeneration $generation, array $tracks): void
     {
-        foreach ($tracks as $track) {
+        foreach ($tracks as $index => $track) {
             try {
                 $generation->addMedia($track->path)
-                    ->usingFileName($track->name.'.'.self::RESULT_EXTENSION)
+                    ->usingFileName(AudioTrack::fileNameOf(name: $track->name, position: $index + 1).'.'.self::RESULT_EXTENSION)
                     ->usingName(AudioTrack::titleOf($track->name))
                     ->toMediaCollection(AudioGeneration::TRACKS_COLLECTION);
             } catch (Throwable $exception) {
-                @unlink($track->path);
+                $this->discardTracks(array_slice(array: $tracks, offset: $index));
 
                 throw $exception;
             }
@@ -301,7 +361,9 @@ final class CompleteAudioGeneration
      * Расчёт с пользователем: удержание закрывается, списывается фактическая
      * стоимость по длине текста, длительности, формуле модели и цене
      * провайдера за единицу; у двухступенчатой модели ступени складываются
-     * так же, как при объявлении цены. Наценка берётся сохранённая при запуске:
+     * так же, как при объявлении цены. Число единиц даёт то же правило, что
+     * объявляло цену до запуска, — и заказанную парой чисел работу оно берёт
+     * из самой записи генерации. Наценка берётся сохранённая при запуске:
      * изменённая после запуска, она уже начатую операцию не пересчитывает.
      * Генерация на модели, стоимость которой посчитать нечем, завершается
      * отказом с полным возвратом удержания.
@@ -320,7 +382,12 @@ final class CompleteAudioGeneration
                 preparationRule: $generation->audioModel->preparation_price_rule,
                 preparationUnitPrice: $generation->audioModel->preparationUnitPrice(),
                 promptCharacters: $generation->prompt_characters,
-                durationSeconds: $generation->duration_seconds,
+                durationSeconds: AudioPricing::billedSeconds(
+                    audioModel: $generation->audioModel,
+                    durationSeconds: $generation->duration_seconds,
+                    rangeStartSeconds: $generation->range_start_seconds,
+                    rangeEndSeconds: $generation->range_end_seconds,
+                ),
             )
             : null;
 
@@ -375,6 +442,7 @@ final class CompleteAudioGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

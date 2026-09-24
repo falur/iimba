@@ -27,16 +27,18 @@ use App\Models\VideoModel;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Livewire\WithPagination;
 use TallStackUi\Traits\Interactions;
 
 /**
@@ -53,9 +55,26 @@ final class Videos extends Component
 {
     use Interactions;
     use WithFileUploads;
+    use WithPagination;
+
+    /**
+     * Сколько генераций показывает одна страница истории. Столько же
+     * показывает страница истории транзакций: одна мера на всё приложение.
+     */
+    private const int GENERATIONS_PER_PAGE = 20;
 
     /** Открытая генерация; `null` — раздел без деталей. */
     public ?int $generationId = null;
+
+    /**
+     * Генерация, названная в адресе страницы. Её удаление уводит
+     * пользователя в раздел: адрес остаётся в снимке компонента на весь
+     * срок жизни страницы, и следующий же запрос Livewire разобрал бы
+     * его заново и не нашёл удалённой записи. Значение заполняет только
+     * сервер — менять его из браузера нельзя.
+     */
+    #[Locked]
+    public ?int $pathGenerationId = null;
 
     public bool $showGeneration = false;
 
@@ -134,6 +153,7 @@ final class Videos extends Component
         }
 
         $this->generationId = $generation->id;
+        $this->pathGenerationId = $generation->id;
         $this->showGeneration = true;
     }
 
@@ -381,19 +401,21 @@ final class Videos extends Component
     }
 
     /**
-     * История генераций пользователя: свежие сверху.
+     * История генераций пользователя: свежие сверху, страницами. Показываются
+     * все генерации, а не последние несколько десятков: собственный адрес
+     * прежней генерации пользователю взять неоткуда, и без перехода
+     * по страницам она пропадала бы из приложения совсем.
      *
-     * @return Collection<int, VideoGeneration>
+     * @return LengthAwarePaginator<int, VideoGeneration>
      */
     #[Computed]
-    public function generations(): Collection
+    public function generations(): LengthAwarePaginator
     {
         return VideoGeneration::query()
             ->with(['videoModel', 'media'])
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->orderByDesc('id')
-            ->limit(60)
-            ->get();
+            ->paginate(self::GENERATIONS_PER_PAGE);
     }
 
     #[Computed]
@@ -416,9 +438,10 @@ final class Videos extends Component
     #[Computed]
     public function hasPendingGenerations(): bool
     {
-        return $this->generations()->contains(
-            static fn (VideoGeneration $generation): bool => $generation->isPending(),
-        );
+        return VideoGeneration::query()
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->whereIn(column: 'status', values: MediaGenerationStatus::pending())
+            ->exists();
     }
 
     /**
@@ -514,6 +537,8 @@ final class Videos extends Component
         $this->dispatch('video-generation-started', generationId: $result->generationId);
         $this->toast()->success('Генерация запущена')->send();
 
+        $this->resetPage();
+
         unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations);
 
         $this->forgetDuration();
@@ -536,6 +561,12 @@ final class Videos extends Component
     /**
      * Удаление генерации: из истории она исчезает вместе с файлами,
      * а списание в журнале остаётся.
+     *
+     * Удалённая генерация, названная в адресе страницы, уводит пользователя
+     * в раздел. Адрес страницы лежит в снимке компонента и уходит с каждым
+     * запросом Livewire: тот разбирает его заново, а привязка не находит
+     * удалённой записи — и на любое следующее действие страница получала бы
+     * «не найдено» вместо ответа компонента.
      */
     public function deleteGeneration(int $generationId, DeleteVideoGeneration $deleteVideoGeneration): void
     {
@@ -547,6 +578,10 @@ final class Videos extends Component
         }
 
         unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations, $this->sourceOptions);
+
+        if ($this->pathGenerationId === $generationId) {
+            $this->redirect(url: route('videos.index'), navigate: true);
+        }
     }
 
     /**

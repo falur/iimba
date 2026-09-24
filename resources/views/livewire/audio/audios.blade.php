@@ -16,7 +16,7 @@
                 <span class="hidden size-11 items-center justify-center rounded-2xl bg-indigo-600 lg:flex text-white shadow-lg shadow-indigo-500/20"><x-icon name="musical-note" class="size-6" /></span>
                 <div>
                     <h1 class="text-lg font-semibold tracking-tight lg:text-3xl">Аудио</h1>
-                    <p class="mt-1 hidden text-sm text-zinc-500 lg:block dark:text-zinc-400">Голос, музыка и звуки по описанию, расшифровка записи в текст.</p>
+                    <p class="mt-1 hidden text-sm text-zinc-500 lg:block dark:text-zinc-400">Голос, музыка и звуки по описанию, расшифровка записи в текст, изменение готовой записи и звук к своему ролику.</p>
                 </div>
             </div>
         </div>
@@ -83,18 +83,28 @@
                         <input id="audio-source" type="file" wire:model="sourceFile" accept="{{ $this->sourceFileAccept }}"
                             class="block w-full cursor-pointer rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-600 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:file:bg-indigo-500/10 dark:file:text-indigo-300">
                         <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $this->sourceFileHint }}</p>
+                        <x-error property="sourceFile" />
                         <div wire:loading wire:target="sourceFile" class="text-xs text-indigo-600 dark:text-indigo-400">Файл загружается…</div>
                         @if ($sourceFile !== null || $this->sourceMedia !== null)
-                            <div class="flex flex-wrap items-center gap-2" wire:loading.remove wire:target="sourceFile">
-                                @if ($this->sourceDurationSeconds !== null)
-                                    <span class="text-xs text-zinc-500 dark:text-zinc-400">Длительность {{ $this->selectedModel?->source_file_kind?->genitive() }}: {{ $this->sourceDurationSeconds }} с</span>
-                                @endif
-                                <button type="button" wire:click="clearSourceFile" class="ml-auto text-xs font-medium text-zinc-500 underline-offset-2 transition hover:text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-indigo-400">Убрать файл</button>
+                            <div class="space-y-1 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-950/50" wire:loading.remove wire:target="sourceFile">
+                                <p class="truncate px-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{{ $this->sourceFileName }}</p>
+                                <div class="flex flex-wrap items-center gap-2 px-1">
+                                    @if ($this->sourceDurationSeconds !== null)
+                                        <span class="text-xs text-zinc-500 dark:text-zinc-400">Длительность {{ $this->selectedModel?->source_file_kind?->genitive() }}: {{ $this->sourceDurationSeconds }} с</span>
+                                    @endif
+                                    <button type="button" wire:click="clearSourceFile" class="ml-auto text-xs font-medium text-zinc-500 underline-offset-2 transition hover:text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-indigo-400">Убрать файл</button>
+                                </div>
                             </div>
+                        @endif
+                        @if ($this->isSourceUnreadable)
+                            <x-alert text="{{ $this->sourceFileTitle }} не прочитан{{ $this->selectedModel?->source_file_kind?->isVideo() ? '' : 'а' }}. Попробуйте другой файл: {{ $this->sourceFileHint }}" icon="exclamation-triangle" color="red" light />
+                        @endif
+                        @if ($this->isSourceTooLong)
+                            <x-alert text="Файл длиннее, чем принимает модель: не больше {{ $this->selectedModel->duration_max }} с." icon="exclamation-triangle" color="red" light />
                         @endif
                         @if (count($this->sourceCandidates) > 0)
                             <div class="space-y-1 rounded-xl border border-zinc-200 p-2 dark:border-zinc-700">
-                                <p class="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">Или возьмите готовое из своей истории</p>
+                                <p class="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">Или возьмите готовое из своей истории: последние {{ $this->sourceCandidatesLimit }}</p>
                                 <div class="max-h-40 space-y-1 overflow-y-auto overscroll-contain">
                                     @foreach ($this->sourceCandidates as $candidate)
                                         <button type="button" wire:key="audio-source-{{ $candidate::class }}-{{ $candidate->id }}" wire:click="selectSource({{ $candidate->id }})"
@@ -107,13 +117,6 @@
                                 </div>
                             </div>
                         @endif
-                        @if ($this->isSourceUnreadable)
-                            <x-alert text="{{ $this->sourceFileTitle }} не прочитан{{ $this->selectedModel?->source_file_kind?->isVideo() ? '' : 'а' }}. Попробуйте другой файл: {{ $this->sourceFileHint }}" icon="exclamation-triangle" color="red" light />
-                        @endif
-                        @if ($this->isSourceTooLong)
-                            <x-alert text="Файл длиннее, чем принимает модель: не больше {{ $this->selectedModel->duration_max }} с." icon="exclamation-triangle" color="red" light />
-                        @endif
-                        <x-error property="sourceFile" />
                     </div>
                 @endif
 
@@ -122,7 +125,7 @@
                         <div class="flex items-center justify-between gap-2">
                             <label for="audio-prompt" class="text-sm font-semibold">{{ $this->selectedKind->promptLabel() }}</label>
                             <span class="text-xs text-zinc-400" aria-live="polite">
-                                {{ mb_strlen($prompt) }}@if ($this->selectedModel?->max_prompt_characters !== null)/{{ $this->selectedModel->max_prompt_characters }}@endif знаков
+                                {{ mb_strlen($prompt) }}@if ($this->selectedModel?->max_prompt_characters !== null)/{{ $this->selectedModel->max_prompt_characters }}@endif {{ trans_choice('знак|знака|знаков', $this->selectedModel?->max_prompt_characters ?? mb_strlen($prompt)) }}
                             </span>
                         </div>
                         <textarea x-ref="audioPrompt" id="audio-prompt" wire:model.live.debounce.750ms="prompt" rows="6"
@@ -137,14 +140,14 @@
                         @if ($this->selectedModel->range_start_field !== null)
                             <div class="space-y-2">
                                 <label for="audio-range-start" class="text-sm font-semibold">{{ $this->selectedModel->rangeForm()->startLabel() }}</label>
-                                <input id="audio-range-start" type="number" wire:model.live.debounce.500ms="rangeStartSeconds" min="0" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
+                                <input id="audio-range-start" type="number" wire:model.live.debounce.500ms="rangeStartSeconds" min="0" max="{{ $this->rangeMaxSeconds }}" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
                                 <x-error property="rangeStartSeconds" />
                             </div>
                         @endif
                         @if ($this->selectedModel->range_end_field !== null)
                             <div class="space-y-2">
                                 <label for="audio-range-end" class="text-sm font-semibold">{{ $this->selectedModel->rangeForm()->endLabel() }}</label>
-                                <input id="audio-range-end" type="number" wire:model.live.debounce.500ms="rangeEndSeconds" min="0" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
+                                <input id="audio-range-end" type="number" wire:model.live.debounce.500ms="rangeEndSeconds" min="0" max="{{ $this->rangeMaxSeconds }}" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
                                 <x-error property="rangeEndSeconds" />
                             </div>
                         @endif
@@ -153,8 +156,8 @@
 
                 @if ($this->selectedModel?->acceptsLyrics())
                     <div class="space-y-2">
-                        <label for="audio-lyrics" class="text-sm font-semibold">Текст песни</label>
-                        <textarea id="audio-lyrics" wire:model.live.debounce.750ms="lyrics" rows="4" maxlength="5000" placeholder="Слова, которые нужно спеть…" class="block w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm leading-relaxed placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:placeholder:text-zinc-500"></textarea>
+                        <label for="audio-lyrics" class="text-sm font-semibold">Текст песни@if ($this->selectedModel->requiresLyrics()) <span class="text-xs font-normal text-zinc-500 dark:text-zinc-400">— эта модель без него не работает</span>@endif</label>
+                        <textarea id="audio-lyrics" wire:model.live.debounce.750ms="lyrics" rows="4" maxlength="5000" @if ($this->selectedModel->requiresLyrics()) required @endif placeholder="Слова, которые нужно спеть…" class="block w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm leading-relaxed placeholder:text-zinc-400 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:placeholder:text-zinc-500"></textarea>
                         <x-error property="lyrics" />
                     </div>
                 @endif
@@ -193,7 +196,7 @@
                     </div>
                 @endif
 
-                @if ($this->selectedModel?->offersDuration())
+                @if ($this->selectedModel?->offersDurationChoice())
                     <div class="space-y-2">
                         <label for="audio-duration" class="text-sm font-semibold">Длительность, секунды</label>
                         <input id="audio-duration" type="number" wire:model.live.debounce.500ms="durationSeconds" min="{{ $this->selectedModel->duration_min }}" max="{{ $this->selectedModel->duration_max }}" step="1" class="block w-full rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950/50">
@@ -220,7 +223,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-5 dark:border-zinc-800">
                     <div>
                         <h2 id="audio-gallery-title" class="text-lg font-semibold tracking-tight">История генераций</h2>
-                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Всё, что вы озвучили, сочинили и расшифровали</p>
+                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Всё, что вы озвучили, сочинили, расшифровали, изменили и добавили к своим роликам</p>
                     </div>
                     @if ($this->hasPendingGenerations)
                         <span role="status" class="inline-flex items-center gap-2 text-xs text-indigo-600 dark:text-indigo-400"><span class="size-2 rounded-full bg-indigo-500 motion-safe:animate-pulse"></span> Генерация в процессе</span>
@@ -239,7 +242,7 @@
                                     <x-badge :text="$generation->duration_seconds.' с'" color="zinc" light round />
                                 @endif
                                 <span class="ml-auto text-xs text-zinc-400">
-                                    {{ $generation->charged_amount === null ? 'Удержано '.\App\Support\Money::format($generation->held_amount) : 'Списано '.\App\Support\Money::format($generation->charged_amount) }}
+                                    {{ $generation->charged_amount !== null ? 'Списано '.\App\Support\Money::format($generation->charged_amount) : ($generation->isHoldReturned() ? 'Возвращено ' : 'Удержано ').\App\Support\Money::format($generation->held_amount) }}
                                 </span>
                             </div>
 
@@ -313,12 +316,19 @@
                         </div>
                     @endforelse
                 </div>
+
+                @if ($this->generations->hasPages())
+                    <div class="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                        {{ $this->generations->links() }}
+                    </div>
+                @endif
             </section>
             <p class="px-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Можно закрыть вкладку — результат сохранится в истории. Файлы доступны всем, у кого есть ссылка: не используйте конфиденциальные записи.</p>
         </div>
     </div>
 
-    <x-modal id="audio-generation-modal" wire="showGeneration" size="3xl" center scrollable blur x-on:close="$wire.closeGeneration()">
+    {{-- Закрытие уже закрытой карточки лишний запрос не шлёт: после удаления генерации страница уходит в раздел, и снимок компонента с прежним адресом туда бы не доехал. --}}
+    <x-modal id="audio-generation-modal" wire="showGeneration" size="3xl" center scrollable blur x-on:close="$wire.generationId && $wire.closeGeneration()">
         <x-slot:title>
             <span class="block py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $generationId === null ? 'Детали записи' : 'Генерация №'.$generationId }}</span>
             @if ($this->selectedGeneration !== null)
@@ -337,7 +347,7 @@
                         <x-badge :text="$generation->duration_seconds.' с'" color="zinc" light round />
                     @endif
                     <span class="text-sm text-slate-600 dark:text-zinc-400">
-                        {{ $generation->charged_amount === null ? 'Удержано '.\App\Support\Money::format($generation->held_amount) : 'Списано '.\App\Support\Money::format($generation->charged_amount) }}
+                        {{ $generation->charged_amount !== null ? 'Списано '.\App\Support\Money::format($generation->charged_amount) : ($generation->isHoldReturned() ? 'Возвращено ' : 'Удержано ').\App\Support\Money::format($generation->held_amount) }}
                     </span>
                 </div>
 

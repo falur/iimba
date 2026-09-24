@@ -14,6 +14,7 @@ use App\Models\AudioVoice;
 use App\Models\BalanceOperation;
 use App\Models\User;
 use App\Support\ApplicationSettings;
+use App\Support\AudioPricing;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
@@ -38,7 +39,16 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * — и у моделей с ценой за генерацию тоже, хотя на цену длительность там
  * не влияет: единый отказ понятнее правила с исключением, а файл, который
  * приложение не разобрало, провайдер почти наверняка отклонит. Файл длиннее
- * того, что модель берёт за один запуск, к запуску тоже не принимается.
+ * того, что модель берёт за один запуск, к запуску тоже не принимается,
+ * и причина отказа тут своя: границы заказанной длительности проверяются
+ * только там, где длительность выбирает пользователь. У модели, берущей
+ * длительность из файла, те же границы означают предел самого файла,
+ * и отказ по ним называл бы недоступной вполне доступную модель.
+ *
+ * Удерживается та же сумма, что объявлена формой: число единиц даёт
+ * `AudioPricing::billedSeconds()` — прочитанная или заказанная длительность
+ * у большинства моделей и заказанная парой чисел работа у тех, кому провайдер
+ * выставляет счёт за неё.
  *
  * При успехе в одной транзакции создаётся запись в статусе очереди,
  * удерживается объявленная цена и удержание связывается с генерацией.
@@ -114,7 +124,7 @@ final class StartAudioGeneration
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
-        if ($audioModel->offersDuration() && $durationSeconds !== null && ! $audioModel->acceptsDuration($durationSeconds)) {
+        if ($audioModel->offersDurationChoice() && $durationSeconds !== null && ! $audioModel->acceptsDuration($durationSeconds)) {
             return AudioGenerationStartResultData::modelUnavailable();
         }
 
@@ -136,7 +146,12 @@ final class StartAudioGeneration
         $amount = $this->estimatePrice->handle(
             audioModel: $audioModel,
             promptCharacters: $promptCharacters,
-            durationSeconds: $durationSeconds,
+            durationSeconds: AudioPricing::billedSeconds(
+                audioModel: $audioModel,
+                durationSeconds: $durationSeconds,
+                rangeStartSeconds: $request->rangeStartSeconds,
+                rangeEndSeconds: $request->rangeEndSeconds,
+            ),
         );
 
         if ($amount === null) {
@@ -214,8 +229,25 @@ final class StartAudioGeneration
         }
 
         if ($sourceMedia instanceof Media) {
-            $sourceMedia->copy(model: $generation, collectionName: AudioGeneration::SOURCE_COLLECTION);
+            $sourceMedia->copy(
+                model: $generation,
+                collectionName: AudioGeneration::SOURCE_COLLECTION,
+                fileName: self::sourceFileName($sourceMedia),
+            );
         }
+    }
+
+    /**
+     * Имя, под которым исходный файл ложится в коллекцию новой генерации.
+     * Загруженный с устройства называется `source`, и взятый из истории
+     * называется так же: прежнее имя `result` говорило бы о файле
+     * не то, чем он стал, — исходным файлом этой генерации.
+     */
+    private static function sourceFileName(Media $media): string
+    {
+        $extension = pathinfo(path: $media->file_name, flags: PATHINFO_EXTENSION);
+
+        return 'source.'.($extension === '' ? 'bin' : $extension);
     }
 
     /**

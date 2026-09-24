@@ -79,7 +79,7 @@ function fakeTwoStageResponses(string $preparationStatus = 'COMPLETED', bool $pr
         'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
         'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.mp3']]),
         'queue.fal.test/*' => Http::response(['request_id' => 'req-tts', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => Http::response('содержимое-звука'),
+        'storage.fal.test/*' => Http::response(audioBytes()),
     ]);
 }
 

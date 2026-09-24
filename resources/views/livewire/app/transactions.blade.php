@@ -15,6 +15,10 @@
                                 <a href="{{ route('chats.show', ['chat' => $message->chat_id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">{{ $message->chat->title }} · ответ №{{ $message->id }}</a>
                             @elseif ($message instanceof \App\Models\ImageGeneration && $message->user_id === $accountId)
                                 <a href="{{ route('images.show', ['generation' => $message->id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">Изображение · генерация №{{ $message->id }}</a>
+                            @elseif ($message instanceof \App\Models\VideoGeneration && $message->user_id === $accountId)
+                                <a href="{{ route('videos.show', ['generation' => $message->id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">Видео · генерация №{{ $message->id }}</a>
+                            @elseif ($message instanceof \App\Models\AudioGeneration && $message->user_id === $accountId)
+                                <a href="{{ route('audio.show', ['generation' => $message->id]) }}" wire:navigate class="block truncate font-medium text-indigo-600 dark:text-indigo-300">{{ $message->kind->label() }} · генерация №{{ $message->id }}</a>
                             @else
                                 <p class="font-medium text-zinc-900 dark:text-zinc-100">Генерация недоступна</p>
                             @endif

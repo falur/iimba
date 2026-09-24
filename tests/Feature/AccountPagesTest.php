@@ -6,10 +6,12 @@ use App\Enums\BalanceOperationType;
 use App\Livewire\App\AccountHeader;
 use App\Livewire\App\EditProfile;
 use App\Livewire\App\Transactions;
+use App\Models\AudioGeneration;
 use App\Models\BalanceOperation;
 use App\Models\Chat;
 use App\Models\ChatMessage;
 use App\Models\User;
+use App\Models\VideoGeneration;
 use Livewire\Livewire;
 
 test('страницы аккаунта требуют входа и заполненного профиля', function (string $route): void {
@@ -106,6 +108,33 @@ test('история скрывает чужие операции удержан
         ->assertDontSeeText('Удержание')->assertDontSeeText('Возврат удержания');
 });
 
+test('списание за аудио и видео названо своим разделом и ведёт к генерации', function (): void {
+    $user = User::factory()->create();
+    $audio = AudioGeneration::factory()->music()->for($user)->create();
+    $video = VideoGeneration::factory()->for($user)->create();
+    BalanceOperation::factory()->for($user)->charge(12_000)->for($audio, 'subject')->create();
+    BalanceOperation::factory()->for($user)->charge(34_000)->for($video, 'subject')->create();
+    $this->actingAs($user);
+
+    Livewire::test(Transactions::class)
+        ->assertSeeText('Музыка · генерация №'.$audio->id)
+        ->assertSee(route('audio.show', $audio))
+        ->assertSeeText('Видео · генерация №'.$video->id)
+        ->assertSee(route('videos.show', $video))
+        ->assertDontSeeText('Генерация недоступна');
+});
+
+test('списание за чужую генерацию названия и ссылки не получает', function (): void {
+    $user = User::factory()->create();
+    $audio = AudioGeneration::factory()->music()->create();
+    BalanceOperation::factory()->for($user)->charge(12_000)->for($audio, 'subject')->create();
+    $this->actingAs($user);
+
+    Livewire::test(Transactions::class)
+        ->assertSeeText('Генерация недоступна')
+        ->assertDontSee(route('audio.show', $audio));
+});
+
 test('история листается от новых операций к старым и показывает пустое состояние', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
@@ -115,6 +144,35 @@ test('история листается от новых операций к ст
 
     Livewire::test(Transactions::class)->assertSeeText('33,44 ₽')->assertDontSeeText('11,22 ₽')
         ->call('nextPage')->assertSeeText('11,22 ₽')->assertDontSeeText('33,44 ₽');
+});
+
+test('постраничная навигация истории подписана по-русски', function (): void {
+    $user = User::factory()->create();
+    BalanceOperation::factory()->for($user)->count(21)->create(['amount' => 3344]);
+    $this->actingAs($user);
+
+    Livewire::test(Transactions::class)
+        ->assertSeeText('Показаны')
+        ->assertSeeText('из')
+        ->assertSeeText('записей')
+        ->assertDontSeeText('Showing')
+        ->assertDontSeeText('results');
+});
+
+test('подписи постраничной навигации для экранных дикторов тоже русские', function (): void {
+    $user = User::factory()->create();
+    BalanceOperation::factory()->for($user)->count(21)->create(['amount' => 3344]);
+    $this->actingAs($user);
+
+    // Доступное имя ссылки подставляется экранированным, поэтому сущность
+    // `&laquo;` попала бы в него буквально: стрелки записаны самими знаками.
+    Livewire::test(Transactions::class)
+        ->assertSeeHtml('aria-label="Постраничная навигация"')
+        ->assertSeeHtml('aria-label="« Назад"')
+        ->assertSeeHtml('aria-label="Вперёд »"')
+        ->assertDontSeeHtml('aria-label="Pagination Navigation"')
+        ->assertDontSeeHtml('&amp;laquo;')
+        ->assertDontSeeHtml('&amp;raquo;');
 });
 
 test('списание остаётся в истории после удаления чата', function (): void {

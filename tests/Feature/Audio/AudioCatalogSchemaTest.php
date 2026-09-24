@@ -223,7 +223,7 @@ test('перечисления домена знают об аудио', functio
         ->and(QueueName::Audio->value)->toBe('audio')
         ->and(AudioKind::cases())->toHaveCount(6)
         ->and(AudioPriceFormula::cases())->toHaveCount(4)
-        ->and(AudioDurationSource::cases())->toHaveCount(2)
+        ->and(AudioDurationSource::cases())->toHaveCount(3)
         ->and(AudioOperation::cases())->toHaveCount(4)
         ->and(AudioSourceFileKind::cases())->toHaveCount(2);
 });
@@ -397,9 +397,14 @@ test('перечень приложения объявляет подготов�
     $rules = app(AudioPriceRules::class);
     $preparation = $rules->preparationOf($modelCode);
 
+    // Цену за минуту провайдер объявляет, но счёт по семи живым генерациям
+    // с образцами от 3 до 161 секунды всегда одна единица: ступень снятия
+    // слепка голоса тарифицируется за генерацию. Ожидаемая единица остаётся
+    // прежней — платформенное API цен по-прежнему отдаёт `minutes`.
     expect($preparation?->modelCode)->toBe($preparationModelCode)
-        ->and($preparation?->priceRule->formula)->toBe(AudioPriceFormula::PerMinute)
+        ->and($preparation?->priceRule->formula)->toBe(AudioPriceFormula::PerGeneration)
         ->and($preparation?->priceRule->expectedUnit)->toBe('minutes')
+        ->and($preparation?->priceRule->billsWholeUnits)->toBeFalse()
         ->and($rules->preparationModelCodes())->toContain($preparationModelCode)
         ->and($rules->listedModelCodes())->not->toContain($preparationModelCode);
 })->with([
@@ -467,6 +472,216 @@ test('перечень задаёт число вариантов за запу�
     expect($demucs->get('stems')?->form)->toBe(MediaParameterForm::ListOfText)
         ->and($demucs->get('stems')?->value)->toBe('vocals,drums,bass,guitar,piano,other')
         ->and($demucs->get('output_format')?->value)->toBe('mp3')
-        ->and($mirelo->get('num_samples')?->value)->toBe('1')
+        ->and($mirelo->get('num_samples')?->value)->toBe('2')
         ->and($mirelo->get('num_samples')?->form)->toBe(MediaParameterForm::Auto);
+});
+
+test('модели, не умеющие меньше двух вариантов, просят два и платят за оба', function (string $modelCode): void {
+    $rules = app(AudioPriceRules::class);
+    $fields = collect($rules->fixedFieldsOf($modelCode))->keyBy(fn ($fixed): string => $fixed->name);
+
+    expect($fields->get('num_samples')?->value)->toBe('2')
+        ->and($rules->forModel($modelCode)?->billedSamples)->toBe(2);
+})->with([
+    'Mirelo SFX v1.5' => ['mirelo-ai/sfx-v1.5/video-to-audio'],
+    'Mirelo SFX v1' => ['mirelo-ai/sfx-v1/video-to-audio'],
+]);
+
+test('остальные модели оплачивают один вариант за запрос', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->forModel($modelCode)?->billedSamples)->toBe(1);
+})->with([
+    'Sonilo звук к видео' => ['sonilo/v1.1/video-to-sound-effects'],
+    'Sonilo музыка к ролику' => ['sonilo/v1.1/video-to-music'],
+    'Mirelo SFX1.6 эффект' => ['mirelo-ai/sfx1.6/text-to-audio'],
+    'ACE-Step' => ['fal-ai/ace-step'],
+]);
+
+test('перечень приписывает начатую единицу модели, округляющей выданное вверх', function (): void {
+    $rules = app(AudioPriceRules::class);
+
+    // Обе модели звука к видео Mirelo берут за длину выданного звука,
+    // а он выходит длиннее ролика на доли секунды: ролик 9 с дал 19 единиц
+    // вместо восемнадцати. Запас на выданное сверх заказа — та же приписка.
+    expect($rules->forModel('mirelo-ai/sfx1.6/text-to-audio')?->billedExtraUnits)->toBe(1)
+        ->and($rules->forModel('mirelo-ai/sfx-v1.5/video-to-audio')?->billedExtraUnits)->toBe(1)
+        ->and($rules->forModel('mirelo-ai/sfx-v1/video-to-audio')?->billedExtraUnits)->toBe(1)
+        ->and($rules->forModel('fal-ai/elevenlabs/sound-effects/v2')?->billedExtraUnits)->toBe(0)
+        ->and($rules->forModel('fal-ai/ace-step')?->billedExtraUnits)->toBe(0);
+});
+
+test('перечень объявляет источником единиц пару чисел там, где провайдер берёт за заказанную работу', function (): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->durationSourceOf('mirelo-ai/sfx1.6/extend-audio'))->toBe(AudioDurationSource::Range)
+        ->and($rules->durationSourceOf('mirelo-ai/sfx1.6/inpaint-audio'))->toBe(AudioDurationSource::Range)
+        ->and($rules->durationSourceOf('fal-ai/ace-step/audio-outpaint'))->toBe(AudioDurationSource::Range)
+        ->and($rules->durationSourceOf('fal-ai/ace-step/audio-inpaint'))->toBe(AudioDurationSource::Range)
+        ->and($rules->durationSourceOf('fal-ai/ace-step/audio-to-audio'))->toBeNull()
+        ->and($rules->durationSourceOf('fal-ai/demucs'))->toBeNull();
+});
+
+test('перечень задаёт обязательные поля схемы, которых приложение не спрашивает', function (
+    string $modelCode,
+    string $field,
+    string $value,
+): void {
+    $fields = collect(app(AudioPriceRules::class)->fixedFieldsOf($modelCode))->keyBy(fn ($fixed): string => $fixed->name);
+
+    expect($fields->get($field)?->value)->toBe($value);
+})->with([
+    'ACE Step: звучание исходной записи' => ['fal-ai/ace-step/audio-to-audio', 'original_tags', 'music'],
+    'F5 TTS: модель синтеза' => ['fal-ai/f5-tts', 'model_type', 'F5-TTS'],
+    'Sonilo эффект: формат файла' => ['sonilo/v1.1/text-to-sound-effects', 'audio_format', 'mp3'],
+    'Sonilo звук к видео: формат файла' => ['sonilo/v1.1/video-to-sound-effects', 'audio_format', 'mp3'],
+]);
+
+test('перечень помечает модели, принимающие исходный файл только ссылкой', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->uploadsSourceFileOf($modelCode))->toBeTrue();
+})->with([
+    'Mirelo SFX v1.5' => ['mirelo-ai/sfx-v1.5/video-to-audio'],
+    'Mirelo SFX v1' => ['mirelo-ai/sfx-v1/video-to-audio'],
+    'Mirelo SFX1.6 достройка' => ['mirelo-ai/sfx1.6/inpaint-audio'],
+    'Mirelo SFX1.6 продление' => ['mirelo-ai/sfx1.6/extend-audio'],
+]);
+
+test('остальные модели исходный файл в хранилище провайдера не загружают', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->uploadsSourceFileOf($modelCode))->toBeFalse();
+})->with([
+    'ElevenLabs очистка' => ['fal-ai/elevenlabs/audio-isolation'],
+    'Demucs' => ['fal-ai/demucs'],
+    'Chatterbox' => ['fal-ai/chatterbox/text-to-speech'],
+    'Sonilo звук к видео' => ['sonilo/v1.1/video-to-sound-effects'],
+]);
+
+test('перечень помечает модели, у которых провайдер берёт целую единицу', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->forModel($modelCode)?->billsWholeUnits)->toBeTrue();
+})->with([
+    'Chatterbox' => ['fal-ai/chatterbox/text-to-speech'],
+    'ChatterboxHD' => ['resemble-ai/chatterboxhd/text-to-speech'],
+    'Qwen 3 TTS 1.7b' => ['fal-ai/qwen-3-tts/text-to-speech/1.7b'],
+    'Qwen 3 TTS 0.6b' => ['fal-ai/qwen-3-tts/text-to-speech/0.6b'],
+    'CassetteAI музыка' => ['cassetteai/music-generator'],
+    'ElevenLabs Music' => ['elevenlabs/music/v2.5'],
+    'ElevenLabs Audio Isolation' => ['fal-ai/elevenlabs/audio-isolation'],
+    'ElevenLabs Scribe v2' => ['fal-ai/elevenlabs/speech-to-text/scribe-v2'],
+]);
+
+test('основная ступень двухступенчатой модели берёт целую единицу, а подготовка идёт за генерацию', function (string $modelCode): void {
+    $rules = app(AudioPriceRules::class);
+    $preparation = $rules->preparationOf($modelCode)?->priceRule;
+
+    expect($rules->forModel($modelCode)?->billsWholeUnits)->toBeTrue()
+        ->and($preparation?->formula)->toBe(AudioPriceFormula::PerGeneration)
+        ->and($preparation?->billsWholeUnits)->toBeFalse()
+        ->and($preparation?->billsCompletedUnits)->toBeFalse();
+})->with([
+    'Qwen 3 TTS 1.7b' => ['fal-ai/qwen-3-tts/text-to-speech/1.7b'],
+    'Qwen 3 TTS 0.6b' => ['fal-ai/qwen-3-tts/text-to-speech/0.6b'],
+]);
+
+test('перечень помечает модель, у которой провайдер берёт только за законченные единицы', function (): void {
+    $rules = app(AudioPriceRules::class);
+    $zonos = $rules->forModel('fal-ai/zonos');
+
+    // Счёт провайдера: 27, 1102, 1674 и 2269 знаков дали 1, 1, 1 и 2 единицы.
+    // Целая единица вверх дала бы 1, 2, 2 и 3, дробный счёт — 1, 1.102,
+    // 1.674 и 2.269. Через все четыре точки проходит только отбрасывание
+    // начатой тысячи с наименьшим счётом в одну единицу.
+    expect($zonos?->billsCompletedUnits)->toBeTrue()
+        ->and($zonos?->billsWholeUnits)->toBeFalse()
+        ->and($zonos?->billedMinUnits)->toBe(1);
+});
+
+test('соседи Zonos по семейству начатую тысячу знаков берут целой', function (string $modelCode): void {
+    $rules = app(AudioPriceRules::class);
+
+    // Тот же текст в 1102 знака обошёлся у них в две единицы, а не в одну.
+    expect($rules->forModel($modelCode)?->billsWholeUnits)->toBeTrue()
+        ->and($rules->forModel($modelCode)?->billsCompletedUnits)->toBeFalse();
+})->with([
+    'Chatterbox' => ['fal-ai/chatterbox/text-to-speech'],
+    'ChatterboxHD' => ['resemble-ai/chatterboxhd/text-to-speech'],
+]);
+
+test('ни одна модель перечня не объявляет округление сразу в обе стороны', function (): void {
+    $rules = app(AudioPriceRules::class);
+    $contradictory = [];
+    $unguarded = [];
+
+    foreach ($rules->listedModelCodes() as $modelCode) {
+        foreach ([$rules->forModel($modelCode), $rules->preparationOf($modelCode)?->priceRule] as $rule) {
+            if (! $rule instanceof AudioPriceRuleData) {
+                continue;
+            }
+
+            if ($rule->billsWholeUnits && $rule->billsCompletedUnits) {
+                $contradictory[] = $modelCode;
+            }
+
+            // Без наименьшего счёта заказ короче единицы обошёлся бы даром,
+            // а провайдер счёт за него всё равно выставляет.
+            if ($rule->billsCompletedUnits && $rule->billedMinUnits < 1) {
+                $unguarded[] = $modelCode;
+            }
+        }
+    }
+
+    expect($contradictory)->toBe([])
+        ->and($unguarded)->toBe([]);
+});
+
+test('перечень объявляет наименьший счёт там, где провайдер не берёт меньше нескольких единиц', function (
+    string $modelCode,
+    int $minUnits,
+): void {
+    expect(app(AudioPriceRules::class)->forModel($modelCode)?->billedMinUnits)->toBe($minUnits);
+})->with([
+    'Sonilo эффекты по описанию' => ['sonilo/v1.1/text-to-sound-effects', 3],
+    'Sonilo эффекты к ролику' => ['sonilo/v1.1/video-to-sound-effects', 3],
+    'Sonilo музыка к ролику' => ['sonilo/v1.1/video-to-music', 10],
+    'Zonos' => ['fal-ai/zonos', 1],
+    'ElevenLabs эффекты' => ['fal-ai/elevenlabs/sound-effects/v2', 0],
+    'Mirelo SFX1.6 эффект' => ['mirelo-ai/sfx1.6/text-to-audio', 0],
+]);
+
+test('модель с наименьшим счётом просит один вариант и формата не задаёт', function (): void {
+    $rules = app(AudioPriceRules::class);
+    $fields = collect($rules->fixedFieldsOf('sonilo/v1.1/video-to-music'))->keyBy(fn ($fixed): string => $fixed->name);
+
+    expect($fields->get('num_samples')?->value)->toBe('1')
+        ->and($fields->get('audio_format'))->toBeNull()
+        ->and($rules->nameOf('sonilo/v1.1/video-to-music'))->toBe('V1.1 Video to Music');
+});
+
+test('модель, тарифицируемая дробно, признака целой единицы не несёт', function (string $modelCode): void {
+    expect(app(AudioPriceRules::class)->forModel($modelCode)?->billsWholeUnits)->toBeFalse();
+})->with([
+    'ElevenLabs v3' => ['fal-ai/elevenlabs/tts/eleven-v3'],
+    'ACE-Step' => ['fal-ai/ace-step'],
+    'Demucs' => ['fal-ai/demucs'],
+]);
+
+test('перечень различает названием две модели, которые провайдер зовёт одинаково', function (): void {
+    $rules = app(AudioPriceRules::class);
+
+    $extend = $rules->nameOf('mirelo-ai/sfx1.6/extend-audio');
+    $inpaint = $rules->nameOf('mirelo-ai/sfx1.6/inpaint-audio');
+
+    expect($extend)->not->toBeNull()
+        ->and($inpaint)->not->toBeNull()
+        ->and($extend)->not->toBe($inpaint)
+        ->and($rules->nameOf('fal-ai/ace-step'))->toBeNull();
+});
+
+test('перечень объявляет обязательным текст песни там, где провайдер без него отказывает', function (): void {
+    $rules = app(AudioPriceRules::class);
+
+    expect($rules->isLyricsRequiredOf('minimax/music-3'))->toBeTrue()
+        ->and($rules->isLyricsRequiredOf('fal-ai/minimax-music/v2.6'))->toBeTrue()
+        ->and($rules->isLyricsRequiredOf('fal-ai/ace-step'))->toBeFalse()
+        ->and($rules->isLyricsRequiredOf('elevenlabs/music/v2.5'))->toBeFalse();
+});
+
+test('ожидаемая цена расшифровки Cohere совпадает с ценой провайдера', function (): void {
+    expect(app(AudioPriceRules::class)->forModel('fal-ai/cohere-transcribe')?->expectedUnitPrice)->toBe(695);
 });

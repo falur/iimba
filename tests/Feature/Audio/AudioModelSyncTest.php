@@ -8,6 +8,7 @@ use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioRangeForm;
 use App\Enums\AudioSourceFileKind;
 use App\Enums\AudioVoicePreviewState;
 use App\Enums\AudioVoiceSource;
@@ -173,6 +174,39 @@ test('перечень голосов схемы переносится в сп�
         ->and($voices[2]->isMultilingual())->toBeTrue();
 });
 
+test('язык читается и из приписки в скобках на конце идентификатора', function (): void {
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/tts-test', properties: [
+        'text' => ['type' => 'string'],
+        'voice' => ['type' => 'string', 'enum' => ['Olivia (en)', 'Étienne (fr)', 'Wise_Woman', 'Sage']],
+    ])]);
+
+    app(SyncAudioModels::class)->handle();
+
+    $voices = AudioModel::query()->where('model_code', 'fal-ai/tts-test')->firstOrFail()
+        ->voices()->orderBy('sort_order')->get();
+
+    expect($voices)->toHaveCount(4)
+        ->and($voices[0]->language)->toBe('en')
+        ->and($voices[1]->language)->toBe('fr')
+        ->and($voices[2]->isMultilingual())->toBeTrue()
+        ->and($voices[3]->isMultilingual())->toBeTrue();
+});
+
+test('имя голоса показывается без отметки языка', function (): void {
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/tts-test', properties: [
+        'text' => ['type' => 'string'],
+        'voice' => ['type' => 'string', 'enum' => ['Olivia (en)', 'Étienne (fr)', 'ru-RU-Алёна', 'Wise_Woman']],
+    ])]);
+
+    app(SyncAudioModels::class)->handle();
+
+    $voices = AudioModel::query()->where('model_code', 'fal-ai/tts-test')->firstOrFail()
+        ->voices()->orderBy('sort_order')->get();
+
+    expect($voices->pluck('provider_name')->all())->toBe(['Olivia', 'Étienne', 'Алёна', 'Wise_Woman'])
+        ->and($voices->pluck('voice_id')->all())->toBe(['Olivia (en)', 'Étienne (fr)', 'ru-RU-Алёна', 'Wise_Woman']);
+});
+
 test('голос свободного поля берётся из его значения по умолчанию', function (): void {
     fakeAudioProviderCatalog([audioCatalogModel('fal-ai/tts-test', properties: [
         'text' => ['type' => 'string'],
@@ -198,6 +232,21 @@ test('перечень голосов приложения заменяет об
 
     expect($voices)->toHaveCount(2)
         ->and($voices->pluck('voice_id')->all())->toBe(['Wise_Woman', 'Calm_Man'])
+        ->and($voices[0]->source)->toBe(AudioVoiceSource::ApplicationSettings);
+});
+
+test('перечень голосов приложения разбирается так же, как перечень схемы', function (): void {
+    Config::set('fal.audio_models.fal-ai/tts-test.voices', ['ru-RU-Alena', 'Olivia (en)', 'Wise_Woman']);
+    fakeAudioProviderCatalog([audioCatalogModel('fal-ai/tts-test')]);
+
+    app(SyncAudioModels::class)->handle();
+
+    $voices = AudioModel::query()->where('model_code', 'fal-ai/tts-test')->firstOrFail()
+        ->voices()->orderBy('sort_order')->get();
+
+    expect($voices->pluck('voice_id')->all())->toBe(['ru-RU-Alena', 'Olivia (en)', 'Wise_Woman'])
+        ->and($voices->pluck('provider_name')->all())->toBe(['Alena', 'Olivia', 'Wise_Woman'])
+        ->and($voices->pluck('language')->all())->toBe(['ru', 'en', null])
         ->and($voices[0]->source)->toBe(AudioVoiceSource::ApplicationSettings);
 });
 
@@ -755,4 +804,127 @@ test('двухступенчатая модель без поля слепка �
 
     expect(app(SyncAudioModels::class)->handle()->created)->toBe(0)
         ->and(AudioModel::query()->count())->toBe(0);
+});
+
+test('синхронизация берёт источник единиц из перечня, когда провайдер считает не по записи', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/extend-test' => [
+            'kind' => 'audio_edit',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'duration_source' => 'range',
+            'billed_samples' => 2,
+            'billed_extra_units' => 1,
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/extend-test', properties: [
+            'tags' => ['type' => 'string'],
+            'audio_url' => ['type' => 'string'],
+            'extend_before_duration' => ['type' => 'integer'],
+            'extend_after_duration' => ['type' => 'integer'],
+        ])],
+        unit: 'seconds',
+        unitPrice: '0.01',
+    );
+
+    app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/extend-test')->firstOrFail();
+
+    expect($model->duration_source)->toBe(AudioDurationSource::Range)
+        ->and($model->rangeForm())->toBe(AudioRangeForm::Extension)
+        ->and($model->price_rule?->billedSamples)->toBe(2)
+        ->and($model->price_rule?->billedExtraUnits)->toBe(1)
+        ->and($model->hasDurationSource())->toBeTrue()
+        ->and($model->acceptsSourceFile())->toBeTrue();
+});
+
+test('синхронизация берёт название из перечня там, где провайдер назвал модель как соседнюю', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/extend-test' => [
+            'kind' => 'audio_edit',
+            'name' => 'Своё имя модели',
+            'operation' => 'extend',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+        ],
+        'fal-ai/tts-test' => [
+            'kind' => 'speech',
+            'formula' => 'per_kilocharacter',
+            'expected_unit' => '1000 characters',
+            'expected_price' => '0.10',
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [
+            audioCatalogModel('fal-ai/extend-test', properties: [
+                'tags' => ['type' => 'string'],
+                'audio_url' => ['type' => 'string'],
+            ]),
+            audioCatalogModel('fal-ai/tts-test'),
+        ],
+        unit: 'seconds',
+        unitPrice: '0.01',
+    );
+
+    app(SyncAudioModels::class)->handle();
+
+    $named = AudioModel::query()->where('model_code', 'fal-ai/extend-test')->firstOrFail();
+    $plain = AudioModel::query()->where('model_code', 'fal-ai/tts-test')->firstOrFail();
+
+    expect($named->provider_name)->toBe('Своё имя модели')
+        ->and($named->displayName())->toBe('Своё имя модели')
+        ->and($plain->provider_name)->toBe('Название fal-ai/tts-test');
+});
+
+test('синхронизация переносит обязательность текста песни из перечня', function (): void {
+    Config::set('fal.audio_models', [
+        'fal-ai/music-test' => [
+            'kind' => 'music',
+            'formula' => 'per_second',
+            'expected_unit' => 'seconds',
+            'expected_price' => '0.01',
+            'lyrics_required' => true,
+        ],
+    ]);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/music-test', properties: [
+            'prompt' => ['type' => 'string'],
+            'lyrics' => ['type' => 'string'],
+            'duration' => ['type' => 'number', 'minimum' => 1.0, 'maximum' => 300.0],
+        ])],
+        unit: 'seconds',
+        unitPrice: '0.01',
+    );
+
+    app(SyncAudioModels::class)->handle();
+
+    $model = AudioModel::query()->where('model_code', 'fal-ai/music-test')->firstOrFail();
+
+    expect($model->acceptsLyrics())->toBeTrue()
+        ->and($model->requires_lyrics)->toBeTrue()
+        ->and($model->requiresLyrics())->toBeTrue();
+});
+
+test('синхронизация снимает с перечня голоса модели, которая голосом справочника не говорит', function (): void {
+    $model = AudioModel::factory()->music()->create(['model_code' => 'fal-ai/tts-test']);
+    $voice = AudioVoice::factory()->for($model, 'audioModel')->create(['voice_id' => 'ru-RU-Вера']);
+
+    fakeAudioProviderCatalog(
+        models: [audioCatalogModel('fal-ai/tts-test')],
+        unit: '1000 characters',
+        unitPrice: '0.10',
+    );
+
+    app(SyncAudioModels::class)->handle();
+
+    expect($voice->refresh()->is_listed)->toBeFalse()
+        ->and(AudioVoice::query()->whereKey($voice->id)->exists())->toBeTrue();
 });

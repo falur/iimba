@@ -8,6 +8,7 @@ use App\Livewire\Audio\Audios;
 use App\Models\AudioModel;
 use App\Models\AudioVoice;
 use App\Models\User;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -40,7 +41,9 @@ function fakeVoicePreviewResponses(bool $submitFails = false, bool $connectionFa
             $submitFails => Http::response(['detail' => 'unknown voice'], 422),
             default => Http::response(['request_id' => 'req-voice', 'status' => 'IN_QUEUE']),
         },
-        'storage.fal.test/*' => Http::response('содержимое-образца'),
+        // Тело фейка читается один раз: партии из нескольких голосов нужен
+        // свой ответ на каждое скачивание, иначе со второго придёт пустой файл.
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response(audioBytes()),
     ]);
 }
 
@@ -79,6 +82,53 @@ test('команда снимает образец и прикрепляет е�
         ->and($voice->hasPreview())->toBeTrue()
         ->and($voice->previewAudio()?->file_name)->toBe('preview.mp3')
         ->and($voice->previewAudio()?->disk)->toBe('s3');
+});
+
+test('образец в чужом формате сохраняется перекодированным в mp3', function (): void {
+    $wav = audioResultWav();
+    $contents = (string) file_get_contents($wav);
+    unlink($wav);
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/preview.wav']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-voice', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response($contents),
+    ]);
+
+    $voice = AudioVoice::factory()->withoutPreview()->create();
+
+    $result = app(GenerateAudioVoicePreviews::class)->handle();
+
+    $media = $voice->refresh()->previewAudio();
+
+    expect($result->ready)->toBe(1)
+        ->and($media?->file_name)->toBe('preview.mp3')
+        ->and($media?->mime_type)->toBe('audio/mpeg')
+        // Inworld отвечает WAV: под именем mp3 он лежал бы в медиатеке,
+        // уходил бы в плеер и качался бы в восемь раз тяжелее нужного.
+        ->and(storedMediaFormat($media))->toBe('mp3');
+});
+
+test('нечитаемый образец не сохраняется, и голос остаётся без него', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/preview.mp3']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-voice', 'status' => 'IN_QUEUE']),
+        // Код ответа и размер тела в порядке, но медиафайла в теле нет.
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response(str_repeat('вовсе не звук ', 100)),
+    ]);
+
+    $voice = AudioVoice::factory()->withoutPreview()->create();
+
+    $result = app(GenerateAudioVoicePreviews::class)->handle();
+
+    // Помеченный готовым голос в съёмку больше не попадёт, и образца
+    // у него не будет уже никогда.
+    expect($result->ready)->toBe(0)
+        ->and($voice->refresh()->preview_state)->not->toBe(AudioVoicePreviewState::Ready)
+        ->and($voice->hasPreview())->toBeFalse()
+        ->and($voice->previewAudio())->toBeNull();
 });
 
 test('образец озвучивает одну и ту же фразу полем текста модели', function (): void {
@@ -164,7 +214,7 @@ test('ограничение моделью снимает образцы тол
         ->and($foreign->refresh()->preview_state)->toBe(AudioVoicePreviewState::Pending);
 });
 
-test('голос модели без поля голоса образца не получает', function (): void {
+test('голос модели без поля голоса в обход не попадает и остатка не создаёт', function (): void {
     Http::fake();
 
     $model = AudioModel::factory()->music()->create();
@@ -174,8 +224,26 @@ test('голос модели без поля голоса образца не �
 
     Http::assertNothingSent();
 
-    expect($result->skipped)->toBe(1)
+    expect($result->ready)->toBe(0)
+        ->and($result->unsupported)->toBe(0)
+        ->and($result->skipped)->toBe(0)
+        ->and($result->remaining)->toBe(0)
         ->and($voice->refresh()->preview_state)->toBe(AudioVoicePreviewState::Pending);
+});
+
+test('переснятие готового образца у модели без поля голоса остатка не обещает', function (): void {
+    Http::fake();
+
+    $model = AudioModel::factory()->music()->create(['model_code' => 'fal-ai/music-only']);
+    AudioVoice::factory()->for($model, 'audioModel')->create();
+
+    $result = app(GenerateAudioVoicePreviews::class)->handle(modelCode: 'fal-ai/music-only', force: true, limit: 1);
+
+    Http::assertNothingSent();
+
+    expect($result->ready)->toBe(0)
+        ->and($result->skipped)->toBe(0)
+        ->and($result->remaining)->toBe(0);
 });
 
 test('образец слышно в форме рядом с голосом', function (): void {
@@ -200,5 +268,134 @@ test('команда сообщает итог съёмки', function (): void 
 
     $this->artisan('audio-voices:preview')
         ->expectsOutputToContain('Образцы сняты: готово 1')
+        ->assertSuccessful();
+});
+
+test('за один запуск снимается не больше партии, а остаток команда называет', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(5)->for($model, 'audioModel')->withoutPreview()->create();
+
+    // Каждый образец — платный запрос, поэтому запуск без предела не обходит
+    // весь справочник: берётся столько голосов, сколько позволено партией.
+    $result = app(GenerateAudioVoicePreviews::class)->handle(limit: 2);
+
+    expect($result->ready)->toBe(2)
+        ->and($result->remaining)->toBe(3)
+        ->and(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Pending)->count())->toBe(3);
+});
+
+test('нулевой предел не тратит ни одного платного запроса', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    $result = app(GenerateAudioVoicePreviews::class)->handle(limit: 0);
+
+    expect($result->ready)->toBe(0)
+        ->and($result->remaining)->toBe(3)
+        ->and(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Pending)->count())->toBe(3);
+
+    Http::assertNothingSent();
+});
+
+test('предел меньше одного не тратит платных запросов и через команду', function (string $limit): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    $this->artisan('audio-voices:preview --limit='.$limit)
+        ->expectsOutputToContain('Образцы сняты: готово 0')
+        ->expectsOutputToContain('Осталось голосов без образца: 3')
+        ->assertSuccessful();
+
+    Http::assertNothingSent();
+
+    expect(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Pending)->count())->toBe(3);
+})->with([
+    'ноль' => ['0'],
+    'отрицательное число' => ['-5'],
+]);
+
+test('предел не целым числом команду останавливает и платных запросов не тратит', function (string $limit): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    // Предел по умолчанию здесь снял бы двадцать платных образцов молча:
+    // с виду команда отработала бы штатно.
+    $this->artisan('audio-voices:preview --limit='.$limit)
+        ->expectsOutputToContain('Предел задаётся целым числом')
+        ->assertFailed();
+
+    Http::assertNothingSent();
+
+    expect(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Pending)->count())->toBe(3);
+})->with([
+    'пустое значение из незаполненной переменной скрипта' => [''],
+    'слово' => ['abc'],
+    'дробь' => ['2.5'],
+]);
+
+test('пустой довод модели команду останавливает и платных запросов не тратит', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    // Пустое значение довода означало бы весь каталог: вместе с --force это
+    // пересъёмка готовых образцов вместо одной названной модели.
+    $this->artisan('audio-voices:preview --force --model=')
+        ->expectsOutputToContain('Модель задаётся кодом каталога')
+        ->assertFailed();
+
+    Http::assertNothingSent();
+
+    expect(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Pending)->count())->toBe(3);
+});
+
+test('повторный запуск продолжает с того же места', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    app(GenerateAudioVoicePreviews::class)->handle(limit: 2);
+    $second = app(GenerateAudioVoicePreviews::class)->handle(limit: 2);
+
+    expect($second->ready)->toBe(1)
+        ->and($second->remaining)->toBe(0)
+        ->and(AudioVoice::query()->where('preview_state', AudioVoicePreviewState::Ready)->count())->toBe(3);
+});
+
+test('запуск без предела обходит не больше партии по умолчанию', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()
+        ->count(GenerateAudioVoicePreviews::DEFAULT_BATCH_LIMIT + 2)
+        ->for($model, 'audioModel')
+        ->withoutPreview()
+        ->create();
+
+    $result = app(GenerateAudioVoicePreviews::class)->handle();
+
+    expect($result->ready)->toBe(GenerateAudioVoicePreviews::DEFAULT_BATCH_LIMIT)
+        ->and($result->remaining)->toBe(2);
+});
+
+test('команда называет остаток голосов без образца', function (): void {
+    fakeVoicePreviewResponses();
+
+    $model = AudioModel::factory()->create(['model_code' => 'fal-ai/many-voices']);
+    AudioVoice::factory()->count(3)->for($model, 'audioModel')->withoutPreview()->create();
+
+    $this->artisan('audio-voices:preview --limit=1')
+        ->expectsOutputToContain('Образцы сняты: готово 1')
+        ->expectsOutputToContain('Осталось голосов без образца: 2')
         ->assertSuccessful();
 });

@@ -2,7 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
+use App\Actions\Billing\ReconcilePendingRefunds;
+use App\Actions\Billing\ResendUnsentRefunds;
+use App\Actions\Billing\SendRefundToProvider;
 use App\Actions\System\VerifyConfiguration;
+use App\Data\System\QueueJobTimingData;
+use App\Support\QueueJobTimings;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\Console\Command\Command;
 
@@ -15,6 +21,43 @@ beforeEach(function (): void {
 
 test('настройки проекта согласованы между собой', function (): void {
     expect(app(VerifyConfiguration::class)->handle())->toBeEmpty();
+});
+
+test('перечень задач очереди собирается по каталогу действий, а не руками', function (string $action): void {
+    $classes = array_map(
+        callback: static fn (QueueJobTimingData $job): string => $job->actionClass,
+        array: app(QueueJobTimings::class)->all(),
+    );
+
+    expect($classes)->toContain($action);
+})->with([
+    // Все четыре стояли вне перечня, набранного руками, и самая долгая задача
+    // приложения — уборка вложений записок — в сверку со сроком возврата
+    // не попадала вовсе.
+    'уборка вложений записок' => PruneArticleAttachments::class,
+    'досылка возвратов' => ResendUnsentRefunds::class,
+    'досверка возвратов' => ReconcilePendingRefunds::class,
+    'отправка возврата провайдеру' => SendRefundToProvider::class,
+]);
+
+test('каждая задача очереди объявляет свои сроки константами', function (): void {
+    foreach (app(QueueJobTimings::class)->all() as $job) {
+        expect($job->timeoutSeconds)->toBeInt();
+
+        if ($job->isUnique) {
+            expect($job->uniqueForSeconds)->toBeInt();
+        }
+    }
+});
+
+test('самая долгая задача приложения попадает в сверку со сроком возврата', function (): void {
+    Config::set('queue.connections.redis.retry_after', PruneArticleAttachments::JOB_TIMEOUT_SECONDS);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
+        ->and($issues[0]->problem)->toContain(PruneArticleAttachments::class);
 });
 
 test('очередь, возвращающая задачу раньше её смерти, обнаруживается', function (): void {

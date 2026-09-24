@@ -60,6 +60,11 @@ final class AudioModelForm
                             ->formatStateUsing(fn (AudioModel $record): string => $record->prompt_field ?? '—')
                             ->disabled(),
 
+                        Toggle::make('requires_prompt')
+                            ->label('Основной текст обязателен')
+                            ->helperText('Объявлено перечнем приложения: без текста модель отвечает своим примером.')
+                            ->disabled(),
+
                         TextInput::make('source_file_field')
                             ->label('Поле исходной записи')
                             ->formatStateUsing(fn (AudioModel $record): string => $record->source_file_field instanceof MediaSourceFileField
@@ -70,6 +75,11 @@ final class AudioModelForm
                         TextInput::make('lyrics_field')
                             ->label('Поле текста песни')
                             ->formatStateUsing(fn (AudioModel $record): string => $record->lyrics_field ?? '—')
+                            ->disabled(),
+
+                        Toggle::make('requires_lyrics')
+                            ->label('Текст песни обязателен')
+                            ->helperText('Объявлено перечнем приложения: без текста песни модель отвечает отказом.')
                             ->disabled(),
 
                         TextInput::make('voice_field')
@@ -123,8 +133,12 @@ final class AudioModelForm
                     ->schema([
                         TextInput::make('provider_unit_price_raw')->label('Цена за единицу, тысячные доли копейки')
                             ->formatStateUsing(fn (AudioModel $record): ?int => $record->provider_unit_price)->disabled(),
-                        TextInput::make('created_at')->label('Создана')->disabled(),
-                        TextInput::make('updated_at')->label('Обновлена')->disabled(),
+                        TextInput::make('created_at')->label('Создана')
+                            ->formatStateUsing(fn (AudioModel $record): ?string => $record->created_at?->format('d.m.Y H:i'))
+                            ->disabled(),
+                        TextInput::make('updated_at')->label('Обновлена')
+                            ->formatStateUsing(fn (AudioModel $record): ?string => $record->updated_at?->format('d.m.Y H:i'))
+                            ->disabled(),
                         Textarea::make('price_rule_details')->label('Полное правило расчёта (JSON)')
                             ->formatStateUsing(fn (AudioModel $record): string => $record->price_rule?->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?? 'нет')
                             ->rows(8)->columnSpanFull()->disabled(),

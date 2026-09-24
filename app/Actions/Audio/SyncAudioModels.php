@@ -22,6 +22,7 @@ use App\Integrations\Contracts\MediaProvider;
 use App\Models\AudioModel;
 use App\Models\AudioVoice;
 use App\Support\AudioPriceRules;
+use App\Support\AudioVoiceIdentifier;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Database\Eloquent\Builder;
@@ -352,14 +353,15 @@ final class SyncAudioModels implements ShouldBeUnique
         $audioModel->range_form = $kind->usesOperation() ? $description->rangeForm : null;
         $audioModel->range_start_field = $kind->usesOperation() ? $description->rangeStartField : null;
         $audioModel->range_end_field = $kind->usesOperation() ? $description->rangeEndField : null;
-        $audioModel->provider_name = $description->name;
+        $audioModel->provider_name = $this->priceRules->nameOf($description->modelCode) ?? $description->name;
         $audioModel->provider_description = $description->description;
         $audioModel->provider_status = $description->isDeprecated
             ? ModelProviderStatus::Deprecated
             : ModelProviderStatus::Available;
         $audioModel->is_listed = true;
         $audioModel->price_rule = $rule;
-        $audioModel->duration_source = $kind->durationSource();
+        $audioModel->duration_source = $this->priceRules->durationSourceOf($description->modelCode)
+            ?? $kind->durationSource();
         $audioModel->provider_billing_unit = $description->billingUnit;
         $audioModel->provider_unit_price = $description->unitPrice;
         $audioModel->preparation_model_code = $preparation?->modelCode;
@@ -376,6 +378,8 @@ final class SyncAudioModels implements ShouldBeUnique
             ? $this->sourceFileFieldOf(description: $description, preparationDescription: $preparationDescription)
             : null;
         $audioModel->lyrics_field = $description->lyricsField;
+        $audioModel->requires_lyrics = $description->lyricsField !== null
+            && $this->priceRules->isLyricsRequiredOf($description->modelCode);
         $audioModel->voice_field = $kind->usesVoice() && ! $sourceFileKind instanceof AudioSourceFileKind
             ? $description->voiceField
             : null;
@@ -401,7 +405,10 @@ final class SyncAudioModels implements ShouldBeUnique
     private function storeVoices(AudioModel $audioModel, AudioModelDescriptionData $description): AudioVoiceSyncTallyData
     {
         if (! $audioModel->acceptsVoice()) {
-            return new AudioVoiceSyncTallyData(voicesCreated: 0, voicesUnlisted: 0);
+            return new AudioVoiceSyncTallyData(
+                voicesCreated: 0,
+                voicesUnlisted: $this->unlistVoices($audioModel),
+            );
         }
 
         $voices = $this->voicesOf(audioModel: $audioModel, description: $description);
@@ -445,9 +452,26 @@ final class SyncAudioModels implements ShouldBeUnique
     }
 
     /**
+     * Снять с перечня все голоса модели, которая голосом из справочника
+     * больше не говорит: перейдя на голос с образца или сменив вид, она
+     * своих прежних голосов не предлагает, а образцы им снимать нечем.
+     * Записи остаются ради генераций, сделанных на них раньше.
+     */
+    private function unlistVoices(AudioModel $audioModel): int
+    {
+        return $audioModel->voices()
+            ->where(column: 'is_listed', operator: '=', value: true)
+            ->update(['is_listed' => false]);
+    }
+
+    /**
      * Перечень голосов модели: заданный владельцем, а без него — объявленный
      * схемой. Заданный руками перечень проверяет сам провайдер при съёмке
      * образцов звучания.
+     *
+     * Имя и язык оба источника получают одним разбором идентификатора:
+     * голос не должен зависеть от того, объявил его провайдер или перечень
+     * приложения.
      *
      * @return array<int, AudioVoiceDescriptionData>
      */
@@ -460,10 +484,7 @@ final class SyncAudioModels implements ShouldBeUnique
         }
 
         return array_map(
-            static fn (string $voiceId): AudioVoiceDescriptionData => new AudioVoiceDescriptionData(
-                voiceId: $voiceId,
-                name: $voiceId,
-            ),
+            static fn (string $voiceId): AudioVoiceDescriptionData => AudioVoiceIdentifier::describe($voiceId),
             $declared,
         );
     }

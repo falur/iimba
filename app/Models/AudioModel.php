@@ -65,6 +65,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property MediaSourceFileField|null $source_file_field
  * @property AudioSourceFileKind|null $source_file_kind
  * @property string|null $lyrics_field
+ * @property bool $requires_lyrics
  * @property string|null $voice_field
  * @property string|null $duration_field
  * @property AudioDurationUnit|null $duration_unit
@@ -108,6 +109,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'source_file_field',
     'source_file_kind',
     'lyrics_field',
+    'requires_lyrics',
     'voice_field',
     'duration_field',
     'duration_unit',
@@ -134,6 +136,7 @@ final class AudioModel extends Model
             'operation' => AudioOperation::class,
             'range_form' => AudioRangeForm::class,
             'requires_prompt' => 'boolean',
+            'requires_lyrics' => 'boolean',
             'provider_status' => ModelProviderStatus::class,
             'is_listed' => 'boolean',
             'is_active' => 'boolean',
@@ -283,6 +286,17 @@ final class AudioModel extends Model
     }
 
     /**
+     * Спрашивается ли длительность у пользователя. Поле длительности есть
+     * в схеме и у части моделей, начинающихся с готового файла, но выбирать
+     * там нечего: длительность берётся из самого файла и в заказ не уходит,
+     * поэтому показанное поле обещало бы пользователю то, чего не делает.
+     */
+    public function offersDurationChoice(): bool
+    {
+        return $this->offersDuration() && ! $this->readsDurationFromSourceFile();
+    }
+
+    /**
      * Известно ли, откуда взять длительность: у моделей, предлагающих её
      * параметром, — из их же поля, у расшифровки — из загруженной записи.
      */
@@ -366,6 +380,17 @@ final class AudioModel extends Model
     public function acceptsLyrics(): bool
     {
         return $this->lyrics_field !== null;
+    }
+
+    /**
+     * Обязателен ли текст песни. Схема входа объявляет это поле
+     * необязательным, а часть моделей без него отвечает отказом: тогда
+     * перечень приложения объявляет его обязательным, и форма спрашивает
+     * текст до запуска.
+     */
+    public function requiresLyrics(): bool
+    {
+        return $this->acceptsLyrics() && $this->requires_lyrics;
     }
 
     /**

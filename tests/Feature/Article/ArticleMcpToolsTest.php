@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\ArticleImageRejectedException;
 use App\Actions\Article\ListArticles;
 use App\Actions\Article\ReceiveArticleImage;
 use App\Data\Article\ArticleImageSourceData;
@@ -225,15 +226,74 @@ test('приём файла отклоняет недопустимый тип',
     ArticlesServer::tool(UploadArticleImageTool::class, [
         'contents' => base64_encode('обычный текст, а не картинка'),
         'fileName' => 'note.txt',
-    ])->assertHasErrors(['Такой тип картинки не принимается. Допустимы png, jpeg, webp и gif.']);
+    ])->assertHasErrors(['Такой тип картинки не принимается. Допустимы png, jpeg, webp, gif и svg.']);
+});
+
+test('приём файла принимает SVG и под подменённым именем сохраняет его с расширением svg', function (string $contents): void {
+    // SVG — обычный формат картинки, и перечень типов его не исключает.
+    // Тип при этом читается из самих байтов: SVG — текст, двоичной сигнатуры
+    // у него нет, и имени файла приём не верит ни в ту, ни в другую сторону.
+    // Утилита разбора узнаёт SVG по самому началу файла, поэтому пустая строка
+    // или комментарий перед корневым элементом уводят её в «просто текст» —
+    // картинкой разметка от этого быть не перестаёт.
+    $path = app(ReceiveArticleImage::class)->handle(new ArticleImageSourceData(
+        url: null,
+        contents: base64_encode($contents),
+        fileName: 'shema.png',
+    ));
+
+    expect($path)->toEndWith('.svg')
+        ->and(app(ArticleAttachments::class)->exists($path))->toBeTrue()
+        ->and(Storage::disk('s3')->get($path))->toBe($contents);
+})->with('векторная картинка');
+
+test('приём файла отличает SVG от прочей разметки', function (string $contents): void {
+    // Корневой элемент — это и есть ответ на вопрос, картинка ли перед нами.
+    // Разбор до первого элемента доходит, а дальше не идёт: от документа
+    // нужно одно имя.
+    expect(app(ArticleAttachments::class)->mediaTypeOf($contents))->not->toBe('image/svg+xml');
+})->with('содержимое, картинкой не являющееся');
+
+test('каталог отвечает за формат файла, а не за его целость', function (): void {
+    // Оборванная разметка — корень `svg` есть, а закрывающих элементов нет —
+    // картинкой считается: имя корня прочитано раньше, чем разбор споткнулся.
+    // Это ровно то же, что каталог делает с растром: у обрезанного PNG утилита
+    // разбора видит сигнатуру и называет его картинкой, хотя браузер такой
+    // файл тоже не нарисует. Каталог отвечает на вопрос «какого файл формата»,
+    // а не «цел ли он», и вектор здесь не строже растра.
+    $attachments = app(ArticleAttachments::class);
+
+    expect($attachments->mediaTypeOf('<svg xmlns="http://www.w3.org/2000/svg"><rect>'))->toBe('image/svg+xml')
+        ->and($attachments->mediaTypeOf(substr(string: imageBytes(width: 8, height: 8), offset: 0, length: 20)))->toBe('image/png');
+});
+
+test('приём файла содержимое, картинкой не являющееся, в каталог не кладёт', function (string $contents): void {
+    // Дверь приёма от AI-клиента обязана отвечать на те же байты то же самое,
+    // что форма административной части и редактор полного текста: наборы
+    // у всех трёх общие.
+    expect(fn (): string => app(ReceiveArticleImage::class)->handle(new ArticleImageSourceData(
+        url: null,
+        contents: base64_encode($contents),
+        fileName: 'shema.svg',
+    )))->toThrow(ArticleImageRejectedException::class);
+
+    expect(Storage::disk('s3')->files(ArticleAttachments::DIRECTORY))->toBeEmpty();
+})->with('содержимое, картинкой не являющееся');
+
+test('описание инструмента загрузки называет тот же перечень форматов, что и правило приёма', function (): void {
+    // Описание — то, по чему AI-клиент решает, что присылать. Разойдясь
+    // с правилом, оно обещает приём, которого не будет, или скрывает тот,
+    // который есть.
+    expect(app(UploadArticleImageTool::class)->description())
+        ->toContain('Допустимы '.ArticleAttachments::allowedFormats().' не больше 10 МБ.');
 });
 
 test('приём файла отклоняет превышение размера', function (): void {
-    expect(ReceiveArticleImage::MAX_BYTES)->toBe(10 * 1024 * 1024)
+    expect(ArticleAttachments::MAX_BYTES)->toBe(10 * 1024 * 1024)
         ->and(ReceiveArticleImage::TIMEOUT_SECONDS)->toBe(30);
 
     ArticlesServer::tool(UploadArticleImageTool::class, [
-        'contents' => base64_encode(str_repeat('a', ReceiveArticleImage::MAX_BYTES + 1)),
+        'contents' => base64_encode(str_repeat('a', ArticleAttachments::MAX_BYTES + 1)),
         'fileName' => 'big.png',
     ])->assertHasErrors(['Картинка больше 10 МБ.']);
 });

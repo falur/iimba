@@ -89,8 +89,12 @@ final class VideoModelForm
                     ->schema([
                         TextInput::make('provider_unit_price_raw')->label('Цена за единицу, тысячные доли копейки')
                             ->formatStateUsing(fn (VideoModel $record): ?int => $record->provider_unit_price)->disabled(),
-                        TextInput::make('created_at')->label('Создана')->disabled(),
-                        TextInput::make('updated_at')->label('Обновлена')->disabled(),
+                        TextInput::make('created_at')->label('Создана')
+                            ->formatStateUsing(fn (VideoModel $record): ?string => $record->created_at?->format('d.m.Y H:i'))
+                            ->disabled(),
+                        TextInput::make('updated_at')->label('Обновлена')
+                            ->formatStateUsing(fn (VideoModel $record): ?string => $record->updated_at?->format('d.m.Y H:i'))
+                            ->disabled(),
                         Textarea::make('price_rule_details')->label('Полное правило расчёта (JSON)')
                             ->formatStateUsing(fn (VideoModel $record): string => $record->price_rule?->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?? 'нет')
                             ->rows(12)->columnSpanFull()->disabled(),

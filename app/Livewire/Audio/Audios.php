@@ -25,11 +25,13 @@ use App\Models\AudioGeneration;
 use App\Models\AudioModel;
 use App\Models\User;
 use App\Models\VideoGeneration;
+use App\Support\AudioPricing;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -40,6 +42,7 @@ use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Livewire\WithPagination;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use TallStackUi\Traits\Interactions;
 
@@ -58,10 +61,23 @@ use TallStackUi\Traits\Interactions;
 #[Title('Аудио')]
 final class Audios extends Component
 {
-    use Interactions, WithFileUploads;
+    use Interactions, WithFileUploads, WithPagination;
+
+    /**
+     * Сколько генераций показывает одна страница истории. Столько же
+     * показывает страница истории транзакций: одна мера на всё приложение.
+     */
+    private const int GENERATIONS_PER_PAGE = 20;
 
     /** Предел размера загружаемого файла в килобайтах: тот же, что у роликов. */
     private const int MAX_SOURCE_KILOBYTES = 102_400;
+
+    /**
+     * Сколько готовых генераций своей истории предлагается источником.
+     * Предел объявлен подписью списка: без неё пользователь искал бы
+     * в нём запись, до которой список не достаёт.
+     */
+    private const int SOURCE_CANDIDATES_LIMIT = 30;
 
     /**
      * Предел пары чисел операции в секундах. Своих границ схема входа
@@ -74,6 +90,16 @@ final class Audios extends Component
 
     /** Открытая генерация; `null` — раздел без деталей. */
     public ?int $generationId = null;
+
+    /**
+     * Генерация, названная в адресе страницы. Её удаление уводит
+     * пользователя в раздел: адрес остаётся в снимке компонента на весь
+     * срок жизни страницы, и следующий же запрос Livewire разобрал бы
+     * его заново и не нашёл удалённой записи. Значение заполняет только
+     * сервер — менять его из браузера нельзя.
+     */
+    #[Locked]
+    public ?int $pathGenerationId = null;
 
     public bool $showGeneration = false;
 
@@ -97,7 +123,13 @@ final class Audios extends Component
     /** Язык, по которому отбираются голоса; пустая строка — все языки. */
     public string $language = '';
 
-    #[Validate(as: 'текст')]
+    /**
+     * Основной текст. Имени в самом атрибуте у него нет: подпись поля
+     * зависит от вида — «Текст для озвучки», «Описание звучания»,
+     * «Подсказка к звуку», — и сообщение об отказе берёт её
+     * из `validationAttributes()`.
+     */
+    #[Validate]
     public string $prompt = '';
 
     #[Validate(as: 'текст песни')]
@@ -106,12 +138,16 @@ final class Audios extends Component
     #[Validate(as: 'длительность')]
     public ?int $durationSeconds = null;
 
-    /** Первое число пары: достройка до начала либо начало участка. */
-    #[Validate(as: 'первое число')]
+    /**
+     * Первое число пары: достройка до начала либо начало участка. Имени
+     * в самом атрибуте у него нет: подпись поля зависит от формы пары,
+     * и сообщение об отказе берёт её из `validationAttributes()`.
+     */
+    #[Validate]
     public ?int $rangeStartSeconds = null;
 
     /** Второе число пары: достройка после конца либо конец участка. */
-    #[Validate(as: 'второе число')]
+    #[Validate]
     public ?int $rangeEndSeconds = null;
 
     /** Файл, загруженный пользователем: запись или ролик. */
@@ -195,6 +231,7 @@ final class Audios extends Component
             }
 
             $this->generationId = $generation->id;
+            $this->pathGenerationId = $generation->id;
             $this->showGeneration = true;
             $this->kind = $generation->kind->value;
         }
@@ -204,7 +241,8 @@ final class Audios extends Component
 
     /**
      * Правила зависят от выбранной модели: текст обязателен там, где модель
-     * его принимает, запись — там, где вид работает с загруженным файлом,
+     * его принимает, текст песни — там, где без него провайдер отвечает
+     * отказом, запись — там, где вид работает с загруженным файлом,
      * а длительность обязана лежать в границах модели.
      *
      * Границы длительности проверяет сервер, а не только разметка поля:
@@ -223,9 +261,11 @@ final class Audios extends Component
 
         $requiresPrompt = ! $audioModel instanceof AudioModel || $audioModel->requiresPrompt();
 
+        $requiresLyrics = $audioModel instanceof AudioModel && $audioModel->requiresLyrics();
+
         $rules = [
             'prompt' => $requiresPrompt ? 'required|string|min:1' : 'nullable|string',
-            'lyrics' => 'nullable|string|max:5000',
+            'lyrics' => ($requiresLyrics ? 'required|string|min:1' : 'nullable|string').'|max:5000',
         ];
 
         if ($audioModel instanceof AudioModel && $audioModel->requiresSourceFile()) {
@@ -238,17 +278,10 @@ final class Audios extends Component
         }
 
         if ($audioModel instanceof AudioModel && $audioModel->rangeForm() instanceof AudioRangeForm) {
-            $rangeRules = sprintf('required|integer|min:0|max:%d', self::MAX_RANGE_SECONDS);
-
-            $rules['rangeStartSeconds'] = $audioModel->range_start_field === null
-                ? 'nullable|integer'
-                : $rangeRules;
-            $rules['rangeEndSeconds'] = $audioModel->range_end_field === null
-                ? 'nullable|integer'
-                : $rangeRules;
+            $rules = [...$rules, ...$this->rangeRules($audioModel)];
         }
 
-        if ($audioModel instanceof AudioModel && $audioModel->offersDuration()) {
+        if ($audioModel instanceof AudioModel && $audioModel->offersDurationChoice()) {
             $rules['durationSeconds'] = sprintf(
                 'required|integer|min:%d|max:%d',
                 (int) $audioModel->duration_min,
@@ -257,6 +290,76 @@ final class Audios extends Component
         }
 
         return $rules;
+    }
+
+    /**
+     * Имена полей в сообщениях об отказе. Основной текст подписан в форме
+     * по-разному у разных видов, а пара чисел — по-разному у достройки
+     * и у участка, поэтому имя берётся оттуда же, откуда подпись поля:
+     * отказ, называющий поле внутренним именем, не говорит пользователю,
+     * что именно править.
+     *
+     * Остальным полям имя даёт атрибут `#[Validate(as: ...)]`: оно у них
+     * одно на все модели. Заданное атрибутом имя этот метод не перебивает —
+     * Livewire кладёт его поверх, — поэтому у полей, чьё имя зависит
+     * от выбора, атрибут имени не несёт.
+     *
+     * @return array<string, string>
+     */
+    protected function validationAttributes(): array
+    {
+        $rangeForm = $this->selectedModel()?->rangeForm();
+
+        return [
+            'prompt' => $this->selectedKind()->promptName(),
+            'rangeStartSeconds' => $rangeForm?->startName() ?? 'первое число',
+            'rangeEndSeconds' => $rangeForm?->endName() ?? 'второе число',
+        ];
+    }
+
+    /**
+     * Правила пары чисел операции. Поля, которого модель не объявила, пара
+     * не требует: часть моделей умеет достраивать только после конца записи.
+     *
+     * Пара обязана заказывать хотя бы секунду работы. Нулевая пара ничего
+     * не достраивает и ничего не переделывает, но запуск с ней уходит
+     * провайдеру и оплачивается — у модели с ценой за генерацию полной ценой
+     * генерации, — поэтому правило не зависит от того, чем модель считает
+     * единицы. У модели, которой их даёт сама пара, к этому добавляется
+     * второе следствие: нулевую работу нечем ещё и оценить, и отказ запуска
+     * назвал бы недоступной вполне доступную модель.
+     *
+     * Выражается требование по-разному у двух форм пары: у участка это
+     * «конец позже начала» — так его и объявляет сама форма методом
+     * `requiresOrder()`, — у достройки «хотя бы одно из чисел не ноль»,
+     * и недостающая секунда спрашивается у второго числа: достраивают
+     * чаще после конца.
+     *
+     * @return array<string, string>
+     */
+    private function rangeRules(AudioModel $audioModel): array
+    {
+        $requiresOrder = $audioModel->rangeForm()?->requiresOrder() ?? false;
+        $hasStartField = $audioModel->range_start_field !== null;
+        $hasEndField = $audioModel->range_end_field !== null;
+
+        $needsNonZeroSum = ! $requiresOrder;
+        $startMinimum = $needsNonZeroSum && ! $hasEndField ? 1 : 0;
+        $endMinimum = $needsNonZeroSum && (! $hasStartField || ($this->rangeStartSeconds ?? 0) < 1) ? 1 : 0;
+
+        return [
+            'rangeStartSeconds' => $hasStartField
+                ? sprintf('required|integer|min:%d|max:%d', $startMinimum, self::MAX_RANGE_SECONDS)
+                : 'nullable|integer',
+            'rangeEndSeconds' => $hasEndField
+                ? sprintf(
+                    'required|integer|min:%d|max:%d%s',
+                    $endMinimum,
+                    self::MAX_RANGE_SECONDS,
+                    $requiresOrder && $hasStartField ? '|gt:rangeStartSeconds' : '',
+                )
+                : 'nullable|integer',
+        ];
     }
 
     /**
@@ -421,7 +524,7 @@ final class Audios extends Component
                 $media->where(column: 'collection_name', operator: '=', value: $collection);
             })
             ->orderByDesc('id')
-            ->limit(30);
+            ->limit(self::SOURCE_CANDIDATES_LIMIT);
     }
 
     /**
@@ -507,6 +610,56 @@ final class Audios extends Component
     }
 
     /**
+     * Отказала ли проверка самому исходному файлу: негодный тип или размер
+     * сверх предела. Длительность такого файла приложение иногда читает —
+     * ролик в поле записи разбирается тем же способом, что и запись, —
+     * но запуска не будет, и названная рядом с отказом сумма обещала бы
+     * удержание, которого не случится.
+     */
+    private function isSourceFileRejected(): bool
+    {
+        $errors = $this->getErrorBag();
+
+        return $errors instanceof MessageBag && $errors->has('sourceFile');
+    }
+
+    /**
+     * Сколько записей показывает список готовых генераций своей истории:
+     * подпись списка называет предел вслух.
+     */
+    #[Computed]
+    public function sourceCandidatesLimit(): int
+    {
+        return self::SOURCE_CANDIDATES_LIMIT;
+    }
+
+    /**
+     * Верхняя граница числовых полей пары: та же, что держит серверная
+     * проверка. Браузер подсказывает её до отправки формы.
+     */
+    #[Computed]
+    public function rangeMaxSeconds(): int
+    {
+        return self::MAX_RANGE_SECONDS;
+    }
+
+    /**
+     * Имя выбранного исходного файла. Загруженный с устройства называется
+     * своим именем, взятый из истории — описанием той генерации: поле
+     * загрузки браузера после перерисовки формы своё имя показывать
+     * перестаёт, и без этой подписи непонятно, остался ли файл на месте.
+     */
+    #[Computed]
+    public function sourceFileName(): ?string
+    {
+        if ($this->sourceFile !== null) {
+            return $this->sourceFile->getClientOriginalName();
+        }
+
+        return $this->sourceMedia() instanceof Media ? 'Готовое из своей истории' : null;
+    }
+
+    /**
      * Подпись поля исходного файла: запись или ролик.
      */
     #[Computed]
@@ -565,38 +718,53 @@ final class Audios extends Component
     }
 
     /**
-     * Примерная цена генерации при введённых данных.
+     * Примерная цена генерации при введённых данных. Файл, который приложение
+     * не прочитало, который отвергла проверка поля или который длиннее того,
+     * что берёт модель, цены не имеет: такую генерацию запуск не примет,
+     * и названная рядом с отказом сумма обещала бы удержание, которого
+     * не будет.
      */
     #[Computed]
     public function estimatedPrice(): ?int
     {
         $audioModel = $this->selectedModel();
 
-        if (! $audioModel instanceof AudioModel) {
+        if (! $audioModel instanceof AudioModel
+            || $this->isSourceUnreadable()
+            || $this->isSourceFileRejected()
+            || $this->isSourceTooLong()
+        ) {
             return null;
         }
 
         return $this->estimateAudioGenerationPrice->handle(
             audioModel: $audioModel,
             promptCharacters: $audioModel->acceptsPrompt() ? mb_strlen($this->prompt) : 0,
-            durationSeconds: $this->sourceDurationSeconds(),
+            durationSeconds: AudioPricing::billedSeconds(
+                audioModel: $audioModel,
+                durationSeconds: $this->sourceDurationSeconds(),
+                rangeStartSeconds: $this->rangeStartSeconds,
+                rangeEndSeconds: $this->rangeEndSeconds,
+            ),
         );
     }
 
     /**
-     * История генераций пользователя: свежие сверху.
+     * История генераций пользователя: свежие сверху, страницами. Показываются
+     * все генерации, а не последние несколько десятков: собственный адрес
+     * прежней генерации пользователю взять неоткуда, и без перехода
+     * по страницам она пропадала бы из приложения совсем.
      *
-     * @return Collection<int, AudioGeneration>
+     * @return LengthAwarePaginator<int, AudioGeneration>
      */
     #[Computed]
-    public function generations(): Collection
+    public function generations(): LengthAwarePaginator
     {
         return AudioGeneration::query()
             ->with(['audioModel', 'audioVoice', 'media'])
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->orderByDesc('id')
-            ->limit(60)
-            ->get();
+            ->paginate(self::GENERATIONS_PER_PAGE);
     }
 
     #[Computed]
@@ -619,9 +787,10 @@ final class Audios extends Component
     #[Computed]
     public function hasPendingGenerations(): bool
     {
-        return $this->generations()->contains(
-            static fn (AudioGeneration $generation): bool => $generation->isPending(),
-        );
+        return AudioGeneration::query()
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->whereIn(column: 'status', values: MediaGenerationStatus::pending())
+            ->exists();
     }
 
     /**
@@ -736,6 +905,20 @@ final class Audios extends Component
         $this->forgetSourceDuration();
     }
 
+    /**
+     * Правка пары чисел меняет цену там, где провайдер выставляет счёт
+     * за заказанную ею работу, а не за длину записи.
+     */
+    public function updatedRangeStartSeconds(): void
+    {
+        unset($this->estimatedPrice);
+    }
+
+    public function updatedRangeEndSeconds(): void
+    {
+        unset($this->estimatedPrice);
+    }
+
     public function updatedPrompt(): void
     {
         unset($this->estimatedPrice);
@@ -801,7 +984,7 @@ final class Audios extends Component
                 prompt: $audioModel->acceptsPrompt() ? $this->prompt : '',
                 lyrics: $this->lyrics === '' ? null : $this->lyrics,
                 audioVoiceId: $this->audioVoiceId,
-                durationSeconds: $audioModel->offersDuration() ? $this->durationSeconds : null,
+                durationSeconds: $audioModel->offersDurationChoice() ? $this->durationSeconds : null,
                 sourceFile: $audioModel->requiresSourceFile() ? $this->sourceFile : null,
                 sourceGenerationId: $audioModel->requiresSourceFile() && $this->sourceFile === null
                     ? $this->sourceGenerationId
@@ -812,10 +995,14 @@ final class Audios extends Component
         );
 
         if (! $result->isStarted) {
-            $this->addError(
-                name: $audioModel->requiresSourceFile() ? 'sourceFile' : 'prompt',
-                message: $this->refusalMessage(result: $result, audioModel: $audioModel),
-            );
+            $message = $this->refusalMessage(result: $result, audioModel: $audioModel);
+
+            if ($message !== null) {
+                $this->addError(
+                    name: $audioModel->requiresSourceFile() ? 'sourceFile' : 'prompt',
+                    message: $message,
+                );
+            }
 
             return;
         }
@@ -827,6 +1014,8 @@ final class Audios extends Component
         $this->dispatch('account-updated');
         $this->dispatch('audio-generation-started', generationId: $result->generationId);
         $this->toast()->success('Генерация запущена')->send();
+
+        $this->resetPage();
 
         unset($this->generations, $this->hasPendingGenerations);
 
@@ -850,6 +1039,12 @@ final class Audios extends Component
     /**
      * Удаление генерации: из истории она исчезает вместе с файлом,
      * а списание в журнале остаётся.
+     *
+     * Удалённая генерация, названная в адресе страницы, уводит пользователя
+     * в раздел. Адрес страницы лежит в снимке компонента и уходит с каждым
+     * запросом Livewire: тот разбирает его заново, а привязка не находит
+     * удалённой записи — и на любое следующее действие страница получала бы
+     * «не найдено» вместо ответа компонента.
      */
     public function deleteGeneration(int $generationId, DeleteAudioGeneration $deleteAudioGeneration): void
     {
@@ -861,6 +1056,10 @@ final class Audios extends Component
         }
 
         unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations);
+
+        if ($this->pathGenerationId === $generationId) {
+            $this->redirect(url: route('audio.index'), navigate: true);
+        }
     }
 
     /**
@@ -922,6 +1121,7 @@ final class Audios extends Component
             $this->sourceFileTitle,
             $this->sourceFileAccept,
             $this->sourceFileHint,
+            $this->sourceFileName,
         );
     }
 
@@ -963,8 +1163,13 @@ final class Audios extends Component
 
     /**
      * Причина отказа словами пользователя: что произошло и что с этим делать.
+     *
+     * `null` — форма уже сказала это сама: нечитаемый файл и файл длиннее
+     * предела модели названы подписью под полем загрузки сразу, как только
+     * файл получен, и второе сообщение теми же словами рядом с кнопкой
+     * запуска ничего не добавляет.
      */
-    private function refusalMessage(AudioGenerationStartResultData $result, AudioModel $audioModel): string
+    private function refusalMessage(AudioGenerationStartResultData $result, AudioModel $audioModel): ?string
     {
         return match ($result->refusalReason) {
             MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
@@ -985,14 +1190,8 @@ final class Audios extends Component
                 'Загрузите %s или выберите готовую из своей истории.',
                 $this->sourceFileKind($audioModel)->isVideo() ? 'ролик' : 'запись',
             ),
-            MediaGenerationRefusalReason::SourceAudioUnreadable => sprintf(
-                'Файл не прочитан. Попробуйте другой: %s.',
-                str_replace(search: ',', replace: ', ', subject: $this->sourceFileKind($audioModel)->uploadExtensions()),
-            ),
-            MediaGenerationRefusalReason::SourceFileTooLong => sprintf(
-                'Файл длиннее, чем принимает модель: не больше %d секунд.',
-                $audioModel->duration_max ?? 0,
-            ),
+            MediaGenerationRefusalReason::SourceAudioUnreadable,
+            MediaGenerationRefusalReason::SourceFileTooLong => null,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

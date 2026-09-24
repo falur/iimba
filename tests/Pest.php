@@ -8,8 +8,10 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\Permission\Models\Permission as PermissionRecord;
 use Tests\TestCase;
 
@@ -65,7 +67,8 @@ function applyDeploymentData(): void
 
 /**
  * Байты изображения PNG заданного размера. Фактический размер результата
- * приложение читает из самого файла, поэтому подделка провайдера обязана
+ * приложение читает из самого файла, а строку произвольных байтов в ответе
+ * хранилища отвергает как обломок, поэтому подделка удачного ответа обязана
  * отдавать настоящее изображение.
  */
 function imageBytes(int $width, int $height): string
@@ -79,6 +82,170 @@ function imageBytes(int $width, int $height): string
     imagedestroy($image);
 
     return $contents;
+}
+
+/**
+ * Байты настоящей записи mp3. Так отвечает провайдер, когда всё прошло
+ * как задумано: приложение читает сам файл, и строка произвольных байтов
+ * в ответе хранилища означает не результат, а обломок — приложение такой
+ * ответ отвергает, поэтому подделка удачного ответа обязана отдавать
+ * настоящую запись.
+ */
+function audioBytes(int $seconds = 1): string
+{
+    static $cache = [];
+
+    if (! array_key_exists(key: $seconds, array: $cache)) {
+        $path = sys_get_temp_dir().'/audio-result-'.uniqid().'.mp3';
+
+        exec(command: sprintf(
+            'ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t %d -y %s 2>&1',
+            $seconds,
+            escapeshellarg($path),
+        ), result_code: $exitCode);
+
+        expect($exitCode)->toBe(0);
+
+        $cache[$seconds] = (string) file_get_contents($path);
+        unlink($path);
+    }
+
+    return $cache[$seconds];
+}
+
+/**
+ * Путь к настоящей записи WAV. Так отвечают ACE Step, Chatterbox и Inworld:
+ * формат ответа провайдер выбирает сам, о чём бы ни говорила карточка раздела,
+ * и подделать его именем файла нельзя — приложение читает сам файл.
+ */
+function audioResultWav(int $seconds = 1): string
+{
+    $path = sys_get_temp_dir().'/audio-result-'.uniqid().'.wav';
+
+    exec(command: sprintf(
+        'ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t %d -y %s 2>&1',
+        $seconds,
+        escapeshellarg($path),
+    ), result_code: $exitCode);
+
+    expect($exitCode)->toBe(0);
+
+    return $path;
+}
+
+/**
+ * Байты настоящего ролика в названном контейнере. Так отвечает провайдер,
+ * когда всё прошло как задумано: приложение читает сам файл, и строка
+ * произвольных байтов в ответе хранилища означает не результат, а обломок —
+ * приложение такой ответ отвергает, поэтому подделка удачного ответа обязана
+ * отдавать настоящий ролик. Контейнером задаётся и случай формата,
+ * приложению незнакомого: расширение берётся из содержимого, а адрес
+ * провайдера о формате ответа не говорит ничего.
+ */
+function videoBytes(string $format = 'mp4'): string
+{
+    static $cache = [];
+
+    if (! array_key_exists(key: $format, array: $cache)) {
+        $path = sys_get_temp_dir().'/video-result-'.uniqid().'.'.$format;
+
+        exec(command: sprintf(
+            'ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=64x64:r=10 -t 1 -c:v libx264 -f %s -y %s 2>&1',
+            escapeshellarg($format),
+            escapeshellarg($path),
+        ), result_code: $exitCode);
+
+        expect($exitCode)->toBe(0);
+
+        $cache[$format] = (string) file_get_contents($path);
+        unlink($path);
+    }
+
+    return $cache[$format];
+}
+
+/**
+ * Байты настоящей картинки SVG заданного размера. Формат не растровый:
+ * тип у него читается из разметки, а не из двоичной сигнатуры, и уменьшенной
+ * копии медиатека для него не собирает — поэтому подделывать такую картинку
+ * строкой произвольных байтов нельзя.
+ *
+ * `$prologue` — то, что стоит в файле перед корневым элементом: объявление
+ * xml, комментарий, пустая строка. Без него помощник отдаёт единственный
+ * случай, на котором утилита разбора содержимого и правило приёма отвечают
+ * одинаково, — и дверь, спрашивающую утилиту вместо правила, таким случаем
+ * не поймать. Краевые варианты собраны набором «векторная картинка».
+ */
+function svgBytes(int $width = 120, int $height = 60, string $prologue = ''): string
+{
+    return $prologue.sprintf(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"><rect width="%d" height="%d" fill="#0af"/></svg>',
+        $width,
+        $height,
+        $width,
+        $height,
+    );
+}
+
+/*
+|--------------------------------------------------------------------------
+| Наборы
+|--------------------------------------------------------------------------
+|
+| Правило приёма картинок записки одно, а дверей в каталог вложений четыре:
+| приём от AI-клиента, точка MCP, форма административной части и редактор
+| полного текста. Отвечать на одни и те же байты они обязаны одинаково,
+| поэтому байты краевых случаев заведены общим набором: дверь, проверенная
+| своим набором, разойтись с остальными может незаметно.
+|
+*/
+
+dataset('векторная картинка', [
+    'корневой элемент с начала файла' => fn (): string => svgBytes(),
+    'объявление xml впереди' => fn (): string => svgBytes(prologue: '<?xml version="1.0" encoding="UTF-8"?>'."\n"),
+    'пустая строка впереди' => fn (): string => svgBytes(prologue: "\n"),
+    'отступ впереди' => fn (): string => svgBytes(prologue: '    '),
+    'комментарий впереди' => fn (): string => svgBytes(prologue: '<!-- набросок -->'."\n"),
+]);
+
+dataset('содержимое, картинкой не являющееся', [
+    'страница html со вставленным svg' => fn (): string => '<html><body><svg/></body></html>',
+    'чужой корневой элемент' => fn (): string => '<?xml version="1.0"?><note><to>Кто-то</to><svg/></note>',
+    'просто текст' => fn (): string => 'обычный текст, а не картинка',
+    'пустое содержимое' => fn (): string => '',
+]);
+
+/**
+ * Байты настоящего изображения в формате, приложению незнакомом. Тип из него
+ * читается, а расширения у приложения для него нет: ни одного формата
+ * приложение не обещает, поэтому такой результат сохраняется под запасным
+ * расширением, а не отвергается.
+ */
+function unknownImageBytes(): string
+{
+    return "P6\n2 2\n255\n".str_repeat(string: "\x00\xff\x00", times: 4);
+}
+
+/**
+ * Контейнер файла, лежащего в медиатеке: им проверяется, что сохранён
+ * именно mp3, а не чужой формат под его расширением.
+ */
+function storedMediaFormat(Media $media): string
+{
+    $path = sys_get_temp_dir().'/media-format-'.uniqid();
+
+    file_put_contents($path, Storage::disk($media->disk)->get($media->getPathRelativeToRoot()));
+
+    exec(command: sprintf(
+        'ffprobe -v error -show_entries format=format_name -of default=noprint_wrappers=1:nokey=1 %s 2>&1',
+        escapeshellarg($path),
+    ), output: $output, result_code: $exitCode);
+
+    unlink($path);
+
+    expect($exitCode)->toBe(0);
+
+    return trim((string) ($output[0] ?? ''));
 }
 
 /**

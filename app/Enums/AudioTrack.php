@@ -49,4 +49,17 @@ enum AudioTrack: string
     {
         return self::tryFrom($name)?->label() ?? $name;
     }
+
+    /**
+     * Имя файла дорожки в медиатеке. Ключ ответа провайдера сюда не переносится:
+     * он приходит с той же стороны, которой приложение не доверяет в вопросе
+     * формата, и ключ, уже несущий расширение, дал бы `vocals.wav.mp3`.
+     * Незнакомая дорожка называется своим местом в ответе.
+     */
+    public static function fileNameOf(string $name, int $position): string
+    {
+        $track = self::tryFrom($name);
+
+        return $track instanceof self ? $track->value : 'track-'.$position;
+    }
 }

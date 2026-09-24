@@ -8,11 +8,16 @@ use App\Actions\Audio\ListAvailableAudioModels;
 use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Audio\StartAudioGeneration;
 use App\Data\Audio\AudioGenerationRequestData;
+use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationSource;
+use App\Enums\AudioDurationUnit;
 use App\Enums\AudioKind;
 use App\Enums\AudioOperation;
+use App\Enums\AudioPriceFormula;
 use App\Enums\AudioRangeForm;
 use App\Enums\AudioTrack;
 use App\Enums\BalanceOperationType;
+use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationStatus;
 use App\Livewire\Audio\Audios;
 use App\Models\AudioGeneration;
@@ -21,12 +26,14 @@ use App\Models\BalanceOperation;
 use App\Models\User;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Testing\File as TestingFile;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Spatie\MediaLibrary\MediaCollections\Exceptions\FileIsTooBig;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 beforeEach(function (): void {
@@ -62,6 +69,18 @@ function editSourceUpload(int $seconds = 30): UploadedFile
 }
 
 /**
+ * Та же настоящая запись, но загрузкой формы: компонент принимает файл
+ * только фейковой загрузкой Livewire — обычный `UploadedFile` она не берёт.
+ */
+function editSourceFormUpload(int $seconds = 30): TestingFile
+{
+    return UploadedFile::fake()->createWithContent(
+        name: 'запись.mp3',
+        content: (string) file_get_contents(editSourceUpload($seconds)->getPathname()),
+    );
+}
+
+/**
  * Ответы провайдера: один файл результата у обычных операций.
  */
 function fakeEditResponses(): void
@@ -70,7 +89,7 @@ function fakeEditResponses(): void
         'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
         'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.mp3']]),
         'queue.fal.test/*' => Http::response(['request_id' => 'req-edit', 'status' => 'IN_QUEUE']),
-        'storage.fal.test/*' => Http::response('содержимое-звука'),
+        'storage.fal.test/*' => Http::response(audioBytes()),
     ]);
 }
 
@@ -90,7 +109,7 @@ function fakeSplitResponses(): void
         'queue.fal.test/*' => Http::response(['request_id' => 'req-split', 'status' => 'IN_QUEUE']),
         // Каждой дорожке — свой ответ: тело фейка читается один раз, и общий
         // ответ на все три скачивания отдал бы пустые файлы.
-        'storage.fal.test/*' => fn (): PromiseInterface => Http::response('содержимое-дорожки'),
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response(audioBytes()),
     ]);
 }
 
@@ -205,6 +224,131 @@ test('разделение прикрепляет дорожки с именам
         ->and($generation->balanceOperations()->where('type', BalanceOperationType::Charge)->count())->toBe(1);
 });
 
+test('дорожка в чужом формате сохраняется перекодированной в mp3', function (): void {
+    $wav = audioResultWav();
+    $contents = (string) file_get_contents($wav);
+    unlink($wav);
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response([
+            'vocals' => ['url' => 'https://storage.fal.test/vocals.wav'],
+            'drums' => ['url' => 'https://storage.fal.test/drums.wav'],
+        ]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-split', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response($contents),
+    ]);
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Split)->create();
+    $generation = startAudioEdit(model: $model, seconds: 20);
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->save();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $tracks = $generation->refresh()->resultTracks();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
+        ->and($tracks)->toHaveCount(2);
+
+    // Имя дорожки обещает mp3 так же, как имя одиночного результата,
+    // а формат ответа провайдер выбирает сам.
+    foreach ($tracks as $track) {
+        expect($track->file_name)->toEndWith('.mp3')
+            ->and($track->mime_type)->toBe('audio/mpeg')
+            ->and(storedMediaFormat($track))->toBe('mp3');
+    }
+});
+
+test('нечитаемая дорожка не сохраняется, а генерация завершается отказом с полным возвратом', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response([
+            'vocals' => ['url' => 'https://storage.fal.test/vocals.mp3'],
+            'drums' => ['url' => 'https://storage.fal.test/drums.mp3'],
+        ]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-split', 'status' => 'IN_QUEUE']),
+        // Код ответа и размер тела в порядке, но медиафайла в теле нет.
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response(str_repeat('вовсе не звук ', 100)),
+    ]);
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Split)->create();
+    $user = User::factory()->create(['balance' => 1_000_000]);
+    $generation = startAudioEdit(model: $model, user: $user, seconds: 20);
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->save();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->resultTracks())->toHaveCount(0)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000);
+});
+
+test('имя файла дорожки строит приложение, а не ключ ответа провайдера', function (): void {
+    // Ключ ответа — любая строка стороны, которой приложение не доверяет
+    // в вопросе формата: ключ с собственным расширением дал бы `vocals.wav.mp3`.
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response([
+            'vocals.wav' => ['url' => 'https://storage.fal.test/vocals.wav'],
+            'drums' => ['url' => 'https://storage.fal.test/drums.mp3'],
+        ]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-split', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => fn (): PromiseInterface => Http::response(audioBytes()),
+    ]);
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Split)->create();
+    $generation = startAudioEdit(model: $model, seconds: 20);
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->save();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    expect($generation->refresh()->resultTracks()->pluck('file_name')->all())
+        ->toBe(['track-1.mp3', 'drums.mp3']);
+});
+
+test('сорвавшееся прикрепление дорожек не оставляет временных файлов', function (): void {
+    fakeSplitResponses();
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Split)->create();
+    $generation = startAudioEdit(model: $model, seconds: 20);
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->save();
+
+    // Медиатека отказывает на первой же дорожке, когда скачаны уже все три:
+    // убраны обязаны быть все, а не только та, на которой сорвалось.
+    Config::set('media-library.max_file_size', 1);
+
+    $before = glob(sys_get_temp_dir().'/fal-media-*');
+
+    expect(static fn (): mixed => app(CompleteAudioGeneration::class)->handle($generation->id))
+        ->toThrow(FileIsTooBig::class);
+
+    expect(glob(sys_get_temp_dir().'/fal-media-*'))->toBe($before);
+});
+
 test('скачивание дорожек делит общий срок на все, а не берёт полный на каждую', function (): void {
     $timeouts = [];
 
@@ -219,7 +363,7 @@ test('скачивание дорожек делит общий срок на в
         'storage.fal.test/*' => function (Request $request, array $options) use (&$timeouts): PromiseInterface {
             $timeouts[] = $options['timeout'];
 
-            return Http::response('содержимое-дорожки');
+            return Http::response(audioBytes());
         },
     ]);
 
@@ -360,6 +504,39 @@ test('форма изменения аудио выбирает операцию
         ->assertDontSeeHtml('id="audio-prompt"');
 });
 
+test('длительность у видов с исходным файлом не спрашивается', function (): void {
+    // Схема провайдера поле длительности у таких моделей объявляет, но выбирать
+    // там нечего: в цену и в запрос идёт длительность самого файла.
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Rework)->create([
+        'duration_field' => 'seconds_total',
+        'duration_unit' => AudioDurationUnit::Seconds,
+        'duration_min' => 1,
+        'duration_max' => 380,
+    ]);
+
+    expect($model->offersDuration())->toBeTrue()
+        ->and($model->offersDurationChoice())->toBeFalse();
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Rework->value)
+        ->assertSet('audioModelId', $model->id)
+        ->assertDontSeeHtml('id="audio-duration"');
+});
+
+test('порождающие звук виды поле длительности сохраняют', function (): void {
+    $music = AudioModel::factory()->music()->create();
+
+    expect($music->offersDurationChoice())->toBeTrue();
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::Music->value)
+        ->assertSet('audioModelId', $music->id)
+        ->assertSeeHtml('id="audio-duration"');
+});
+
 test('форма продления показывает пару полей с подписями своей формы', function (AudioRangeForm $form, string $startLabel, string $endLabel): void {
     $model = AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
         'range_form' => $form,
@@ -425,4 +602,181 @@ test('карточка генерации показывает дорожки о
         ->assertSee('Дорожки')
         ->assertSee(AudioTrack::Vocals->label())
         ->assertSee(AudioTrack::Drums->label());
+});
+
+test('у модели, которой провайдер берёт за заказанную работу, цена считается парой чисел', function (
+    AudioRangeForm $form,
+    int $rangeStart,
+    int $rangeEnd,
+    int $amount,
+): void {
+    fakeEditResponses();
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'duration_source' => AudioDurationSource::Range,
+        'range_form' => $form,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+        'markup_percent' => 100,
+        'provider_unit_price' => 100_000,
+    ]);
+
+    $generation = startAudioEdit(model: $model, rangeStart: $rangeStart, rangeEnd: $rangeEnd, seconds: 30);
+
+    // Длительность записи остаётся видна пользователю, но в счёт идёт
+    // заказанная парой работа — так же, как её считает провайдер.
+    expect($generation->duration_seconds)->toBe(30)
+        ->and($generation->held_amount)->toBe($amount);
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->save();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    expect($generation->refresh()->charged_amount)->toBe($amount);
+})->with([
+    'достройка двух секунд' => [AudioRangeForm::Extension, 0, 2, 4_00],
+    'достройка с обеих сторон' => [AudioRangeForm::Extension, 1, 2, 6_00],
+    'участок в одну секунду' => [AudioRangeForm::Segment, 1, 2, 2_00],
+]);
+
+test('модель, считающая по паре чисел, не запускается без заказанной работы', function (
+    AudioRangeForm $form,
+    int $rangeStart,
+    int $rangeEnd,
+    string $field,
+    string $rule,
+): void {
+    AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'duration_source' => AudioDurationSource::Range,
+        'range_form' => $form,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Extend->value)
+        ->set('prompt', 'продли спокойно')
+        ->set('sourceFile', UploadedFile::fake()->create(name: 'запись.mp3', kilobytes: 10, mimeType: 'audio/mpeg'))
+        ->set('rangeStartSeconds', $rangeStart)
+        ->set('rangeEndSeconds', $rangeEnd)
+        ->call('startGeneration')
+        ->assertHasErrors([$field => $rule]);
+
+    expect(AudioGeneration::query()->count())->toBe(0)
+        ->and(BalanceOperation::query()->count())->toBe(0);
+})->with([
+    'достройка нулевой длины' => [AudioRangeForm::Extension, 0, 0, 'rangeEndSeconds', 'min'],
+    'участок нулевой длины' => [AudioRangeForm::Segment, 2, 2, 'rangeEndSeconds', 'gt'],
+    'участок наоборот' => [AudioRangeForm::Segment, 5, 2, 'rangeEndSeconds', 'gt'],
+]);
+
+test('модель с ценой за генерацию без заказанной работы тоже не запускается', function (): void {
+    AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'price_rule' => new AudioPriceRuleData(
+            formula: AudioPriceFormula::PerGeneration,
+            expectedUnit: 'audios',
+            expectedUnitPrice: 100_000,
+        ),
+        'provider_billing_unit' => 'audios',
+        'provider_unit_price' => 100_000,
+        'range_form' => AudioRangeForm::Extension,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Extend->value)
+        ->set('prompt', 'продли спокойно')
+        ->set('sourceFile', UploadedFile::fake()->create(name: 'запись.mp3', kilobytes: 10, mimeType: 'audio/mpeg'))
+        ->set('rangeStartSeconds', 0)
+        ->set('rangeEndSeconds', 0)
+        ->call('startGeneration')
+        ->assertHasErrors(['rangeEndSeconds' => 'min']);
+
+    expect(AudioGeneration::query()->count())->toBe(0)
+        ->and(BalanceOperation::query()->count())->toBe(0);
+});
+
+test('заказанная работа снимает отказ и у модели с ценой за генерацию', function (): void {
+    fakeEditResponses();
+
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'price_rule' => new AudioPriceRuleData(
+            formula: AudioPriceFormula::PerGeneration,
+            expectedUnit: 'audios',
+            expectedUnitPrice: 100_000,
+        ),
+        'provider_billing_unit' => 'audios',
+        'provider_unit_price' => 100_000,
+        'range_form' => AudioRangeForm::Extension,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Extend->value)
+        ->assertSet('audioModelId', $model->id)
+        ->set('prompt', 'продли спокойно')
+        ->set('sourceFile', editSourceFormUpload(seconds: 5))
+        ->set('rangeStartSeconds', 0)
+        ->set('rangeEndSeconds', 2)
+        ->call('startGeneration')
+        ->assertHasNoErrors(['rangeStartSeconds', 'rangeEndSeconds']);
+
+    expect(AudioGeneration::query()->count())->toBe(1);
+});
+
+test('отказ по паре чисел называет поле так, как оно подписано в форме', function (
+    AudioRangeForm $form,
+    int $rangeStart,
+    int $rangeEnd,
+    string $name,
+): void {
+    AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'duration_source' => AudioDurationSource::Range,
+        'range_form' => $form,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Extend->value)
+        ->set('prompt', 'продли спокойно')
+        ->set('sourceFile', UploadedFile::fake()->create(name: 'запись.mp3', kilobytes: 10, mimeType: 'audio/mpeg'))
+        ->set('rangeStartSeconds', $rangeStart)
+        ->set('rangeEndSeconds', $rangeEnd)
+        ->call('startGeneration')
+        ->assertHasErrors('rangeEndSeconds')
+        ->assertSeeText($name)
+        ->assertDontSeeText('второе число');
+})->with([
+    'достройка' => [AudioRangeForm::Extension, 0, 0, 'достройка после конца'],
+    'участок' => [AudioRangeForm::Segment, 2, 2, 'конец участка'],
+]);
+
+test('числовые поля пары ограничены сверху и в разметке', function (): void {
+    AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'range_form' => AudioRangeForm::Extension,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    Livewire::actingAs(User::factory()->create(['balance' => 1_000_000]))
+        ->test(Audios::class)
+        ->call('setKind', AudioKind::AudioEdit->value)
+        ->call('setOperation', AudioOperation::Extend->value)
+        ->assertSeeHtml('id="audio-range-start" type="number" wire:model.live.debounce.500ms="rangeStartSeconds" min="0" max="86400"')
+        ->assertSeeHtml('id="audio-range-end" type="number" wire:model.live.debounce.500ms="rangeEndSeconds" min="0" max="86400"');
 });

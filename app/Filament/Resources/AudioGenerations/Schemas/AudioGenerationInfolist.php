@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\AudioGenerations\Schemas;
 
 use App\Data\Audio\AudioTrackLinkData;
+use App\Enums\AudioRangeForm;
 use App\Enums\BalanceOperationType;
 use App\Filament\Resources\BalanceOperations\BalanceOperationResource;
 use App\Models\AudioGeneration;
@@ -191,15 +192,29 @@ final class AudioGenerationInfolist
 
     /**
      * Пара чисел операции словами: достройка к записи или переделанный
-     * участок. Генерации без пары показывают прочерк.
+     * участок. Каждое число названо своим именем — у пары, в которой задана
+     * только одна половина, два прочерка подряд читались бы опечаткой.
+     * Генерации без пары показывают прочерк.
      */
     private static function rangeOf(AudioGeneration $record): ?string
     {
-        if ($record->range_start_seconds === null && $record->range_end_seconds === null) {
+        $rangeForm = $record->audioModel->rangeForm();
+
+        if (! $rangeForm instanceof AudioRangeForm || ($record->range_start_seconds === null && $record->range_end_seconds === null)) {
             return null;
         }
 
-        return sprintf('%s — %s', $record->range_start_seconds ?? '—', $record->range_end_seconds ?? '—');
+        $halves = [];
+
+        if ($record->range_start_seconds !== null) {
+            $halves[] = sprintf('%s: %d', $rangeForm->startName(), $record->range_start_seconds);
+        }
+
+        if ($record->range_end_seconds !== null) {
+            $halves[] = sprintf('%s: %d', $rangeForm->endName(), $record->range_end_seconds);
+        }
+
+        return implode(separator: ', ', array: $halves);
     }
 
     /**

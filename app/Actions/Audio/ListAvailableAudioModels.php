@@ -6,9 +6,11 @@ namespace App\Actions\Audio;
 
 use App\Data\Audio\AudioModelOptionData;
 use App\Data\Audio\AudioVoiceOptionData;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioKind;
 use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioRangeForm;
 use App\Enums\ModelProviderStatus;
 use App\Models\AudioModel;
 use App\Models\AudioVoice;
@@ -25,7 +27,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * число единиц даёт сам файл. Поэтому цена модели, тарифицируемой за время,
  * объявляется за минуту записи — единицей счёта, а не подставляемым в форму
  * значением; у модели с ценой за генерацию она объявляется за генерацию,
- * потому что длительность на неё не влияет.
+ * потому что длительность на неё не влияет. У модели, которой провайдер
+ * выставляет счёт за заказанную парой чисел работу, единицей счёта названа
+ * минута достройки или участка: длина записи в счёт там не входит.
  *
  * У изменения аудио перечень дополнительно сужается операцией: пользователь
  * выбирает её до модели, и модели других операций ему не предлагаются.
@@ -232,20 +236,24 @@ final class ListAvailableAudioModels
      * а не источник длительности: у модели с ценой за генерацию длительность
      * на сумму не влияет, и подпись о минуте обещала бы пользователю зря,
      * что короткий файл обойдётся дешевле. У двухступенчатой модели названы
-     * обе ступени: в объявленную сумму входит и подготовка образца,
-     * считаемая по его длительности.
+     * обе ступени: в объявленную сумму входит и подготовка образца. Длина
+     * образца на неё не влияет — провайдер берёт за подготовку одну единицу
+     * на любой образец, — поэтому подпись о минуте образца тут обещала бы
+     * зря то же самое.
      */
     private function priceBasisLabel(AudioModel $audioModel, ?int $durationSeconds): string
     {
         $basis = match ($audioModel->price_rule?->formula) {
             AudioPriceFormula::PerKilocharacter => 'за 1000 знаков',
-            AudioPriceFormula::PerSecond, AudioPriceFormula::PerMinute => $audioModel->duration_source->isSourceFile()
-                ? $this->sourceMinuteLabel($audioModel)
-                : 'за '.$durationSeconds.' с',
+            AudioPriceFormula::PerSecond, AudioPriceFormula::PerMinute => match ($audioModel->duration_source) {
+                AudioDurationSource::SourceFile => $this->sourceMinuteLabel($audioModel),
+                AudioDurationSource::Range => $this->rangeMinuteLabel($audioModel),
+                AudioDurationSource::Parameter => 'за '.$durationSeconds.' с',
+            },
             default => 'за генерацию',
         };
 
-        return $audioModel->requiresPreparation() ? $basis.' и минуту образца' : $basis;
+        return $audioModel->requiresPreparation() ? $basis.' и подготовку образца' : $basis;
     }
 
     /**
@@ -254,5 +262,15 @@ final class ListAvailableAudioModels
     private function sourceMinuteLabel(AudioModel $audioModel): string
     {
         return $audioModel->source_file_kind?->isVideo() === true ? 'за минуту ролика' : 'за минуту записи';
+    }
+
+    /**
+     * Единица счёта моделей, которым провайдер выставляет счёт за заказанную
+     * парой чисел работу: достроенное время у продления и заменённый участок
+     * у достройки внутри записи.
+     */
+    private function rangeMinuteLabel(AudioModel $audioModel): string
+    {
+        return $audioModel->rangeForm() === AudioRangeForm::Segment ? 'за минуту участка' : 'за минуту достройки';
     }
 }

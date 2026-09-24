@@ -6,7 +6,9 @@ use App\Actions\Audio\CancelAudioGeneration;
 use App\Actions\Audio\CompleteAudioGeneration;
 use App\Actions\Audio\DeleteAudioGeneration;
 use App\Actions\Audio\PollAudioGeneration;
+use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Audio\StartAudioGeneration;
+use App\Actions\Billing\CloseExpiredHolds;
 use App\Data\Audio\AudioGenerationRequestData;
 use App\Enums\BalanceOperationStatus;
 use App\Enums\BalanceOperationType;
@@ -49,7 +51,7 @@ function fakeCompletedAudioResponses(bool $storageFails = false, bool $resultFai
         'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
         'storage.fal.test/*' => $storageFails
             ? Http::response('', 500)
-            : Http::response('содержимое-звука'),
+            : Http::response(audioBytes()),
     ]);
 }
 
@@ -135,6 +137,77 @@ test('результат сохраняется в mp3 и раздаётся п�
     expect($media?->file_name)->toBe('result.mp3')
         ->and($media?->disk)->toBe('s3')
         ->and($media?->getFullUrl())->toContain('result.mp3');
+});
+
+test('результат в чужом формате сохраняется перекодированным в mp3', function (): void {
+    $wav = audioResultWav();
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.wav']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response((string) file_get_contents($wav)),
+    ]);
+
+    $generation = runningAudioGeneration();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $media = $generation->refresh()->resultAudio();
+
+    unlink($wav);
+
+    expect($generation->refresh()->status)->toBe(MediaGenerationStatus::Succeeded)
+        ->and($media?->file_name)->toBe('result.mp3')
+        ->and($media?->mime_type)->toBe('audio/mpeg')
+        // Карточка раздела обещает файл mp3: WAV под его именем — не он.
+        ->and(storedMediaFormat($media))->toBe('mp3');
+});
+
+test('готовый mp3 перекодированием не трогается', function (): void {
+    $contents = audioBytes();
+
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.mp3']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response($contents),
+    ]);
+
+    $generation = runningAudioGeneration();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $media = $generation->refresh()->resultAudio();
+
+    // Перекодирование ухудшает звук, поэтому готовый mp3 сохраняется как есть.
+    expect($media)->not->toBeNull()
+        ->and(Storage::disk($media->disk)->get($media->getPathRelativeToRoot()))->toBe($contents);
+});
+
+test('нечитаемый файл результата не сохраняется, а генерация завершается отказом с полным возвратом', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.mp3']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        // Код ответа и размер тела в порядке, но медиафайла в теле нет:
+        // так выглядит страница ошибки хранилища и оборванная загрузка.
+        'storage.fal.test/*' => Http::response(str_repeat('вовсе не звук ', 100)),
+    ]);
+
+    $generation = runningAudioGeneration();
+    $user = $generation->user;
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->resultAudio())->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000)
+        ->and(audioBalanceMatchesJournal($user))->toBeTrue();
 });
 
 test('списание идёт одной операцией и повторное завершение денег не двигает', function (): void {
@@ -260,4 +333,77 @@ test('удержание под генерацию не даёт потрати�
     expect($hold?->status)->toBe(BalanceOperationStatus::Active)
         ->and($user->availableBalance())->toBe(1_000_000 - 20_00)
         ->and($user->refresh()->balance)->toBe(1_000_000);
+});
+
+test('генерация со снятым по сроку удержанием до списания не доходит', function (): void {
+    fakeCompletedAudioResponses();
+
+    $generation = runningAudioGeneration();
+    $user = $generation->user;
+
+    BalanceOperation::query()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Hold)
+        ->where(column: 'status', operator: '=', value: BalanceOperationStatus::Active)
+        ->update(['expires_at' => now()->subMinute()]);
+
+    expect(app(CloseExpiredHolds::class)->handle())->toBe(1);
+
+    app(PollAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->resultAudio())->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000)
+        ->and($user->availableBalance())->toBe(1_000_000)
+        ->and(BalanceOperation::query()->where(column: 'type', operator: '=', value: BalanceOperationType::Charge)->count())->toBe(0)
+        ->and(audioBalanceMatchesJournal($user))->toBeTrue();
+});
+
+test('завершение генерации со снятым удержанием списания не делает даже в обход опроса', function (): void {
+    fakeCompletedAudioResponses();
+
+    $generation = runningAudioGeneration();
+
+    BalanceOperation::query()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Hold)
+        ->where(column: 'status', operator: '=', value: BalanceOperationStatus::Active)
+        ->update(['expires_at' => now()->subMinute()]);
+
+    app(CloseExpiredHolds::class)->handle();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(1_000_000);
+});
+
+test('генерация со снятым по сроку удержанием к провайдеру не уходит', function (): void {
+    fakeCompletedAudioResponses();
+
+    $generation = queuedAudioGeneration();
+
+    BalanceOperation::query()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Hold)
+        ->where(column: 'status', operator: '=', value: BalanceOperationStatus::Active)
+        ->update(['expires_at' => now()->subMinute()]);
+
+    app(CloseExpiredHolds::class)->handle();
+
+    app(RunAudioGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->provider_request_id)->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(1_000_000);
+
+    Http::assertNothingSent();
 });

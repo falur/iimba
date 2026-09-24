@@ -8,6 +8,7 @@ use App\Data\Provider\AudioVoiceDescriptionData;
 use App\Enums\AudioDurationUnit;
 use App\Enums\AudioRangeForm;
 use App\Enums\MediaSourceFileField;
+use App\Support\AudioVoiceIdentifier;
 
 /**
  * Разбор схемы входа аудио-модели у провайдера. Приложение берёт из неё
@@ -233,6 +234,9 @@ final class FalAudioInputSchema
      * значения по умолчанию — им модель и озвучивает, пока владелец
      * не расширит перечень выпуском версии.
      *
+     * Имя и язык голоса разбираются из его идентификатора тем же разбором,
+     * что и у перечня приложения.
+     *
      * @return array<int, AudioVoiceDescriptionData>
      */
     public function voicesOf(mixed $schema, string $voiceField): array
@@ -257,26 +261,9 @@ final class FalAudioInputSchema
         }
 
         return array_map(
-            fn (string $value): AudioVoiceDescriptionData => new AudioVoiceDescriptionData(
-                voiceId: $value,
-                name: $value,
-                language: $this->languageOf($value),
-            ),
+            static fn (string $value): AudioVoiceDescriptionData => AudioVoiceIdentifier::describe($value),
             $values,
         );
-    }
-
-    /**
-     * Язык, закодированный провайдером в идентификаторе голоса: `ru-RU-Alena`
-     * говорит по-русски. Идентификатор без такой приставки означает
-     * многоязычный голос — язык у него задаётся отдельным параметром модели,
-     * и другого машиночитаемого источника языка у провайдера нет.
-     */
-    private function languageOf(string $voiceId): ?string
-    {
-        return preg_match(pattern: '/^([a-z]{2})[-_][A-Za-z]{2,4}[-_]/', subject: $voiceId, matches: $matches) === 1
-            ? $matches[1]
-            : null;
     }
 
     /**

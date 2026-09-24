@@ -7,6 +7,7 @@ namespace App\Support;
 use App\Data\Audio\AudioFixedFieldData;
 use App\Data\Audio\AudioPreparationRuleData;
 use App\Data\Audio\AudioPriceRuleData;
+use App\Enums\AudioDurationSource;
 use App\Enums\AudioKind;
 use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
@@ -103,6 +104,30 @@ final class AudioPriceRules
     }
 
     /**
+     * Название модели, объявленное перечнем вместо названия провайдера.
+     * `null` — годится название провайдера. Перечень называет модель сам
+     * там, где провайдер дал двум разным эндпоинтам одно имя: в выборе
+     * пользователя они оказываются двумя строками, которые ничем
+     * не отличаются.
+     */
+    public function nameOf(string $modelCode): ?string
+    {
+        $name = $this->entry($modelCode)['name'] ?? null;
+
+        return is_string($name) && $name !== '' ? $name : null;
+    }
+
+    /**
+     * Требует ли модель текста песни. Схема входа объявляет это поле
+     * необязательным, а часть моделей без него отвечает отказом: узнаётся
+     * такое только живой генерацией, поэтому объявляет перечень.
+     */
+    public function isLyricsRequiredOf(string $modelCode): bool
+    {
+        return ($this->entry($modelCode)['lyrics_required'] ?? null) === true;
+    }
+
+    /**
      * Требует ли модель текста. Перечень объявляет это там, где поле
      * подсказки у модели имеет своё значение по умолчанию: запрос без текста
      * вернул бы звук из примера провайдера, а не по тому, что прислал
@@ -111,6 +136,35 @@ final class AudioPriceRules
     public function isPromptRequiredOf(string $modelCode): bool
     {
         return ($this->entry($modelCode)['prompt_required'] ?? null) === true;
+    }
+
+    /**
+     * Уходит ли исходный файл этой модели загрузкой в хранилище провайдера,
+     * а не содержимым внутри запроса. Перечень объявляет это там, где
+     * `data:`-ссылку модель не берёт: у одних поле объявлено адресом
+     * с пределом длины, в который содержимое не помещается, другие читают
+     * файл сетевым запросом и такую ссылку не понимают вовсе. Узнаётся это
+     * только живой генерацией, поэтому объявить может лишь перечень.
+     */
+    public function uploadsSourceFileOf(string $modelCode): bool
+    {
+        return ($this->entry($modelCode)['uploads_source_file'] ?? null) === true;
+    }
+
+    /**
+     * Источник длительности, объявленный перечнем поверх правила вида.
+     * `null` — источник берётся у вида: у озвучки, музыки и эффектов это
+     * заказанная величина, у видов с готовым файлом — его длина. Перечень
+     * называет источник там, где провайдер считает по-своему: у продления
+     * и достройки внутри записи счёт идёт за заказанную парой чисел работу,
+     * а не за длину записи целиком. Узнаётся это счётом провайдера по живой
+     * генерации, поэтому объявить может лишь перечень.
+     */
+    public function durationSourceOf(string $modelCode): ?AudioDurationSource
+    {
+        $source = $this->entry($modelCode)['duration_source'] ?? null;
+
+        return is_string($source) ? AudioDurationSource::tryFrom($source) : null;
     }
 
     /**
@@ -160,6 +214,24 @@ final class AudioPriceRules
      * Формула количества единиц, объявленная записью перечня или её
      * подготовительной ступенью.
      *
+     * Признак `whole_units` объявляет модель, у которой провайдер берёт
+     * не меньше целой единицы: начатая минута или начатая тысяча знаков
+     * стоят у неё как целые. Проверяется он живой генерацией и счётом
+     * провайдера по ней, поэтому ставится только там, где расхождение
+     * подтверждено.
+     *
+     * Признак `completed_units` объявляет обратное: провайдер берёт только
+     * за законченные единицы, а начатую отбрасывает. Вместе с ним стоит
+     * `billed_min_units`, иначе заказ короче единицы обошёлся бы даром.
+     * Оба признака сразу модель не несёт: они описывают одно и то же
+     * округление в разные стороны.
+     *
+     * Тем же способом узнаются `billed_samples` — за сколько вариантов
+     * провайдер берёт плату за один запрос, — `billed_extra_units`: сколько
+     * единиц он приписывает к готовому счёту, выдав чуть больше заказанного
+     * и округлив выданное вверх, — и `billed_min_units`: наименьший счёт,
+     * ниже которого провайдер не опускается, сколько бы единиц ни заказали.
+     *
      * @param  array<array-key, mixed>  $entry
      */
     private function ruleOf(array $entry): ?AudioPriceRuleData
@@ -176,7 +248,22 @@ final class AudioPriceRules
             formula: $formula,
             expectedUnit: $expectedUnit,
             expectedUnitPrice: $expectedUnitPrice,
+            billsWholeUnits: ($entry['whole_units'] ?? null) === true,
+            billsCompletedUnits: ($entry['completed_units'] ?? null) === true,
+            billedSamples: $this->positiveCount(value: $entry['billed_samples'] ?? null, default: 1),
+            billedExtraUnits: $this->positiveCount(value: $entry['billed_extra_units'] ?? null, default: 0),
+            billedMinUnits: $this->positiveCount(value: $entry['billed_min_units'] ?? null, default: 0),
         );
+    }
+
+    /**
+     * Положительное целое перечня или значение по умолчанию: величина,
+     * записанная нулём, отрицательным числом или не числом вовсе, счёт
+     * провайдера не описывает.
+     */
+    private function positiveCount(mixed $value, int $default): int
+    {
+        return is_int($value) && $value >= 1 ? $value : $default;
     }
 
     /**

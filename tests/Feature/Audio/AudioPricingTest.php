@@ -6,7 +6,10 @@ use App\Actions\Audio\EstimateAudioGenerationPrice;
 use App\Actions\Audio\ResolveAudioDuration;
 use App\Data\Audio\AudioPriceRuleData;
 use App\Data\Billing\BillingUnitsData;
+use App\Enums\AudioDurationSource;
+use App\Enums\AudioOperation;
 use App\Enums\AudioPriceFormula;
+use App\Enums\AudioRangeForm;
 use App\Models\AudioModel;
 use App\Support\AudioPriceRuleSummary;
 use App\Support\AudioPricing;
@@ -20,11 +23,21 @@ function audioPriceRule(
     AudioPriceFormula $formula = AudioPriceFormula::PerKilocharacter,
     string $expectedUnit = '1000 characters',
     int $expectedUnitPrice = 1_000_000,
+    bool $billsWholeUnits = false,
+    bool $billsCompletedUnits = false,
+    int $billedSamples = 1,
+    int $billedExtraUnits = 0,
+    int $billedMinUnits = 0,
 ): AudioPriceRuleData {
     return new AudioPriceRuleData(
         formula: $formula,
         expectedUnit: $expectedUnit,
         expectedUnitPrice: $expectedUnitPrice,
+        billsWholeUnits: $billsWholeUnits,
+        billsCompletedUnits: $billsCompletedUnits,
+        billedSamples: $billedSamples,
+        billedExtraUnits: $billedExtraUnits,
+        billedMinUnits: $billedMinUnits,
     );
 }
 
@@ -131,6 +144,119 @@ test('формула без своих данных числа единиц не
     'за минуту без длительности' => [AudioPriceFormula::PerMinute, 100, null],
 ]);
 
+test('у модели, берущей целую единицу, начатая единица считается целой', function (AudioPriceFormula $formula, int $characters, ?int $duration, int $units): void {
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(formula: $formula, billsWholeUnits: true),
+        promptCharacters: $characters,
+        durationSeconds: $duration,
+    );
+
+    expect($counted?->numerator)->toBe($units)
+        ->and($counted?->denominator)->toBe(1);
+})->with([
+    'сорок знаков — тысяча' => [AudioPriceFormula::PerKilocharacter, 40, null, 1],
+    'полторы тысячи знаков — две тысячи' => [AudioPriceFormula::PerKilocharacter, 1500, null, 2],
+    'ровно тысяча знаков остаётся одной' => [AudioPriceFormula::PerKilocharacter, 1000, null, 1],
+    'три секунды — минута' => [AudioPriceFormula::PerMinute, 0, 3, 1],
+    'полторы минуты — две' => [AudioPriceFormula::PerMinute, 0, 90, 2],
+    'ровно минута остаётся одной' => [AudioPriceFormula::PerMinute, 0, 60, 1],
+]);
+
+test('у модели, берущей только законченные единицы, начатая отбрасывается', function (AudioPriceFormula $formula, int $characters, ?int $duration, int $units): void {
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(formula: $formula, billsCompletedUnits: true, billedMinUnits: 1),
+        promptCharacters: $characters,
+        durationSeconds: $duration,
+    );
+
+    expect($counted?->numerator)->toBe($units)
+        ->and($counted?->denominator)->toBe(1);
+})->with([
+    // Ровно те точки, которыми счёт провайдера закрыл развилку у Zonos.
+    'двадцать семь знаков — наименьший счёт' => [AudioPriceFormula::PerKilocharacter, 27, null, 1],
+    'тысяча сто два знака — одна тысяча' => [AudioPriceFormula::PerKilocharacter, 1102, null, 1],
+    'тысяча шестьсот семьдесят четыре знака — одна тысяча' => [AudioPriceFormula::PerKilocharacter, 1674, null, 1],
+    'две тысячи двести шестьдесят девять знаков — две тысячи' => [AudioPriceFormula::PerKilocharacter, 2269, null, 2],
+    'ровно тысяча знаков остаётся одной' => [AudioPriceFormula::PerKilocharacter, 1000, null, 1],
+    'полторы минуты — одна' => [AudioPriceFormula::PerMinute, 0, 90, 1],
+    'три секунды — наименьший счёт' => [AudioPriceFormula::PerMinute, 0, 3, 1],
+]);
+
+test('признак законченной единицы не выдумывает единиц там, где их нет', function (): void {
+    expect(AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerMinute, billsCompletedUnits: true, billedMinUnits: 1),
+        promptCharacters: 0,
+        durationSeconds: null,
+    ))->toBeNull();
+});
+
+test('целая единица вверх важнее законченной, если перечень объявил обе', function (): void {
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(billsWholeUnits: true, billsCompletedUnits: true),
+        promptCharacters: 1102,
+        durationSeconds: null,
+    );
+
+    expect($counted?->numerator)->toBe(2)
+        ->and($counted?->denominator)->toBe(1);
+});
+
+test('счёт модели с наименьшим счётом не опускается ниже него', function (int $seconds, int $numerator, int $denominator): void {
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, expectedUnit: 'seconds', billedMinUnits: 3),
+        promptCharacters: 0,
+        durationSeconds: $seconds,
+    );
+
+    expect($counted?->numerator)->toBe($numerator)
+        ->and($counted?->denominator)->toBe($denominator);
+})->with([
+    'одна секунда стоит как три' => [1, 3, 1],
+    'две секунды стоят как три' => [2, 3, 1],
+    'ровно три остаются тремя' => [3, 3, 1],
+    'четыре секунды считаются как есть' => [4, 4, 1],
+    'двадцать секунд считаются как есть' => [20, 20, 1],
+]);
+
+test('наименьший счёт не выдумывает единиц там, где их нет', function (): void {
+    expect(AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedMinUnits: 3),
+        promptCharacters: 0,
+        durationSeconds: null,
+    ))->toBeNull();
+});
+
+test('наименьший счёт применяется ко всему запросу, а не к одному варианту', function (): void {
+    // Два варианта по секунде — два оплачиваемых, и наименьший счёт
+    // поднимает до трёх сам запрос, а не каждый вариант по отдельности.
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedSamples: 2, billedMinUnits: 3),
+        promptCharacters: 0,
+        durationSeconds: 1,
+    );
+
+    expect($counted?->numerator)->toBe(3)
+        ->and($counted?->denominator)->toBe(1);
+});
+
+test('признак целой единицы не выдумывает единиц там, где их нет', function (): void {
+    expect(AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerMinute, billsWholeUnits: true),
+        promptCharacters: 0,
+        durationSeconds: null,
+    ))->toBeNull();
+});
+
+test('счёт модели с целой единицей сходится с фактическим счётом провайдера', function (): void {
+    // Три секунды музыки по 6 000 000 долей копейки за минуту: провайдер
+    // выставляет счёт за целую минуту, и объявленная цена обязана совпасть.
+    $wholeUnits = audioPriceRule(formula: AudioPriceFormula::PerMinute, expectedUnit: 'minutes', billsWholeUnits: true);
+    $fractional = audioPriceRule(formula: AudioPriceFormula::PerMinute, expectedUnit: 'minutes');
+
+    expect(audioCostThousandths(rule: $wholeUnits, unitPrice: 6_000_000, durationSeconds: 3))->toBe(6_000_000)
+        ->and(audioCostThousandths(rule: $fractional, unitPrice: 6_000_000, durationSeconds: 3))->toBe(300_000);
+});
+
 test('себестоимость округляется вверх до тысячной доли копейки', function (): void {
     // Тысяча знаков по 0,001 ₽ за тысячу: 100 тысячных долей копейки.
     expect(audioCostThousandths(rule: audioPriceRule(), unitPrice: 100, promptCharacters: 1000))->toBe(100)
@@ -229,6 +355,29 @@ test('панель видит формулу словами вместе с гр
         ->and($summary)->toContain('длительность: от 1 до 22 с, полем duration_seconds')
         ->and($summary)->toContain('предел длины текста: 450 знаков')
         ->and($summary)->toContain('ожидаемая цена провайдера');
+});
+
+test('панель видит, что провайдер берёт только за законченные единицы', function (): void {
+    $model = AudioModel::factory()->create();
+    $model->price_rule = audioPriceRule(billsCompletedUnits: true, billedMinUnits: 1);
+
+    expect(AudioPriceRuleSummary::of($model))
+        ->toContain('провайдер берёт только за законченные единицы: начатая в счёт не идёт')
+        ->and(AudioPriceRuleSummary::of(AudioModel::factory()->create()))
+        ->not->toContain('только за законченные единицы');
+});
+
+test('панель видит наименьший счёт модели', function (): void {
+    $model = AudioModel::factory()->soundEffect()->create();
+    $model->price_rule = audioPriceRule(
+        formula: AudioPriceFormula::PerSecond,
+        expectedUnit: 'seconds',
+        billedMinUnits: 3,
+    );
+
+    expect(AudioPriceRuleSummary::of($model))->toContain('меньше этого числа единиц провайдер за запрос не берёт: 3')
+        ->and(AudioPriceRuleSummary::of(AudioModel::factory()->soundEffect()->create()))
+        ->not->toContain('меньше этого числа единиц');
 });
 
 test('панель видит расхождение пришедшей цены с объявленной формулой', function (): void {
@@ -397,3 +546,113 @@ test('цена вида с исходным файлом без длительн
     'изменение аудио' => ['audioEdit'],
     'звук к видео' => ['videoSound'],
 ]);
+
+test('за два оплачиваемых варианта единиц вдвое больше', function (): void {
+    $units = AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedSamples: 2),
+        promptCharacters: 0,
+        durationSeconds: 5,
+    );
+
+    expect($units?->numerator)->toBe(10)
+        ->and($units?->denominator)->toBe(1)
+        ->and(audioCostThousandths(
+            rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedSamples: 2),
+            unitPrice: 100_000,
+            durationSeconds: 5,
+        ))->toBe(1_000_000);
+});
+
+test('приписанная единица прибавляется к заказанным', function (): void {
+    $units = AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedExtraUnits: 1),
+        promptCharacters: 0,
+        durationSeconds: 2,
+    );
+
+    expect($units?->numerator)->toBe(3)
+        ->and($units?->denominator)->toBe(1);
+});
+
+test('приписка считается после вариантов: провайдер округляет весь счёт разом', function (int $seconds, int $units): void {
+    // Счёт провайдера у `mirelo-ai/sfx-v1.5/video-to-audio`: ролик 9 с дал
+    // звук 9,009 с и 19 единиц, то есть округлилась сумма по обоим вариантам,
+    // а не каждый вариант по отдельности. Приписка по варианту дала бы 20.
+    $counted = AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedSamples: 2, billedExtraUnits: 1),
+        promptCharacters: 0,
+        durationSeconds: $seconds,
+    );
+
+    expect($counted?->numerator)->toBe($units)
+        ->and($counted?->denominator)->toBe(1);
+})->with([
+    'четыре секунды' => [4, 9],
+    'девять секунд' => [9, 19],
+]);
+
+test('ни варианты, ни приписка не выдумывают единиц там, где их нет', function (): void {
+    expect(AudioPricing::units(
+        rule: audioPriceRule(formula: AudioPriceFormula::PerSecond, billedSamples: 2, billedExtraUnits: 1),
+        promptCharacters: 0,
+        durationSeconds: null,
+    ))->toBeNull();
+});
+
+test('единицы считает пара чисел там, где провайдер берёт за заказанную работу', function (
+    AudioRangeForm $form,
+    ?int $rangeStart,
+    ?int $rangeEnd,
+    ?int $billedSeconds,
+): void {
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'duration_source' => AudioDurationSource::Range,
+        'range_form' => $form,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    expect(AudioPricing::billedSeconds(
+        audioModel: $model,
+        durationSeconds: 30,
+        rangeStartSeconds: $rangeStart,
+        rangeEndSeconds: $rangeEnd,
+    ))->toBe($billedSeconds);
+})->with([
+    'достройка с обеих сторон' => [AudioRangeForm::Extension, 1, 2, 3],
+    'достройка только после конца' => [AudioRangeForm::Extension, 0, 2, 2],
+    'достройка не заказана' => [AudioRangeForm::Extension, 0, 0, null],
+    'пара не заполнена' => [AudioRangeForm::Extension, null, null, null],
+    'участок внутри записи' => [AudioRangeForm::Segment, 1, 2, 1],
+    'пустой участок' => [AudioRangeForm::Segment, 2, 2, null],
+]);
+
+test('остальные модели считают единицы прочитанной длительностью, а не парой', function (): void {
+    $model = AudioModel::factory()->audioEdit(AudioOperation::Extend)->create([
+        'range_form' => AudioRangeForm::Extension,
+        'range_start_field' => 'start',
+        'range_end_field' => 'end',
+    ]);
+
+    expect(AudioPricing::billedSeconds(
+        audioModel: $model,
+        durationSeconds: 30,
+        rangeStartSeconds: 1,
+        rangeEndSeconds: 2,
+    ))->toBe(30);
+});
+
+test('панель называет число оплачиваемых вариантов и приписку к счёту', function (): void {
+    $model = AudioModel::factory()->videoSound()->create([
+        'price_rule' => audioPriceRule(
+            formula: AudioPriceFormula::PerSecond,
+            expectedUnit: 'seconds',
+            expectedUnitPrice: 100_000,
+            billedSamples: 2,
+            billedExtraUnits: 1,
+        ),
+    ]);
+
+    expect(AudioPriceRuleSummary::of($model))->toContain('выставляет счёт за столько вариантов: 2')
+        ->and(AudioPriceRuleSummary::of($model))->toContain('сверх заказанного столько единиц: 1');
+});

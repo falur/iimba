@@ -23,6 +23,35 @@ final class AudioPriceRuleSummary
 
         $lines = [$rule->formula->label()];
 
+        if ($rule->billsWholeUnits) {
+            $lines[] = 'провайдер берёт не меньше целой единицы: начатая считается целой';
+        }
+
+        if ($rule->billsCompletedUnits) {
+            $lines[] = 'провайдер берёт только за законченные единицы: начатая в счёт не идёт';
+        }
+
+        if ($rule->billedSamples > 1) {
+            $lines[] = sprintf(
+                'провайдер делает за запрос и выставляет счёт за столько вариантов: %d; пользователю уходит первый',
+                $rule->billedSamples,
+            );
+        }
+
+        if ($rule->billedExtraUnits > 0) {
+            $lines[] = sprintf(
+                'провайдер приписывает к счёту сверх заказанного столько единиц: %d — выданное округляется вверх',
+                $rule->billedExtraUnits,
+            );
+        }
+
+        if ($rule->billedMinUnits > 0) {
+            $lines[] = sprintf(
+                'меньше этого числа единиц провайдер за запрос не берёт: %d',
+                $rule->billedMinUnits,
+            );
+        }
+
         if ($audioModel->offersDuration()) {
             $lines[] = sprintf(
                 'длительность: от %d до %d с, полем %s',

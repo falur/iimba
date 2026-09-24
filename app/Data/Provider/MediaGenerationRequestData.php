@@ -24,6 +24,11 @@ use Spatie\LaravelData\Data;
  *
  * Запрос бывает двухступенчатым: тогда исходный файл уходит подготовительной
  * ступени, а её результат подставляется в основной запрос объявленным полем.
+ *
+ * Исходный файл уходит содержимым внутри запроса, а у моделей, которые такой
+ * ссылки не принимают, — загрузкой в хранилище провайдера. Какой из двух
+ * способов нужен, знает домен: это свойство конкретной модели, а не вида
+ * носителя.
  */
 final class MediaGenerationRequestData extends Data
 {
@@ -36,6 +41,8 @@ final class MediaGenerationRequestData extends Data
      * @param  array<int, MediaParameterData>  $parameters  выбранные значения параметров
      * @param  string  $promptField  имя поля, которым провайдер принимает основной текст
      * @param  MediaPreparationStepData|null  $preparation  первая ступень запроса, если обращений два
+     * @param  bool  $uploadsSourceFile  уходит ли исходный файл загрузкой в хранилище
+     *                                   провайдера, а не содержимым внутри запроса
      */
     public function __construct(
         public string $modelCode,
@@ -46,5 +53,6 @@ final class MediaGenerationRequestData extends Data
         public ?MediaSourceFileField $sourceFileField = null,
         public string $promptField = self::DEFAULT_PROMPT_FIELD,
         public ?MediaPreparationStepData $preparation = null,
+        public bool $uploadsSourceFile = false,
     ) {}
 }
