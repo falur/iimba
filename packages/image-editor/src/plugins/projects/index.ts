@@ -6,6 +6,9 @@ import type { Defer } from './autosave';
 import ProjectsPanel from './ProjectsPanel.vue';
 import ProjectsOverlay from './ProjectsOverlay.vue';
 import { createProjectsSession } from './session';
+import type { ImagePluginOptions } from '../image';
+import { DEFAULT_ACCEPTED_TYPES, DEFAULT_MAX_BYTES } from '../image/files';
+import { prepareImageDocument, imageProjectName } from './image-import';
 
 /** Настройки плагина проектов. */
 export interface ProjectsPluginOptions {
@@ -14,6 +17,8 @@ export interface ProjectsPluginOptions {
      * разных поведения в зависимости от наличия сервера.
      */
     readonly adapter: ProjectsAdapter;
+    /** Загрузка исходного изображения через общую галерею. */
+    readonly imageImport?: ImagePluginOptions;
     /**
      * Имя проекта, который нужно завести из документа, с которым смонтирован
      * редактор. Задано — редактор начинает работу в новом проекте, не задано —
@@ -77,6 +82,26 @@ export function projectsPlugin(options: ProjectsPluginOptions): EditorPlugin {
                         adapter: options.adapter,
                         state: session.state,
                         onOpen: (project: EditorProject) => session.open(project),
+                        acceptedTypes: options.imageImport?.acceptedTypes ?? DEFAULT_ACCEPTED_TYPES,
+                        onImage:
+                            options.imageImport === undefined
+                                ? undefined
+                                : (file: File) =>
+                                      session.createFromDocument(imageProjectName(file.name), () =>
+                                          prepareImageDocument(
+                                              context,
+                                              options.imageImport!.adapter,
+                                              file,
+                                              {
+                                                  acceptedTypes:
+                                                      options.imageImport?.acceptedTypes ??
+                                                      DEFAULT_ACCEPTED_TYPES,
+                                                  maxBytes:
+                                                      options.imageImport?.maxBytes ??
+                                                      DEFAULT_MAX_BYTES,
+                                              },
+                                          ),
+                                      ),
                         onNew: () => {
                             session.state.isCreateOpen.value = true;
                         },

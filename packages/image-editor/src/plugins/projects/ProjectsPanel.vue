@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useInfiniteQuery } from '@tanstack/vue-query';
-import { FilePlus2, Pencil, Trash2 } from '@lucide/vue';
+import { FilePlus2, ImagePlus, Pencil, Trash2 } from '@lucide/vue';
 import { useMediaQuery } from '@vueuse/core';
 import { computed, ref } from 'vue';
 import TooltipButton from '../../components/TooltipButton.vue';
@@ -29,6 +29,8 @@ const props = defineProps<{
     state: ProjectsState;
     onOpen: (project: EditorProject) => Promise<void>;
     onNew: () => void;
+    acceptedTypes: readonly string[];
+    onImage?: (file: File) => Promise<void>;
     onRename: (project: EditorProject, name: string) => Promise<void>;
     onDelete: (project: EditorProject) => Promise<void>;
 }>();
@@ -54,6 +56,15 @@ const projects = computed<readonly EditorProject[]>(() =>
 );
 
 const isBusy = ref(false);
+const input = ref<HTMLInputElement | null>(null);
+
+async function importImage(event: Event): Promise<void> {
+    const target = event.target as HTMLInputElement;
+    const file = target.files?.[0];
+    target.value = '';
+    if (file === undefined || props.onImage === undefined) return;
+    await busy(() => props.onImage!(file));
+}
 
 // Открытость диалога и его предмет живут порознь: закрытие приходит раньше
 // нажатия на кнопку, и общее состояние обнуляло бы выбор до того, как
@@ -135,6 +146,25 @@ async function open(project: EditorProject): Promise<void> {
             <FilePlus2 />
             Новый
         </Button>
+
+        <Button
+            v-if="onImage"
+            size="sm"
+            variant="outline"
+            :disabled="isBusy || state.isLoading.value"
+            @click="input?.click()"
+        >
+            <ImagePlus />
+            {{ isBusy ? 'Подождите…' : 'Из изображения' }}
+        </Button>
+        <input
+            ref="input"
+            type="file"
+            class="hidden"
+            :accept="acceptedTypes.join(',')"
+            aria-label="Изображение для нового проекта"
+            @change="importImage"
+        />
 
         <p v-if="query.isPending.value" class="text-xs text-muted-foreground">Загружаем проекты…</p>
 

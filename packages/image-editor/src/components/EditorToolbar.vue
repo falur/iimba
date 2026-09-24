@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import LayerOpacity from './LayerOpacity.vue';
 import HorizontalScroll from './HorizontalScroll.vue';
 import TooltipButton from './TooltipButton.vue';
+import { Button } from './ui/button';
 import { removeSelectedLayers } from '../composables/editor-shortcuts';
 import type { SceneObject } from '../core/document';
 import { findObject } from '../core/document';
@@ -29,6 +30,9 @@ const typeControls = computed(() =>
 );
 
 const canAct = computed(() => selectedIds.value.length > 0);
+const canvasSizePanel = computed(() =>
+    session.registry.panelTabs.find((tab) => tab.id === 'canvas-size'),
+);
 
 function remove(): void {
     removeSelectedLayers(session.stores.document, session.stores.selection);
@@ -57,10 +61,20 @@ function setCanvasBackground(event: Event): void {
                 v-else-if="selected === null"
                 class="flex items-center gap-2 whitespace-nowrap text-sm"
             >
-                <span class="text-muted-foreground">Холст</span>
-                <span class="tabular-nums"
-                    >{{ document.canvas.width }} × {{ document.canvas.height }}</span
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    :disabled="canvasSizePanel === undefined"
+                    :aria-expanded="session.activePanelTab.value === canvasSizePanel?.id"
+                    title="Изменить размер холста"
+                    @click="canvasSizePanel && (session.activePanelTab.value = canvasSizePanel.id)"
                 >
+                    <span class="text-muted-foreground">Холст</span>
+                    <span class="tabular-nums">
+                        {{ document.canvas.width }} × {{ document.canvas.height }}
+                    </span>
+                </Button>
                 <label class="flex items-center gap-1.5">
                     <span class="text-muted-foreground">Фон</span>
                     <input

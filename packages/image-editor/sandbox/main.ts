@@ -22,16 +22,17 @@ import { stubStockAdapter } from './stub-stock-adapter';
 const container = document.querySelector<HTMLElement>('#image-editor');
 
 if (container !== null) {
+    const gallery = stubGalleryAdapter();
     createEditor(container, {
         // Сцену держат проекты, поэтому черновик браузера выключен: иначе одна
         // и та же работа лежала бы в двух местах сразу.
         draftStorage: null,
         plugins: [
-            projectsPlugin({ adapter: stubProjectsAdapter() }),
+            projectsPlugin({ adapter: stubProjectsAdapter(), imageImport: { adapter: gallery } }),
             generationsPlugin({ adapter: stubGenerationsAdapter(), pollIntervalMs: 1500 }),
             textPlugin(),
             drawingPlugin(),
-            imagePlugin({ adapter: stubGalleryAdapter() }),
+            imagePlugin({ adapter: gallery }),
             stockPlugin({
                 adapter: stubStockAdapter(),
                 sourceName: 'Сток',
