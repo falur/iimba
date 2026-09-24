@@ -45,6 +45,8 @@ export interface ProjectsSession {
     open(project: EditorProject): Promise<void>;
     /** Начать новую работу с этим именем на пустом холсте. */
     create(name: string): Promise<void>;
+    /** Подготовить документ до смены проекта; отказ оставляет текущую работу на холсте. */
+    createFromDocument(name: string, prepare: () => Promise<EditorDocument | null>): Promise<void>;
     rename(project: EditorProject, name: string): Promise<void>;
     remove(project: EditorProject): Promise<void>;
     /**
@@ -390,6 +392,42 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
         await refreshProjects(context);
     }
 
+    async function importProject(
+        name: string,
+        prepare: () => Promise<EditorDocument | null>,
+        claim: number,
+    ): Promise<void> {
+        try {
+            const document = await prepare();
+            if (document === null || isSuperseded(claim)) return;
+
+            // Изменения за время загрузки относятся к прежней работе.
+            if (hasUnadoptedWork) {
+                await adoptDocument(untitledName, claim);
+                if (hasUnadoptedWork) return;
+            }
+            if (hasMissedChange) {
+                hasMissedChange = false;
+                autosave.markChanged();
+            }
+            await autosave.flush();
+            if (autosave.hasPendingChanges() || isSuperseded(claim)) return;
+
+            const previous = context.document.document;
+            const created = await adapter.createProject(name, serialized(document));
+            // Рисование и переходы, сделанные во время отправки, не стираем.
+            if (!isSuperseded(claim) && context.document.document === previous) {
+                autosave.reset();
+                replaceDocument(document);
+                state.current.value = created;
+                state.isCreateOpen.value = false;
+            }
+            await refreshProjects(context);
+        } catch (error) {
+            context.notify(failureReason(error, 'Проект из изображения создать не удалось.'));
+        }
+    }
+
     async function renameProject(project: EditorProject, name: string): Promise<void> {
         try {
             const renamed = await adapter.renameProject(project.id, name);
@@ -520,6 +558,8 @@ export function createProjectsSession(options: ProjectsSessionOptions): Projects
         start: () => operate(startWork, true),
         open: (project) => operate(() => openProject(project, claimCanvas()), true),
         create: (name) => operate(() => createProject(name, claimCanvas()), true),
+        createFromDocument: (name, prepare) =>
+            operate(() => importProject(name, prepare, claimCanvas()), true),
         rename: (project, name) => operate(() => renameProject(project, name)),
         remove: (project) => operate(() => removeProject(project)),
         flush: (isLeavingPage) => autosave.flush(isLeavingPage),

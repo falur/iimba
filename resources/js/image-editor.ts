@@ -60,6 +60,7 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
         projects: () =>
             projectsPlugin({
                 adapter: createProjectsAdapter({ csrfToken }),
+                imageImport: { adapter: createGalleryAdapter({ csrfToken }) },
                 newProjectName: settings.newProjectName ?? undefined,
             }),
         generations: () => generationsPlugin({ adapter: createGenerationsAdapter({ csrfToken }) }),

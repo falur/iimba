@@ -1305,3 +1305,62 @@ test('закрытие редактора отправляет последни�
     expect(objectsIn(adapter.saves[0]?.document ?? '')).toBe(2);
     expect(timer.pending()).toBe(0);
 });
+
+test('импорт сохраняет прежнюю работу и создаёт проект с готовой сценой', async () => {
+    const { context, stores } = createHarness();
+    const adapter = createAdapter([PROJECT_TWO], { 2: storedDocument(context, 0) });
+    const timer = createTimer();
+    const session = createProjectsSession({ context, adapter, defer: timer.defer });
+    await session.start();
+    const imported = {
+        ...documentWith(1),
+        canvas: { width: 800, height: 600, background: '#ffffff' },
+    };
+    await session.createFromDocument('Фото', async () => {
+        drawOnce(stores, 1);
+        return imported;
+    });
+    expect(adapter.saves[0]?.id).toBe(2);
+    expect(objectsIn(adapter.saves[0]?.document ?? '')).toBe(1);
+    expect(JSON.parse(adapter.creates[0]?.document ?? '')).toMatchObject({
+        canvas: imported.canvas,
+    });
+    expect(stores.document.document).toEqual(imported);
+    expect(session.state.current.value?.name).toBe('Фото');
+    session.dispose();
+});
+
+test('отказ подготовки изображения сохраняет текущий проект и не создаёт пустой', async () => {
+    const { context, stores, messages } = createHarness();
+    const adapter = createAdapter([PROJECT_TWO], { 2: storedDocument(context, 1) });
+    const session = createProjectsSession({ context, adapter });
+    await session.start();
+    const before = stores.document.document;
+    await session.createFromDocument('Фото', () => Promise.reject(new Error('Файл повреждён')));
+    expect(adapter.creates).toHaveLength(0);
+    expect(stores.document.document).toEqual(before);
+    expect(session.state.current.value?.id).toBe(2);
+    expect(messages).toContain('Файл повреждён');
+    session.dispose();
+});
+
+test('поздняя загрузка изображения не заменяет выбранный позже проект', async () => {
+    const { context, stores } = createHarness();
+    const adapter = createAdapter([]);
+    const session = createProjectsSession({ context, adapter });
+    let release: (document: EditorDocument) => void = () => undefined;
+    const importing = session.createFromDocument(
+        'Фото',
+        () =>
+            new Promise((resolve) => {
+                release = resolve;
+            }),
+    );
+    await session.create('Поздний выбор');
+    release(documentWith(1));
+    await importing;
+    expect(session.state.current.value?.name).toBe('Поздний выбор');
+    expect(stores.document.document.objects).toHaveLength(0);
+    expect(adapter.creates).toHaveLength(1);
+    session.dispose();
+});
