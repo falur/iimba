@@ -8,6 +8,7 @@ use App\Actions\Audio\PollAudioGeneration;
 use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
+use App\Actions\Telegram\SendBotMessage;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Data\System\ConfigurationIssueData;
@@ -56,6 +57,8 @@ final class VerifyConfiguration
             $this->runOutlivesSubmit(chain: 'видео', jobTimeout: RunVideoGeneration::JOB_TIMEOUT_SECONDS),
             $this->runOutlivesPreparation(),
             $this->runOutlivesSourceFileUpload(),
+            $this->stockWaitFitsRequest(),
+            $this->botMessageOutlivesRequest(),
             ...$this->uniqueLocksOutliveJobs($jobs),
             ...$this->jobsDeclareTheirTimings($jobs),
         ];
@@ -274,6 +277,58 @@ final class VerifyConfiguration
                 'Задача запуска аудио живёт %d с, а загрузка исходного файла вместе с постановкой запроса занимает до %d с: генерация останется без подтверждённого запроса.',
                 RunAudioGeneration::JOB_TIMEOUT_SECONDS,
                 $requests,
+            ),
+        );
+    }
+
+    /**
+     * Ожидание места в окне частоты стока вместе с обращениями к нему обязано
+     * укладываться в предел времени выполнения запроса пользователя.
+     */
+    private function stockWaitFitsRequest(): ?ConfigurationIssueData
+    {
+        $limit = $this->config->integer('pixabay.request_time_limit');
+
+        if ($limit === 0) {
+            return null;
+        }
+
+        $wait = $this->config->integer('pixabay.rate.wait_budget');
+        $requests = $this->config->integer('pixabay.timeouts.search')
+            + $this->config->integer('pixabay.timeouts.download');
+
+        if ($wait + $requests < $limit) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'pixabay.rate.wait_budget',
+            problem: sprintf(
+                'Запрос к стоку ждёт места в окне до %d с и обращается к Pixabay до %d с, а предел времени выполнения запроса — %d с: обработчик PHP будет занят до разрыва соединения.',
+                $wait,
+                $requests,
+                $limit,
+            ),
+        );
+    }
+
+    /**
+     * Задача сообщения бота обязана жить дольше своего запроса к Telegram.
+     */
+    private function botMessageOutlivesRequest(): ?ConfigurationIssueData
+    {
+        $request = $this->config->integer('telegram.timeout');
+
+        if ($request < SendBotMessage::JOB_TIMEOUT_SECONDS) {
+            return null;
+        }
+
+        return new ConfigurationIssueData(
+            setting: 'telegram.timeout',
+            problem: sprintf(
+                'Задача сообщения бота живёт %d с, а запрос к Telegram занимает до %d с: задачу убьёт на отправке.',
+                SendBotMessage::JOB_TIMEOUT_SECONDS,
+                $request,
             ),
         );
     }

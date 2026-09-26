@@ -17,6 +17,21 @@
 
             <x-button type="submit" loading="requestCode" text="Получить код" icon="arrow-right" position="right" round="xl" class="w-full" />
         </form>
+
+        @if ($socialProviders !== [])
+            <div class="mt-6 flex items-center gap-3" aria-hidden="true">
+                <span class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></span>
+                <span class="text-xs text-zinc-500 dark:text-zinc-400">или</span>
+                <span class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></span>
+            </div>
+
+            {{-- Ссылка уходит обычным переходом браузера: следом идёт переадресация на чужой домен. --}}
+            <div class="mt-6 space-y-3">
+                @foreach ($socialProviders as $socialProvider)
+                    <x-social-login-button :provider="$socialProvider" />
+                @endforeach
+            </div>
+        @endif
     @else
         <p class="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
             Код отправлен на <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $email }}</span>.

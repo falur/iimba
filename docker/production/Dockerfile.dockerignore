@@ -21,6 +21,8 @@ CLAUDE.md
 
 # Зависимости и результаты сборки ставятся внутри образа заново.
 node_modules
+packages/*/node_modules
+packages/*/dist
 vendor
 public/build
 public/hot

@@ -6,7 +6,7 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa test artisan composer npm fresh logs shell psql redis deploy rollback deploy-logs deploy-status
+.PHONY: help init up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback reload-config deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -35,8 +35,31 @@ build: ## Пересобрать образ приложения
 dev: ## Запустить Vite dev-сервер в контейнере Node
 	$(EXEC) node npm run dev
 
-qa: ## Прогнать все обязательные проверки: Pint, PHPStan, Pest, validate, audit
+# Песочница пакета редактора: он запускается в отрыве от приложения, поэтому
+# занимает тот же порт, что и dev-сервер приложения, — вместе они не нужны.
+editor-dev: ## Запустить песочницу пакета редактора
+	$(EXEC) node sh -c 'cd packages/image-editor && npm run dev -- --host 0.0.0.0 --port 5173'
+
+qa: ## Прогнать все обязательные проверки: приложение, пакет редактора и его выносимость
 	$(RUN) app composer qa
+	$(RUN) node npm run test
+	$(RUN) node npm run editor:qa
+	$(MAKE) editor-portable
+
+# Выносимость пакета не декларируется, а проверяется: его исходники уезжают
+# архивом во временный каталог вне рабочего пространства и ставят зависимости
+# заново. Зависимость, поднятая в корневую `node_modules` и не объявленная
+# в манифесте пакета, падает здесь, а не в день переноса в отдельный репозиторий.
+editor-portable: ## Проверить выносимость пакета редактора вне рабочего пространства
+	$(RUN) node sh -euc 'work="$$(mktemp -d)"; \
+		trap "rm -rf \"$$work\"" EXIT; \
+		tar -c -C packages/image-editor --exclude node_modules --exclude dist . | tar -x -C "$$work"; \
+		cd "$$work"; \
+		npm install --no-audit --no-fund; \
+		npm run check; \
+		npm run typecheck; \
+		npm test; \
+		npm run build'
 
 # Быстрый прогон для работы: около двух минут против пяти с половиной. Тесты
 # правил статического анализа пропускаются — каждая поднимает PHPStan отдельным
@@ -98,9 +121,15 @@ deploy: ## Выкатить текущий HEAD вручную: make deploy DEPL
 		trap - ERR; \
 		"$$release_dir/deploy/production/deploy.sh" deploy "$$release"'
 
-rollback: ## Вернуть предыдущий релиз: make rollback DEPLOY_HOST=...
+rollback: ## Вернуть релиз второго цвета: make rollback DEPLOY_HOST=...
 	$(require_deploy_host)
 	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh rollback'
+
+# Правка `shared/.env` применяется работающему окружению: контейнеры не пересоздаются,
+# и выкладывать ради неё новую версию не нужно.
+reload-config: ## Применить правку настроек рабочего сервера: make reload-config DEPLOY_HOST=...
+	$(require_deploy_host)
+	$(SSH) '/srv/iimba/current/deploy/production/deploy.sh reload-config'
 
 deploy-logs: ## Показать журнал рабочего сервера: make deploy-logs DEPLOY_HOST=... ARGS="horizon"
 	$(require_deploy_host)

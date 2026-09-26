@@ -1,5 +1,4 @@
 <div class="mx-auto max-w-3xl space-y-6">
-    <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" :href="route('app')" wire:navigate text="Личный кабинет" icon="arrow-left" flat color="zinc" />
     <div>
         <h1 class="text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">История транзакций</h1>
         <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Пополнения, списания за генерации, уточнения по сверке, корректировки баланса, возвраты средств и удержанные при них комиссии платёжного сервиса.</p>

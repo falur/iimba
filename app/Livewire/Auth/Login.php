@@ -9,6 +9,7 @@ use App\Actions\Auth\VerifyLoginCode;
 use App\Data\Auth\LoginCodeRequestData;
 use App\Data\Auth\LoginCodeVerificationRequestData;
 use App\Enums\LoginCodeVerificationStatus;
+use App\Enums\SocialProvider;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
@@ -183,7 +184,25 @@ final class Login extends Component
 
     public function render(): View
     {
-        return view('livewire.auth.login');
+        return view(view: 'livewire.auth.login', data: [
+            'socialProviders' => $this->configuredSocialProviders(),
+        ]);
+    }
+
+    /**
+     * Соцсети, через которые вход возможен: без учётных данных провайдера
+     * вход не состоится, и мёртвая кнопка на странице хуже её отсутствия.
+     *
+     * @return array<int, SocialProvider>
+     */
+    private function configuredSocialProviders(): array
+    {
+        return array_values(array_filter(
+            array: SocialProvider::cases(),
+            callback: fn (SocialProvider $provider): bool => $this->config->string(
+                sprintf('services.%s.client_id', $provider->value),
+            ) !== '',
+        ));
     }
 
     /**

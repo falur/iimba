@@ -1,0 +1,15 @@
+# Правила оформления файлов пакета. `root = true` обрывает поиск вверх:
+# пакет не наследует настроек репозитория и форматируется одинаково
+# и внутри рабочего пространства, и после переноса в отдельный репозиторий.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_size = 4
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false

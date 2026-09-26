@@ -11,7 +11,6 @@ use App\Actions\Image\ListAvailableImageModels;
 use App\Actions\Image\StartImageGeneration;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
-use App\Data\Image\ImageGenerationStartResultData;
 use App\Data\Image\ImageModelOptionData;
 use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationMode;
@@ -356,7 +355,7 @@ final class Images extends Component
         );
 
         if (! $result->isStarted) {
-            $this->addError(name: 'prompt', message: $this->refusalMessage($result));
+            $this->addError(name: 'prompt', message: $result->refusalMessage());
 
             return;
         }

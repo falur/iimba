@@ -30,6 +30,9 @@
         <env name="DB_CONNECTION" value="pgsql"/>
         <env name="DB_DATABASE" value="iimba_testing"/>
         <env name="DB_URL" value=""/>
+        <!-- Ключ стока пуст, пока тест не задаст его сам: иначе состав плагинов
+             редактора зависел бы от локального .env разработчика. -->
+        <env name="PIXABAY_KEY" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <!-- Шаблоны компилируются внутрь контейнера, а не в каталог проекта:
              тот примонтирован с рабочей машины, и при параллельном прогоне

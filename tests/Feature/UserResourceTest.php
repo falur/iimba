@@ -6,14 +6,18 @@ use App\Enums\Permission;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Filament\Resources\Users\RelationManagers\GalleryImagesRelationManager;
 use App\Filament\Resources\Users\UserResource;
 use App\Livewire\Auth\Login;
 use App\Models\LoginCode;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -427,4 +431,79 @@ test('путь «создать аккаунт, выдать код, войти�
         ->assertHasNoErrors();
 
     Mail::assertQueuedCount(1);
+});
+
+test('вкладка галереи видна обладателю права и показывает картинки этого пользователя', function (): void {
+    Storage::fake('s3');
+    Queue::fake();
+
+    $admin = givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::UsersViewAny,
+        Permission::UsersView,
+        Permission::UsersViewGallery,
+    );
+
+    $account = User::factory()->create();
+    $stranger = User::factory()->create();
+
+    $account->addMedia(UploadedFile::fake()->image('своя.jpg', width: 40, height: 30))
+        ->usingName('своя')
+        ->usingFileName('своя.jpg')
+        ->toMediaCollection(User::GALLERY_COLLECTION);
+
+    $stranger->addMedia(UploadedFile::fake()->image('чужая.jpg', width: 40, height: 30))
+        ->usingName('чужая')
+        ->usingFileName('чужая.jpg')
+        ->toMediaCollection(User::GALLERY_COLLECTION);
+
+    $this->actingAs($admin);
+
+    expect(GalleryImagesRelationManager::canViewForRecord($account, EditUser::class))->toBeTrue();
+
+    Livewire::test(GalleryImagesRelationManager::class, [
+        'ownerRecord' => $account,
+        'pageClass' => EditUser::class,
+    ])
+        ->assertCanSeeTableRecords($account->getMedia(User::GALLERY_COLLECTION))
+        ->assertCanNotSeeTableRecords($stranger->getMedia(User::GALLERY_COLLECTION))
+        ->assertTableActionVisible('open', $account->getMedia(User::GALLERY_COLLECTION)->first());
+});
+
+test('вкладка галереи скрыта от аккаунта без права на неё', function (): void {
+    $admin = givePermissions(
+        User::factory()->withPassword()->create(),
+        Permission::AdminAccess,
+        Permission::UsersViewAny,
+        Permission::UsersView,
+    );
+
+    $account = User::factory()->create();
+
+    $this->actingAs($admin);
+
+    expect(GalleryImagesRelationManager::canViewForRecord($account, EditUser::class))->toBeFalse();
+});
+
+test('вкладка галереи ничего не меняет за пользователя', function (): void {
+    Storage::fake('s3');
+    Queue::fake();
+
+    $account = User::factory()->create();
+    $account->addMedia(UploadedFile::fake()->image('кадр.jpg', width: 40, height: 30))
+        ->usingName('кадр')
+        ->usingFileName('кадр.jpg')
+        ->toMediaCollection(User::GALLERY_COLLECTION);
+
+    $this->actingAs(administrator());
+
+    Livewire::test(GalleryImagesRelationManager::class, [
+        'ownerRecord' => $account,
+        'pageClass' => EditUser::class,
+    ])
+        ->assertActionDoesNotExist('create')
+        ->assertActionDoesNotExist('attach')
+        ->assertTableActionDoesNotExist('edit')
+        ->assertTableActionDoesNotExist('delete');
 });

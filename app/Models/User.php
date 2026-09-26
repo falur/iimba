@@ -17,9 +17,14 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
+use Spatie\Image\Enums\Fit;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
@@ -37,19 +42,21 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string|null $remember_token
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property-read Collection<int, SocialAccount> $socialAccounts
  * @property-read Collection<int, BalanceOperation> $balanceOperations
  * @property-read Collection<int, Payment> $payments
  * @property-read Collection<int, PaymentRefund> $paymentRefunds
  * @property-read Collection<int, ImageGeneration> $imageGenerations
  * @property-read Collection<int, VideoGeneration> $videoGenerations
  * @property-read Collection<int, AudioGeneration> $audioGenerations
+ * @property-read TelegramAccount|null $telegramAccount
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token', 'permanent_login_code'])]
-class User extends Authenticatable implements HasName
+class User extends Authenticatable implements HasMedia, HasName
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, Notifiable;
+    use HasFactory, HasRoles, InteractsWithMedia, Notifiable;
 
     /**
      * Сколько незавершённых генераций может быть у аккаунта одновременно.
@@ -57,6 +64,38 @@ class User extends Authenticatable implements HasName
      * а не в отдельном домене.
      */
     public const int MAX_PENDING_GENERATIONS = 3;
+
+    /** Картинки, загруженные пользователем во вкладку «Файл» редактора изображений. */
+    public const string GALLERY_COLLECTION = 'gallery';
+
+    /** Сколько картинок помещается в галерее одного аккаунта. */
+    public const int MAX_GALLERY_IMAGES = 100;
+
+    /**
+     * Предельная сторона хранимой картинки галереи в пикселях. Загруженный
+     * файл приводится к ней с сохранением пропорций, и в галерею ложится
+     * только уменьшенная копия: холст работает с картинкой этого порядка,
+     * а хранение и раздача оригиналов стоили бы денег без пользы.
+     */
+    public const int GALLERY_MAX_SIDE = 2600;
+
+    /** Превью картинки галереи для сетки вкладки. */
+    public const string GALLERY_PREVIEW_CONVERSION = 'preview';
+
+    /** Сторона квадрата, в который вписывается превью картинки галереи. */
+    public const int GALLERY_PREVIEW_SIDE = 480;
+
+    /** Свойство медиа с шириной хранимой картинки в пикселях. */
+    public const string GALLERY_WIDTH_PROPERTY = 'width';
+
+    /** Свойство медиа с высотой хранимой картинки в пикселях. */
+    public const string GALLERY_HEIGHT_PROPERTY = 'height';
+
+    /** Свойство медиа с адресом страницы-источника картинки, пришедшей не с устройства. */
+    public const string GALLERY_SOURCE_URL_PROPERTY = 'source_url';
+
+    /** Свойство медиа с именем автора картинки, пришедшей не с устройства. */
+    public const string GALLERY_AUTHOR_PROPERTY = 'author';
 
     /**
      * Get the attributes that should be cast.
@@ -75,6 +114,39 @@ class User extends Authenticatable implements HasName
             'permanent_login_code_enabled' => 'boolean',
             'balance' => 'integer',
         ];
+    }
+
+    /**
+     * Галерея картинок редактора изображений: файлы лежат в объектном
+     * хранилище, диск приложения медиа не хранит.
+     */
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection(self::GALLERY_COLLECTION);
+    }
+
+    /**
+     * Превью картинки галереи для сетки вкладки: без него открытие вкладки
+     * тянуло бы из объектного хранилища до сотни полноразмерных файлов,
+     * а его исходящий трафик тарифицируется. Считается очередью от хранимой
+     * картинки и объявлено только для коллекции галереи.
+     */
+    public function registerMediaConversions(?Media $media = null): void
+    {
+        $this->addMediaConversion(self::GALLERY_PREVIEW_CONVERSION)
+            ->performOnCollections(self::GALLERY_COLLECTION)
+            ->fit(fit: Fit::Max, desiredWidth: self::GALLERY_PREVIEW_SIDE, desiredHeight: self::GALLERY_PREVIEW_SIDE);
+    }
+
+    /**
+     * Привязки профилей соцсетей к аккаунту: по ним человек входит быстрым
+     * входом, не запрашивая код.
+     *
+     * @return HasMany<SocialAccount, $this>
+     */
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(SocialAccount::class);
     }
 
     /**
@@ -139,6 +211,29 @@ class User extends Authenticatable implements HasName
     }
 
     /**
+      * Подключение аккаунта к телеграм-боту. Оно единственно: у аккаунта
+     * не больше одного Telegram.
+     *
+     * @return HasOne<TelegramAccount, $this>
+     */
+    public function telegramAccount(): HasOne
+    {
+        return $this->hasOne(TelegramAccount::class);
+    }
+
+    /**
+     * Получатель ли аккаунт сообщений бота: подключение есть и оно не молчит.
+     * Молчащее подключение означает, что бот заблокирован получателем, —
+     * писать ему нельзя, хотя вход во встроенное приложение работает.
+     */
+    public function isTelegramMessageRecipient(): bool
+    {
+        $telegramAccount = $this->telegramAccount;
+
+        return $telegramAccount !== null && ! $telegramAccount->isMuted();
+    }
+
+    /**
      * Число незавершённых генераций аккаунта: они занимают места в общем
      * пределе одновременных генераций, и все три медиа-раздела делят его
      * вместе.
@@ -150,6 +245,17 @@ class User extends Authenticatable implements HasName
         return $this->imageGenerations()->whereIn(column: 'status', values: $pending)->count()
             + $this->videoGenerations()->whereIn(column: 'status', values: $pending)->count()
             + $this->audioGenerations()->whereIn(column: 'status', values: $pending)->count();
+    }
+
+    /**
+     * Сколько мест в галерее занято. Свободные места считаются от предела
+     * `MAX_GALLERY_IMAGES`.
+     */
+    public function galleryImagesCount(): int
+    {
+        return $this->media()
+            ->where(column: 'collection_name', operator: '=', value: self::GALLERY_COLLECTION)
+            ->count();
     }
 
     /**

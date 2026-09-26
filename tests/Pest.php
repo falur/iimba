@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Data\Auth\SocialIdentityData;
+use App\Data\Auth\SocialIdentityResultData;
 use App\Enums\Permission;
+use App\Integrations\Contracts\SocialIdentityProvider;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,6 +16,7 @@ use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\Permission\Models\Permission as PermissionRecord;
+use Tests\Fixtures\FakeSocialIdentityProvider;
 use Tests\TestCase;
 
 /*
@@ -63,6 +67,25 @@ expect()->extend('toBeOne', function () {
 function applyDeploymentData(): void
 {
     Artisan::call('update:migrate', ['--no-interaction' => true]);
+}
+
+/**
+ * Подменить провайдера входа через соцсеть: возврат задаёт сам тест,
+ * и сеть остаётся нетронутой.
+ */
+function fakeSocialIdentity(SocialIdentityResultData $result): void
+{
+    app()->instance(SocialIdentityProvider::class, new FakeSocialIdentityProvider($result));
+}
+
+/**
+ * Личность, которую принёс возврат провайдера.
+ */
+function socialIdentity(string $providerUserId, ?string $email, ?string $name = null): SocialIdentityResultData
+{
+    return SocialIdentityResultData::received(
+        new SocialIdentityData(providerUserId: $providerUserId, email: $email, name: $name),
+    );
 }
 
 /**

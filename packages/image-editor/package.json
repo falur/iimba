@@ -1,0 +1,57 @@
+{
+    "$schema": "https://www.schemastore.org/package.json",
+    "name": "@iimba/image-editor",
+    "version": "0.1.0",
+    "description": "Редактор изображений на Konva: встраиваемый Vue-пакет с плагинами",
+    "license": "MIT",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE",
+        "src/assets/fonts/*-LICENSE.txt"
+    ],
+    "type": "module",
+    "sideEffects": [
+        "*.css"
+    ],
+    "main": "./dist/image-editor.js",
+    "module": "./dist/image-editor.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/image-editor.js"
+        },
+        "./styles.css": "./dist/image-editor.css",
+        "./package.json": "./package.json"
+    },
+    "scripts": {
+        "build": "vp build",
+        "dev": "vp dev",
+        "check": "vp check",
+        "typecheck": "vue-tsc --noEmit",
+        "test": "vp test run --dom"
+    },
+    "dependencies": {
+        "@lucide/vue": "1.46.0",
+        "@tanstack/vue-query": "5.103.0",
+        "@vueuse/core": "14.4.0",
+        "class-variance-authority": "0.7.1",
+        "clsx": "2.1.1",
+        "konva": "10.5.0",
+        "pinia": "4.0.3",
+        "reka-ui": "2.10.4",
+        "tailwind-merge": "3.7.0",
+        "vue": "3.5.42"
+    },
+    "devDependencies": {
+        "@tailwindcss/vite": "4.3.3",
+        "@vitejs/plugin-vue": "6.0.9",
+        "happy-dom": "20.14.5",
+        "shadcn-vue": "2.8.2",
+        "tailwindcss": "4.3.3",
+        "typescript": "6.0.3",
+        "vite-plus": "0.3.0",
+        "vue-tsc": "3.3.11"
+    }
+}

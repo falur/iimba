@@ -11,11 +11,8 @@
         $refs.generationForm.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     })"
 >
-    <div class="mb-3 flex flex-wrap items-end justify-between gap-4 lg:mb-7">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2 lg:mb-7">
         <div class="flex items-center gap-2 lg:block">
-            <a href="{{ route('app') }}" wire:navigate aria-label="Личный кабинет" class="inline-flex size-9 items-center justify-center rounded-lg lg:mb-4 lg:h-auto lg:w-auto lg:justify-start gap-2 text-xs font-medium text-zinc-500 transition hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400">
-                <x-icon name="arrow-left" class="size-4 lg:size-3.5" /> <span class="hidden lg:inline">Личный кабинет</span>
-            </a>
             <div class="flex items-center gap-3">
                 <span class="hidden size-11 items-center justify-center rounded-2xl bg-indigo-600 lg:flex text-white shadow-lg shadow-indigo-500/20"><x-icon name="photo" class="size-6" /></span>
                 <div>
@@ -23,6 +20,13 @@
                     <p class="mt-1 hidden text-sm text-zinc-500 lg:block dark:text-zinc-400">Ваша идея. Новый образ.</p>
                 </div>
             </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+            <x-image-editor-link />
+            <a href="#image-gallery" x-on:click.prevent="$refs.generationHistory.focus({ preventScroll: true }); $refs.generationHistory.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })" class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:text-sm">
+                <x-icon name="clock" class="size-4" />
+                История
+            </a>
         </div>
     </div>
 
@@ -161,7 +165,7 @@
             </div>
         </section>
 
-        <div id="image-gallery" class="min-w-0 scroll-mt-6 space-y-6">
+        <div id="image-gallery" x-ref="generationHistory" tabindex="-1" class="min-w-0 scroll-mt-6 space-y-6">
             <section aria-labelledby="image-gallery-title" class="min-h-[580px] rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-5 dark:border-zinc-800">
                     <div>
@@ -193,8 +197,11 @@
                             <div class="flex flex-1 flex-col gap-3 p-4">
                                 <p class="line-clamp-2 break-words text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{{ $generation->prompt }}</p>
                                 <p class="truncate text-xs text-zinc-400">{{ $generation->imageModel->displayName() }} · {{ $generation->created_at?->timezone('Europe/Moscow')->format('d.m H:i') }} МСК</p>
-                                <div class="mt-auto flex items-center justify-between gap-2">
+                                <div class="mt-auto flex flex-wrap items-center justify-between gap-2">
                                     <x-button wire:click="openGeneration({{ $generation->id }})" text="Детали" icon="arrow-up-right" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @if ($generation->isReusableAsSource())
+                                        <x-button :href="route('image-editor', ['source' => $generation->id])" text="Редактировать" icon="paint-brush" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
+                                    @endif
                                     @if ($generation->isCancellable())
                                         <x-button wire:click="cancelGeneration({{ $generation->id }})" text="Отменить" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" flat color="zinc" sm />
                                     @endif
@@ -291,6 +298,7 @@
                     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с изображением">
                         @if ($generation->isReusableAsSource())
                             <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                            <x-button :href="route('image-editor', ['source' => $generation->id])" text="Редактировать" icon="paint-brush" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                             <x-button wire:click="sendToVideo({{ $generation->id }})" text="Сделать видео" icon="film" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                         @endif
                         @foreach ($generation->resultImages() as $image)

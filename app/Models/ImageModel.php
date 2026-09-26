@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageModelParameterData;
 use App\Data\Image\ImagePriceRuleData;
 use App\Data\Image\ImageSizeLimitsData;
@@ -184,6 +185,27 @@ final class ImageModel extends Model
     public function allowsImagesCount(int $imagesCount): bool
     {
         return $imagesCount >= 1 && $imagesCount <= $this->max_images;
+    }
+
+    /**
+     * Выбранные значения параметров, которые модель принимает. Значение, которого
+     * нет в её схеме входа, отбрасывается: провайдер его не примет, а цена
+     * посчиталась бы не за тот результат.
+     *
+     * @param  array<int, ImageGenerationParameterData>  $parameters  выбранные значения
+     * @return array<int, ImageGenerationParameterData>
+     */
+    public function allowedParameters(array $parameters): array
+    {
+        $allowed = [];
+
+        foreach ($parameters as $parameter) {
+            if ($this->parameter($parameter->name)?->allows($parameter->value) === true) {
+                $allowed[] = $parameter;
+            }
+        }
+
+        return $allowed;
     }
 
     /**

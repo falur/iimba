@@ -7,6 +7,7 @@ use App\Actions\Billing\ReconcilePendingRefunds;
 use App\Actions\Billing\ResendUnsentRefunds;
 use App\Actions\Billing\SendRefundToProvider;
 use App\Actions\System\VerifyConfiguration;
+use App\Actions\Telegram\PruneBotUpdates;
 use App\Data\System\QueueJobTimingData;
 use App\Support\QueueJobTimings;
 use Illuminate\Support\Facades\Config;
@@ -38,6 +39,7 @@ test('перечень задач очереди собирается по ка�
     'досылка возвратов' => ResendUnsentRefunds::class,
     'досверка возвратов' => ReconcilePendingRefunds::class,
     'отправка возврата провайдеру' => SendRefundToProvider::class,
+    'уборка обновлений бота' => PruneBotUpdates::class,
 ]);
 
 test('каждая задача очереди объявляет свои сроки константами', function (): void {
@@ -113,6 +115,16 @@ test('синхронная очередь срока возврата не им�
     Config::set('queue.default', 'sync');
 
     expect(app(VerifyConfiguration::class)->handle())->toBeEmpty();
+});
+
+test('ожидание места в окне стока длиннее предела времени выполнения запроса обнаруживается', function (): void {
+    Config::set('pixabay.rate.wait_budget', 600);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('pixabay.rate.wait_budget')
+        ->and($issues[0]->problem)->toContain('до разрыва соединения');
 });
 
 test('команда сообщает о согласованных настройках успехом', function (): void {

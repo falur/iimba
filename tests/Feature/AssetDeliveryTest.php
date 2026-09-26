@@ -80,10 +80,11 @@ test('собранная статика и скрипты Livewire кэширу�
 test('службы приложения греют кэши фреймворка при старте', function (): void {
     // Без прогрева каждый запрос заново читает настройки и собирает таблицу
     // маршрутов. Кэши запекают значения окружения и потому не собираются в образе,
-    // а файловую систему службы не делят — греет каждая своя.
+    // а файловую систему службы не делят — греет каждая своя: `app`, `horizon`,
+    // `scheduler` и `bot`.
     $compose = productionCompose();
 
-    expect(mb_substr_count($compose, 'php artisan optimize'))->toBe(3);
+    expect(mb_substr_count($compose, 'php artisan optimize'))->toBe(4);
 });
 
 test('файлы TallStackUI не уходят на маршрут пакета', function (): void {

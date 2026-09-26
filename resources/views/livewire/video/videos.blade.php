@@ -11,11 +11,8 @@
         $refs.generationForm.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     })"
 >
-    <div class="mb-3 flex flex-wrap items-end justify-between gap-4 lg:mb-7">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2 lg:mb-7">
         <div class="flex items-center gap-2 lg:block">
-            <a href="{{ route('app') }}" wire:navigate aria-label="Личный кабинет" class="inline-flex size-9 items-center justify-center rounded-lg lg:mb-4 lg:h-auto lg:w-auto lg:justify-start gap-2 text-xs font-medium text-zinc-500 transition hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400">
-                <x-icon name="arrow-left" class="size-4 lg:size-3.5" /> <span class="hidden lg:inline">Личный кабинет</span>
-            </a>
             <div class="flex items-center gap-3">
                 <span class="hidden size-11 items-center justify-center rounded-2xl bg-indigo-600 lg:flex text-white shadow-lg shadow-indigo-500/20"><x-icon name="film" class="size-6" /></span>
                 <div>
@@ -23,6 +20,12 @@
                     <p class="mt-1 hidden text-sm text-zinc-500 lg:block dark:text-zinc-400">Ваши идеи в движении.</p>
                 </div>
             </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+            <a href="#video-gallery" x-on:click.prevent="$refs.generationHistory.focus({ preventScroll: true }); $refs.generationHistory.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })" class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:text-sm">
+                <x-icon name="clock" class="size-4" />
+                История
+            </a>
         </div>
     </div>
 
@@ -176,7 +179,7 @@
             </div>
         </section>
 
-        <div id="video-gallery" class="min-w-0 scroll-mt-6 space-y-6">
+        <div id="video-gallery" x-ref="generationHistory" tabindex="-1" class="min-w-0 scroll-mt-6 space-y-6">
             <section aria-labelledby="video-gallery-title" class="min-h-[580px] rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-5 dark:border-zinc-800">
                     <div>

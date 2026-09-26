@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\QueueName;
 use App\Support\MediaUuidPathGenerator;
 use Spatie\ImageOptimizer\Optimizers\Avifenc;
 use Spatie\ImageOptimizer\Optimizers\Cwebp;
@@ -85,10 +86,11 @@ return [
     'queue_connection_name' => env(key: 'QUEUE_CONNECTION', default: 'sync'),
 
     /*
-     * This queue will be used to generate derived and responsive images.
-     * Leave empty to use the default queue.
+     * Конверсии — работа домена изображений, поэтому разбирает их очередь
+     * `images`, а не общая. Имя берётся перечислением: состав очередей
+     * задаётся кодом, и супервизор Horizon называет ту же очередь.
      */
-    'queue_name' => env(key: 'MEDIA_QUEUE', default: ''),
+    'queue_name' => QueueName::Images->value,
 
     /*
      * By default all conversions will be performed on a queue.

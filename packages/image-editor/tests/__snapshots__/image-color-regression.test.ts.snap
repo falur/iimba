@@ -1,0 +1,131 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`цвет фильтров и совместных коррекций остаётся прежним после оптимизации 1`] = `
+{
+  "amber": [
+    "00000300ffffffff44c4ff40ff863880",
+    "04000100ffffffff7dbfdf40ed944680",
+    "3d180100ffffb9ffcfb76540c0a65b80",
+  ],
+  "arctic": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00002000ffffffff3eccff40ff8d4c80",
+    "00004200ffffffff38d5ff40ff966780",
+  ],
+  "berry": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00003700ffffffff7b9aff40ea716980",
+    "11007500ffbdffffc764c140b45ab980",
+  ],
+  "cinema": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff32cdff40ff7e1f80",
+    "00000000ffffffff22d6ff40ff740080",
+  ],
+  "clear": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff3dc7ff40ff832d80",
+    "00000000ffffffff35caff40ff802180",
+  ],
+  "day": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000700ffffffff4eccff40ff8e3e80",
+    "00000d00ffffffff5bd6ff40ff984680",
+  ],
+  "dream": [
+    "00000300ffffffff44c4ff40ff863880",
+    "000e2200ffffffff56c4ff40ff8f4b80",
+    "2a394900ffffffff6dc4ff40f69a6580",
+  ],
+  "film": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff43cbff40ff852a80",
+    "00000000ffffffff42d2ff40ff851d80",
+  ],
+  "fresh": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff40caff40ff873180",
+    "00000000ffffffff3bd1ff40ff8a2a80",
+  ],
+  "haze": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00152d00ffffffff58c9ff40ff945480",
+    "324a6200ffffffff72cdff40f7a67980",
+  ],
+  "honey": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff4fc8ff40ff842180",
+    "00000000ffffffff5cccff40ff820580",
+  ],
+  "latte": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000300ffffffff58c4ff40ff8c4280",
+    "00010400ffffffff72c3ff40fd935080",
+  ],
+  "mono": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000300ffffffff68beff40da906880",
+    "00000300ffffffff9db5cd4088a0b880",
+  ],
+  "moon": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff26bcff40fb793480",
+    "00000000ffffffff05b1ff40e6692f80",
+  ],
+  "noir": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff6ac0ff40cc825a80",
+    "00000000ffffffffa1b9d1406a829a80",
+  ],
+  "none": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000300ffffffff44c4ff40ff863880",
+    "00000300ffffffff44c4ff40ff863880",
+  ],
+  "nord": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff3ac7ff40ff833a80",
+    "00000000ffffffff2fcaff40ff803c80",
+  ],
+  "ocean": [
+    "00000300ffffffff44c4ff40ff863880",
+    "000b3800d3ffffff33c5ff40a89a8080",
+    "003177005fffffff1dc6ff4015b7f380",
+  ],
+  "pastel": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00021900ffffffff5ccfff40ff965480",
+    "061e3600ffffffff7adbff40ffab7980",
+  ],
+  "pop": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff10d5ff40ff6d0080",
+    "00000000ffffffff00edff40ff4b0080",
+  ],
+  "retro": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000d00ffffffff60c5ff40ff904b80",
+    "18191900ffffffff86c4fd40f29c6580",
+  ],
+  "sepia": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000300ffffffff88d0ff40f8a46580",
+    "00000300ffffffffe7dbb240d4caa680",
+  ],
+  "silver": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00082000ffffffff73c9ff40e79c7580",
+    "152d4500ffffffffb5cce440a4bcd480",
+  ],
+  "sun": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff52caff40ff8b2f80",
+    "03000000ffffffff63d1ff40ff912780",
+  ],
+  "vivid": [
+    "00000300ffffffff44c4ff40ff863880",
+    "00000000ffffffff28ccff40ff7d1280",
+    "00000000ffffffff10d4ff40ff6e0080",
+  ],
+}
+`;

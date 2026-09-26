@@ -13,8 +13,16 @@ import cookieNotice from './cookie-notice';
 import landingDemo from './landing-demo';
 import landingBackground from './landing-background';
 import landingEffects from './landing-effects';
+import telegramEntry from './telegram-entry';
+import registerServiceWorker, { installButton } from './pwa';
 
 window.iimbaCookieNotice = cookieNotice;
 window.iimbaLandingDemo = landingDemo;
 window.iimbaLandingBackground = landingBackground;
 window.iimbaLandingEffects = landingEffects;
+window.iimbaTelegramEntry = telegramEntry;
+window.iimbaInstallButton = installButton;
+
+// Service worker регистрируется сам: разметке он не нужен, а браузеру нужен
+// и ради экрана «Нет соединения», и ради приглашения установить приложение.
+registerServiceWorker();

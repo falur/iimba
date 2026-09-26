@@ -2,11 +2,17 @@
     "$schema": "https://www.schemastore.org/package.json",
     "private": true,
     "type": "module",
+    "workspaces": [
+        "packages/*"
+    ],
     "scripts": {
-        "build": "vp build",
-        "dev": "vp dev"
+        "build": "npm run build --workspace @iimba/image-editor && vp build",
+        "dev": "vp dev",
+        "test": "vp test run --dom",
+        "editor:qa": "npm run check --workspace @iimba/image-editor && npm run typecheck --workspace @iimba/image-editor && npm test --workspace @iimba/image-editor && npm run build --workspace @iimba/image-editor"
     },
     "dependencies": {
+        "@iimba/image-editor": "*",
         "@tailwindcss/forms": "^0.5.11",
         "@tailwindcss/vite": "^4.1.11",
         "concurrently": "^10.0.3",
@@ -14,6 +20,12 @@
         "tailwindcss": "^4.0.7",
         "vite": "^8.0.0",
         "vite-plus": "0.3.0"
+    },
+    "devDependencies": {
+        "happy-dom": "20.14.5"
+    },
+    "overrides": {
+        "typescript": "6.0.3"
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.1",

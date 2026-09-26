@@ -1,0 +1,24 @@
+# Почта домена поднимается своей службой и от выката не зависит: её описание живёт
+# вне дерева выката, а состояние — в томах, переживающих смену версии.
+#
+# Порядка с фронтом и активным цветом не требуется: почта их не спрашивает, а сертификат
+# читает из каталога хранилища ACME по мере надобности.
+[Unit]
+Description=Почта домена ИИмба
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ mail_root }}
+
+ExecStart=/usr/bin/docker compose -f {{ mail_root }}/compose.yaml up -d
+ExecStop=/usr/bin/docker compose -f {{ mail_root }}/compose.yaml down
+
+# Первый запуск тянет образ почтовой службы: предел по времени здесь только помешал бы.
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

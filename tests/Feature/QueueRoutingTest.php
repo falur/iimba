@@ -14,6 +14,7 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Image\SyncImageModels;
 use App\Actions\Media\ResumeAbandonedMediaGenerations;
+use App\Actions\Telegram\PruneBotUpdates;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
 use App\Actions\Video\SyncVideoModels;
@@ -77,6 +78,7 @@ function scheduledJobs(): array
         'досверка возвратов' => ['refunds:reconcile-pending', ReconcilePendingRefunds::class, QueueName::Default],
         'досылка возвратов' => ['refunds:resend-unsent', ResendUnsentRefunds::class, QueueName::Default],
         'уборка картинок записок' => ['articles:prune-attachments', PruneArticleAttachments::class, QueueName::Default],
+        'уборка обновлений бота' => ['telegram:prune-updates', PruneBotUpdates::class, QueueName::Default],
     ];
 }
 

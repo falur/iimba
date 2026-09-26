@@ -16,10 +16,7 @@
             ['film', 'Видео', 'Ваши идеи в движении.', 'Создание ролика по тексту, оживление изображения и изменение видео.', 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400', route('videos.index')],
             ['musical-note', 'Аудио', 'Придайте идеям звучание.', 'Озвучка текста выбранным голосом, музыка, звуковые эффекты, расшифровка записи в текст, изменение готовой записи и звук к своему ролику.', 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400', route('audio.index')],
         ] as [$icon, $section, $tagline, $description, $accent, $link])
-            <div wire:key="section-{{ $icon }}" class="flex min-w-0">
-                @if ($link !== null)
-                    <a href="{{ $link }}" wire:navigate aria-label="Перейти к разделу «{{ $section }}»" class="flex w-full rounded-2xl transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
-                @endif
+            <div wire:key="section-{{ $icon }}" class="relative flex min-w-0">
                 <x-card round="2xl" bordered shadowless paddingless>
                     <div class="flex h-full min-w-0 flex-col gap-3 p-3 sm:gap-6 sm:p-7">
                         <div class="flex items-center justify-between gap-2">
@@ -36,17 +33,17 @@
                             <p class="hidden sm:block text-sm leading-relaxed text-slate-500 dark:text-zinc-400">{{ $description }}</p>
                         </div>
                         @if ($link !== null)
-                            <div class="mt-auto">
-                                <span class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-medium text-white">
+                            <div class="mt-auto flex flex-wrap items-center gap-2">
+                                <a href="{{ $link }}" wire:navigate aria-label="Перейти к разделу «{{ $section }}»" class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-medium text-white after:absolute after:inset-0 after:rounded-2xl hover:brightness-110 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-indigo-500">
                                     Открыть <x-icon name="arrow-right" class="size-4" />
-                                </span>
+                                </a>
+                                @if ($icon === 'photo')
+                                    <x-image-editor-link class="z-10" />
+                                @endif
                             </div>
                         @endif
                     </div>
                 </x-card>
-                @if ($link !== null)
-                    </a>
-                @endif
             </div>
         @endforeach
     </section>

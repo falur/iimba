@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Image;
 
 use App\Actions\Billing\SettleHold;
+use App\Actions\Telegram\NotifyGenerationFinished;
 use App\Data\Billing\BillingUnitsData;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImagePriceRuleData;
@@ -77,6 +78,7 @@ final class CompleteImageGeneration
         private readonly LoggerInterface $logger,
         private readonly MediaGenerationLock $generationLock,
         private readonly MediaFileExtension $fileExtension,
+        private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
     public function handle(int $generationId): void
@@ -338,7 +340,11 @@ final class CompleteImageGeneration
             try {
                 $generation->addMedia($path)
                     ->usingFileName($this->fileName(index: $index, extension: $extensions[$index]))
-                    ->withCustomProperties([ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels()])
+                    ->withCustomProperties([
+                        ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels(),
+                        ImageGeneration::WIDTH_PROPERTY => $sizes[$index]->width,
+                        ImageGeneration::HEIGHT_PROPERTY => $sizes[$index]->height,
+                    ])
                     ->toMediaCollection(ImageGeneration::RESULT_COLLECTION);
             } catch (Throwable $exception) {
                 $this->discard(array_slice(array: $paths, offset: $index));
@@ -401,14 +407,14 @@ final class CompleteImageGeneration
             markupPercent: $generation->markup_percent,
         );
 
-        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): void {
+        $settled = $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount): bool {
             $locked = ImageGeneration::query()
                 ->whereKey($generation->id)
                 ->lockForUpdate()
                 ->first();
 
             if (! $locked instanceof ImageGeneration || $locked->status->isFinished()) {
-                return;
+                return false;
             }
 
             $locked->status = MediaGenerationStatus::Succeeded;
@@ -425,7 +431,19 @@ final class CompleteImageGeneration
                 idempotencyKey: 'image-generation:'.$locked->id.':settle',
                 subject: $locked,
             );
+
+            return true;
         });
+
+        if ($settled) {
+            // Сообщение уходит только после фиксации транзакции списания
+            // и судьбу генерации не меняет: его неудача не трогает ни статус,
+            // ни списание, ни возврат удержания.
+            $this->notifyGenerationFinished->handle(
+                kind: MediaGenerationKind::Image,
+                generationId: $generation->id,
+            );
+        }
     }
 
     /**

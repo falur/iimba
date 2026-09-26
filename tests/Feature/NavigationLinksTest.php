@@ -37,6 +37,25 @@ function linkTagsOf(string $template): array
 }
 
 /**
+ * Ведёт ли ссылка на маршрут приложения, который отвечает переадресацией
+ * на чужой домен. Такая ссылка уходит обычным переходом браузера: документ
+ * всё равно сменится на страницу стороннего сайта, а перехваченный переход
+ * увёл бы ответ в разбор чужой разметки.
+ */
+function leadsOffsite(string $tag): bool
+{
+    $offsiteRedirectRoutes = ['auth.social.redirect'];
+
+    foreach ($offsiteRedirectRoutes as $routeName) {
+        if (str_contains($tag, sprintf("route('%s'", $routeName))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Теги готовой разметки, ведущие на этот адрес. Их бывает несколько:
  * один и тот же раздел открывают и вкладка навигации, и кнопка кабинета.
  *
@@ -74,6 +93,17 @@ test('каждая ссылка на маршрут приложения нес�
 
             // Новая вкладка уходит обычным переходом браузера.
             if (str_contains($tag, 'target="_blank"')) {
+                continue;
+            }
+
+            if (leadsOffsite($tag)) {
+                continue;
+            }
+
+            // Редактор изображений держит на странице приложение Vue во весь
+            // экран и живёт под собственным макетом: переход без перезагрузки
+            // оставил бы холст в памяти со слушателями окна.
+            if (str_contains($tag, "route('image-editor'")) {
                 continue;
             }
 

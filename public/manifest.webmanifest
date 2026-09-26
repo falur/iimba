@@ -1,0 +1,57 @@
+{
+    "id": "/",
+    "name": "ИИмба — агрегатор нейросетей",
+    "short_name": "ИИмба",
+    "description": "Чаты с языковыми моделями, генерация изображений и видео с оплатой в рублях с внутреннего баланса.",
+    "lang": "ru",
+    "dir": "ltr",
+    "start_url": "/app",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#f8fafc",
+    "theme_color": "#ffffff",
+    "icons": [
+        {
+            "src": "/icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/icons/icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "Чаты",
+            "short_name": "Чаты",
+            "url": "/chats"
+        },
+        {
+            "name": "Изображения",
+            "short_name": "Изображения",
+            "url": "/images"
+        },
+        {
+            "name": "Видео",
+            "short_name": "Видео",
+            "url": "/video"
+        }
+    ]
+}
