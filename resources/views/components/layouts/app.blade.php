@@ -1,7 +1,7 @@
 @props(['title' => null])
 
 @php($chatWorkspace = request()->routeIs('chats.*'))
-@php($mediaWorkspace = request()->routeIs('images.*', 'videos.*'))
+@php($mediaWorkspace = request()->routeIs('images.*', 'videos.*', 'audio.*'))
 {{-- Сеанс встроенного приложения Telegram: та же раскладка кабинета с четырьмя
      отличиями — мост Telegram, отступы от безопасной области его окна, без
      уведомления о файлах cookie, место которого занимает разметка самого
