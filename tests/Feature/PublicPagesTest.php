@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Livewire\Prices;
 use App\Models\ChatModel;
 use App\Models\User;
+use Livewire\Livewire;
 
 test('стартовая страница открыта гостю и ведёт ко входу', function (): void {
     $this->get(route('home'))
@@ -46,11 +48,10 @@ test('юридические документы доступны вошедше�
     $this->get(route('legal.terms'))->assertOk();
 });
 
-test('страница цен открыта гостю и показывает модели каталога', function (): void {
+test('каталог цен показывает модели', function (): void {
     ChatModel::factory()->create(['name' => 'Тестовая модель']);
 
-    $this->get(route('prices'))
-        ->assertOk()
+    Livewire::test(Prices::class)
         ->assertSeeText('Тестовая модель')
         ->assertSeeText('Переписки с языковыми моделями')
         ->assertSeeText('Изображения')
@@ -58,19 +59,17 @@ test('страница цен открыта гостю и показывает 
         ->assertSeeText('100,00 ₽');
 });
 
-test('страница цен показывает минимальную сумму пополнения из настроек', function (): void {
+test('каталог цен показывает минимальную сумму пополнения из настроек', function (): void {
     config(['billing.minimum_top_up_kopecks' => 250_00]);
 
-    $this->get(route('prices'))
-        ->assertOk()
+    Livewire::test(Prices::class)
         ->assertSeeText('250,00 ₽');
 });
 
-test('страница цен не показывает выключенную модель', function (): void {
+test('каталог цен не показывает выключенную модель', function (): void {
     ChatModel::factory()->inactive()->create(['name' => 'Выключенная модель']);
 
-    $this->get(route('prices'))
-        ->assertOk()
+    Livewire::test(Prices::class)
         ->assertDontSeeText('Выключенная модель');
 });
 
@@ -83,10 +82,10 @@ test('страница контактов открыта гостю и пока�
         ->assertSeeText('info@иимба.рф');
 });
 
-test('цены и контакты доступны вошедшему', function (): void {
+test('контакты доступны вошедшему, а старая страница цен отсутствует', function (): void {
     $this->actingAs(User::factory()->create());
 
-    $this->get(route('prices'))->assertOk();
+    $this->get('/prices')->assertNotFound();
     $this->get(route('contacts'))->assertOk();
 });
 

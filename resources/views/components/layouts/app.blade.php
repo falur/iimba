@@ -4,9 +4,8 @@
 @php($mediaWorkspace = request()->routeIs('images.*', 'videos.*'))
 {{-- Сеанс встроенного приложения Telegram: та же раскладка кабинета с четырьмя
      отличиями — мост Telegram, отступы от безопасной области его окна, без
-     подвала с юридическими ссылками и уведомления о файлах cookie, место
-     которых занимает разметка самого Telegram, и без кнопки установки:
-     приложением человеку служит сам Telegram. --}}
+     уведомления о файлах cookie, место которого занимает разметка самого
+     Telegram, и без кнопки установки: приложением человеку служит сам Telegram. --}}
 @php($miniApp = session()->get(\App\Support\MiniAppSession::FLAG_KEY) === true)
 
 <!DOCTYPE html>
@@ -65,18 +64,6 @@
         <main @class(['mx-auto w-full flex-1', 'min-h-0 max-w-[1600px]' => $chatWorkspace, 'max-w-6xl px-4 py-12 sm:py-16' => ! $chatWorkspace && ! $mediaWorkspace, 'max-w-[1536px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => $mediaWorkspace])>
             {{ $slot }}
         </main>
-
-        @unless ($chatWorkspace || $miniApp)
-        <footer class="border-t border-zinc-200 dark:border-zinc-700 px-4 py-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
-            <a href="{{ route('prices') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
-            <span class="mx-2">·</span>
-            <a href="{{ route('contacts') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
-            <span class="mx-2">·</span>
-            <a href="{{ route('legal.personal-data') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
-            <span class="mx-2">·</span>
-            <a href="{{ route('legal.terms') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
-        </footer>
-        @endunless
 
         @unless ($miniApp)
             <x-cookie-notice raised />

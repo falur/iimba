@@ -16,6 +16,10 @@
             <span class="text-sm text-zinc-500 dark:text-zinc-400">Тема</span>
             <x-theme-control />
         </div>
+        <div class="mt-1 flex flex-col border-t border-zinc-100 pt-1 dark:border-zinc-700">
+            <a href="{{ route('legal.personal-data') }}" wire:navigate class="rounded-lg px-2 py-1.5 text-sm text-zinc-600 hover:bg-indigo-50 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-indigo-300">Обработка персональных данных</a>
+            <a href="{{ route('legal.terms') }}" wire:navigate class="rounded-lg px-2 py-1.5 text-sm text-zinc-600 hover:bg-indigo-50 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-indigo-300">Условия использования</a>
+        </div>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <x-button class="w-full justify-start! rounded-lg! px-2! py-1.5! dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" type="submit" text="Выйти" icon="arrow-right-start-on-rectangle" flat color="zinc" sm />

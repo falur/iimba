@@ -112,11 +112,7 @@ test('первый ответ отложенной страницы приход
         ->assertSee(route('videos.index'), escape: false)
         ->assertDontSee(deferredSectionMarker($section));
 
-    // Раскладка чатов подвала не показывает: раздел занимает высоту экрана целиком.
-    if ($section !== 'чаты') {
-        $response->assertSee(route('legal.terms'), escape: false)
-            ->assertSee(route('contacts'), escape: false);
-    }
+    $response->assertDontSee('<footer', escape: false);
 })->with(['чаты', 'изображения', 'видео', 'журнал операций']);
 
 test('первый ответ отложенной страницы не ходит за данными раздела', function (string $section): void {

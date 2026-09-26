@@ -220,7 +220,7 @@ test('страницы объявляют отпечаток сборки, ко�
 
     $responses = [
         $this->actingAs(User::factory()->create())->get(route('app')),
-        $this->get(route('prices')),
+        $this->get(route('contacts')),
         $this->get(route('offline')),
         $this->get(route('telegram.entry')),
     ];

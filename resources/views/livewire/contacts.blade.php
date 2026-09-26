@@ -70,9 +70,5 @@
         </table>
     </div>
 
-    <p class="mt-10 text-sm text-zinc-500 dark:text-zinc-400">
-        Цены на услуги — на странице
-        <a href="{{ route('prices') }}" wire:navigate class="text-zinc-900 dark:text-zinc-100 underline underline-offset-2 hover:no-underline">цен</a>.
-    </p>
     </div>
 </div>

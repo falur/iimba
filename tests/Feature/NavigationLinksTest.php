@@ -121,7 +121,6 @@ test('ссылки публичной страницы доходят до ра�
 
     $addresses = [
         route('home'),
-        route('prices'),
         route('contacts'),
         route('legal.terms'),
         route('legal.personal-data'),
@@ -154,7 +153,7 @@ test('ссылки кабинета доходят до разметки с пе
         route('audio.index'),
         route('transactions'),
         route('profile.edit'),
-        route('prices'),
+        route('legal.personal-data'),
         route('legal.terms'),
     ];
 
@@ -171,6 +170,7 @@ test('ссылки кабинета доходят до разметки с пе
     // Раздел открывают и вкладка навигации, и кнопка кабинета, собранная
     // компонентом TallStackUI: атрибут обязан доходить до разметки и через неё.
     expect(count(renderedLinkTagsTo($html, route('chats.index'))))->toBeGreaterThan(1);
+    expect($html)->not->toContain('<footer');
 });
 
 test('постоянная навигация ведёт во все четыре раздела генерации', function (string $route): void {

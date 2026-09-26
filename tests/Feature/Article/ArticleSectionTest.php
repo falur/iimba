@@ -150,7 +150,7 @@ test('меню публичной части видно на обеих стра
         $this->get($url)
             ->assertOk()
             ->assertSeeText('Главная')
-            ->assertSeeText('Цены')
+            ->assertSeeText('Записки')
             ->assertSeeText('Контакты');
     }
 });

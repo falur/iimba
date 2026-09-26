@@ -41,8 +41,6 @@ test('прайс показывает цены аудио по видам до �
         'name' => 'Эффект проверки',
     ]);
 
-    $this->get(route('prices'))->assertOk();
-
     Livewire::test(Prices::class)
         ->assertSeeText('Аудио')
         ->assertSeeText('Голос проверки')

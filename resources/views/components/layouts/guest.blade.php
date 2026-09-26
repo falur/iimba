@@ -1,6 +1,6 @@
 @props(['title' => null, 'wide' => false])
 
-@php($landing = request()->routeIs('home', 'articles.*', 'prices', 'contacts', 'legal.*'))
+@php($landing = request()->routeIs('home', 'articles.*', 'contacts', 'legal.*'))
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -56,9 +56,9 @@
                         <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                         {{ config('app.name') }}
                     </a>
-                    @if (request()->routeIs('home', 'articles.*', 'prices', 'contacts', 'legal.*'))
+                    @if (request()->routeIs('home', 'articles.*', 'contacts', 'legal.*'))
                         <nav aria-label="Основная навигация" class="order-3 flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto">
-                            @foreach (['home' => 'Главная', 'articles.index' => 'Записки', 'prices' => 'Цены', 'contacts' => 'Контакты'] as $page => $label)
+                            @foreach (['home' => 'Главная', 'articles.index' => 'Записки', 'contacts' => 'Контакты'] as $page => $label)
                                 @php($current = request()->routeIs($page) || ($page === 'articles.index' && request()->routeIs('articles.show')))
                                 <a href="{{ route($page) }}" wire:navigate @if ($current) aria-current="page" @endif @class([
                                     'rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500',
@@ -88,8 +88,6 @@
         </main>
 
         <footer class="px-4 pb-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
-            <a href="{{ route('prices') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Цены</a>
-            <span class="mx-2">·</span>
             <a href="{{ route('contacts') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
             <span class="mx-2">·</span>
             <a href="{{ route('legal.personal-data') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>

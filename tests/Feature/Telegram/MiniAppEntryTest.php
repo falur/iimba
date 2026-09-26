@@ -268,6 +268,7 @@ test('раскладка сеанса приложения отличается 
     $this->get(route('app'))
         ->assertOk()
         ->assertSee('telegram-web-app.js', escape: false)
-        ->assertDontSee(route('legal.terms'), escape: false)
+        ->assertSee(route('legal.terms'), escape: false)
+        ->assertDontSee('<footer', escape: false)
         ->assertSee('--tg-safe-area-inset-bottom', escape: false);
 });

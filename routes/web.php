@@ -40,7 +40,6 @@ use App\Livewire\Image\Images;
 use App\Livewire\ImageEditor\ImageEditor;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
-use App\Livewire\Prices;
 use App\Livewire\Video\Videos;
 use Illuminate\Support\Facades\Route;
 
@@ -52,7 +51,6 @@ Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
 Route::get(uri: '/articles', action: Articles::class)->name('articles.index');
 Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)->name('articles.show');
 
-Route::get(uri: '/prices', action: Prices::class)->name('prices');
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
 
 // Одно из трёх входящих обращений извне. Подписи у уведомления нет, поэтому
