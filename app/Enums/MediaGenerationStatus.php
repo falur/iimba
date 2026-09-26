@@ -61,6 +61,20 @@ enum MediaGenerationStatus: string
     }
 
     /**
+     * Незавершённые статусы: ими запрос отбирает генерации, за которыми
+     * ещё нужно следить.
+     *
+     * @return array<int, self>
+     */
+    public static function pending(): array
+    {
+        return array_values(array_filter(
+            array: self::cases(),
+            callback: static fn (self $status): bool => $status->isPending(),
+        ));
+    }
+
+    /**
      * Можно ли отменить генерацию: после начала выполнения отмена недоступна.
      */
     public function isCancellable(): bool

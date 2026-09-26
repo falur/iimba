@@ -21,5 +21,7 @@ enum QueueName: string
 
     case Video = 'video';
 
+    case Audio = 'audio';
+
     case Chats = 'chats';
 }

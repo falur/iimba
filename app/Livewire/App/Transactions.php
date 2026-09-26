@@ -8,10 +8,12 @@ use App\Actions\Billing\ApplyPaymentState;
 use App\Enums\BalanceOperationType;
 use App\Enums\PaymentStatus;
 use App\Integrations\Contracts\PaymentProvider;
+use App\Models\AudioGeneration;
 use App\Models\ChatMessage;
 use App\Models\ImageGeneration;
 use App\Models\Payment;
 use App\Models\User;
+use App\Models\VideoGeneration;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
@@ -139,7 +141,12 @@ final class Transactions extends Component
             ->whereIn(column: 'type', values: array_filter(array: BalanceOperationType::cases(), callback: fn (BalanceOperationType $type): bool => $type->isVisibleToUser()))
             ->with(['subject' => function (Relation $subject): void {
                 if ($subject instanceof MorphTo) {
-                    $subject->morphWith([ChatMessage::class => ['chat'], ImageGeneration::class => []]);
+                    $subject->morphWith([
+                        ChatMessage::class => ['chat'],
+                        ImageGeneration::class => [],
+                        VideoGeneration::class => [],
+                        AudioGeneration::class => [],
+                    ]);
                 }
             }])
             ->orderByDesc('created_at')

@@ -9,6 +9,7 @@ use Illuminate\Config\Repository as Config;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Str;
+use XMLReader;
 
 /**
  * Временное хранение картинок записки. Вставленная в редакторе или загруженная
@@ -16,6 +17,14 @@ use Illuminate\Support\Str;
  * того же диска и медиатекой не учитывается: пока записки нет, прикреплять
  * файл не к чему. Временный адрес узнаётся по префиксу этого каталога — по нему
  * сохранение и находит в разметке файлы для переноса.
+ *
+ * Каталог один, а дверей в него несколько — приём картинки от AI-клиента,
+ * форма административной части и редактор полного текста, — поэтому правило
+ * приёма живёт здесь, рядом с самим каталогом, а не у одной из дверей: перечень
+ * допустимых типов, потолок размера, расширение, под которым тип сохраняется,
+ * и перечень форматов теми словами, которыми двери называют его пользователю.
+ * Из каталога файлы раздаются публично с медиа-домена, и тип, принятый одной
+ * дверью, но отвергаемый другой, делал бы запертой только одну из них.
  */
 final class ArticleAttachments
 {
@@ -25,10 +34,184 @@ final class ArticleAttachments
     /** Сколько живёт временная картинка, не дошедшая до сохранения записки. Часы. */
     public const int RETENTION_HOURS = 24;
 
+    /** Потолок размера принимаемой картинки. Байты. */
+    public const int MAX_BYTES = 10 * 1024 * 1024;
+
+    /**
+     * Допустимые типы картинок и расширения, под которыми они сохраняются.
+     * Перечень закрыт, но `image/svg+xml` в нём есть: SVG — обычный формат
+     * картинки, и схема в нём весит килобайты там, где растр весил бы
+     * мегабайты. Каталог раздаётся с медиа-домена, отделённого от домена
+     * приложения, поэтому разметка внутри картинки к сессии приложения
+     * доступа не имеет.
+     *
+     * @var array<string, string>
+     */
+    public const array ALLOWED_TYPES = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        'image/svg+xml' => 'svg',
+    ];
+
+    /**
+     * Тип векторной картинки. Он в перечне не одинок формой, но одинок тем,
+     * как определяется: про него отвечает корневой элемент разметки,
+     * а не утилита разбора содержимого.
+     */
+    private const string VECTOR_TYPE = 'image/svg+xml';
+
+    /**
+     * Допустимые форматы словами — теми же, которыми их называет пользователь.
+     * Перечень один, а называют его пять разных мест: две подсказки формы,
+     * уведомление редактора, отказ приёма и описание инструмента MCP. Строка
+     * строится из самого перечня, потому что разойтись им нельзя — расхождение
+     * здесь означает обещание, которого приём не выполняет.
+     */
+    public static function allowedFormats(): string
+    {
+        $formats = array_map(
+            static fn (string $type): string => Str::before(subject: Str::after(subject: $type, search: '/'), search: '+'),
+            array_keys(self::ALLOWED_TYPES),
+        );
+
+        $last = array_pop($formats);
+
+        return implode(separator: ', ', array: $formats).' и '.$last;
+    }
+
     public function __construct(
         private readonly FilesystemFactory $filesystem,
         private readonly Config $config,
     ) {}
+
+    /**
+     * Расширение, под которым картинка такого типа сохраняется. `null` — тип
+     * не из перечня: такую картинку каталог не принимает ни одной из дверей.
+     */
+    public function extensionFor(string $mediaType): ?string
+    {
+        return self::ALLOWED_TYPES[Str::lower($mediaType)] ?? null;
+    }
+
+    /**
+     * Тип картинки по её содержимому. Имя файла и заявленный клиентом тип
+     * ничего не подтверждают, поэтому тип читается из самих байтов.
+     * `null` — тип определить не удалось.
+     *
+     * Про вектор при этом отвечает не утилита разбора, а корневой элемент
+     * разметки: у SVG нет двоичной сигнатуры, и утилита ищет `<svg` в начале
+     * файла — отчего не узнаёт настоящую картинку с пустой строкой или
+     * комментарием впереди и зато называет картинкой любую разметку, где
+     * `<svg` просто встретился. Картинку же определяет корневой элемент,
+     * и спрашивается он ровно в этих двух случаях.
+     */
+    public function mediaTypeOf(string $contents): ?string
+    {
+        $type = $this->sniffedTypeOf($contents);
+
+        if ($type === null) {
+            return null;
+        }
+
+        if ($type !== self::VECTOR_TYPE && array_key_exists(key: $type, array: self::ALLOWED_TYPES)) {
+            return $type;
+        }
+
+        if ($this->hasSvgRootElement($contents)) {
+            return self::VECTOR_TYPE;
+        }
+
+        // Утилита разбора назвала вектор там, где корневого элемента `svg`
+        // нет: её ответ опровергнут, а своего у каталога нет — тип неизвестен.
+        return $type === self::VECTOR_TYPE ? null : $type;
+    }
+
+    /**
+     * Расширение, под которым сохраняется картинка с таким содержимым:
+     * тип читается из самих байтов, а не из имени файла и не из того, чем
+     * файл назвал браузер. `null` — содержимое картинкой не является
+     * или её формат каталог не принимает.
+     *
+     * Этим методом в каталог входят все двери: ответ на одни и те же байты
+     * у них один, какой бы дверью байты ни пришли.
+     */
+    public function extensionForContents(string $contents): ?string
+    {
+        $type = $this->mediaTypeOf($contents);
+
+        return $type === null ? null : $this->extensionFor($type);
+    }
+
+    /**
+     * Тип файла, каким его называет утилита разбора содержимого. Регистр
+     * приводится к нижнему: перечень типов записан в нижнем.
+     */
+    private function sniffedTypeOf(string $contents): ?string
+    {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+
+        if ($finfo === false) {
+            return null;
+        }
+
+        $type = finfo_buffer(finfo: $finfo, string: $contents);
+        finfo_close($finfo);
+
+        return is_string($type) ? Str::lower($type) : null;
+    }
+
+    /**
+     * Корневой элемент разметки — `svg`, то есть перед нами картинка.
+     *
+     * Разметка разбирается потоком и только до первого элемента: от документа
+     * нужно одно имя. Сеть разбору закрыта, подстановка сущностей
+     * не включается, вложенные элементы не смотрятся — `<svg>` внутри
+     * страницы картинкой её не делает.
+     *
+     * Оборванная разметка — корень `svg` есть, а закрывающих элементов нет —
+     * картинкой считается: имя корня прочитано раньше, чем разбор споткнулся.
+     * Это не упущение, а то же, что каталог делает с растром: у обрезанного
+     * PNG утилита разбора видит сигнатуру и называет его картинкой, хотя
+     * браузер такой файл тоже не нарисует. Каталог отвечает на вопрос
+     * «какого файл формата», а не «цел ли он», и вектору отвечает по тому же
+     * правилу, что растру. Ответить иначе значило бы разбирать документ
+     * целиком — до 10 МБ на каждую загрузку — и держать вектор строже растра.
+     */
+    private function hasSvgRootElement(string $contents): bool
+    {
+        if ($contents === '') {
+            return false;
+        }
+
+        $previous = libxml_use_internal_errors(true);
+
+        try {
+            $reader = XMLReader::XML(source: $contents, encoding: null, flags: LIBXML_NONET);
+
+            if (! $reader instanceof XMLReader) {
+                return false;
+            }
+
+            try {
+                while ($reader->read()) {
+                    if ($reader->nodeType !== XMLReader::ELEMENT) {
+                        continue;
+                    }
+
+                    return $reader->localName === 'svg';
+                }
+            } finally {
+                $reader->close();
+            }
+
+            return false;
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+    }
 
     /**
      * Положить картинку во временный каталог и вернуть её путь на диске.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Integrations\Fal;
 
+use App\Data\Provider\AudioModelCatalogData;
 use App\Data\Provider\ImageModelCatalogData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Data\Provider\MediaBillingEventsData;
@@ -12,7 +13,10 @@ use App\Data\Provider\MediaFileData;
 use App\Data\Provider\MediaGenerationRequestData;
 use App\Data\Provider\MediaModelPriceData;
 use App\Data\Provider\MediaParameterData;
+use App\Data\Provider\MediaPreparationResultData;
+use App\Data\Provider\MediaPreparationStepData;
 use App\Data\Provider\MediaResultData;
+use App\Data\Provider\MediaSourceFileData;
 use App\Data\Provider\MediaStatusData;
 use App\Data\Provider\MediaSubmissionData;
 use App\Data\Provider\VideoModelCatalogData;
@@ -51,6 +55,19 @@ final class FalMediaProvider implements MediaProvider
     /** Пауза перед повтором, когда провайдер её не назвал. Секунды. */
     private const int BILLING_EVENTS_RETRY_AFTER_SECONDS = 5;
 
+    /**
+     * След проверки содержимого в теле отказа. Провайдер называет её
+     * в разных полях и у разных моделей по-разному, но сам оборот
+     * `content_policy` присутствует во всех виденных ответах.
+     */
+    private const string CONTENT_POLICY_MARKER = 'content_policy';
+
+    /**
+     * Хранилище, в которое загружается исходный файл: провайдер держит
+     * несколько поколений и выбирает поколение параметром запроса.
+     */
+    private const string UPLOAD_STORAGE_TYPE = 'fal-cdn-v3';
+
     public function __construct(
         private readonly HttpFactory $http,
         private readonly Config $config,
@@ -58,6 +75,7 @@ final class FalMediaProvider implements MediaProvider
         private readonly LoggerInterface $logger,
         private readonly FalImageModelCatalog $imageCatalog,
         private readonly FalVideoModelCatalog $videoCatalog,
+        private readonly FalAudioModelCatalog $audioCatalog,
         private readonly UsdPrice $usdPrice,
     ) {}
 
@@ -147,6 +165,49 @@ final class FalMediaProvider implements MediaProvider
         );
     }
 
+    public function audioModelDescriptions(array $modelCodes): AudioModelCatalogData
+    {
+        $proxy = $this->proxy();
+
+        if ($proxy === null && $this->isProxyRequired()) {
+            $this->logger->error(message: 'Каталог моделей не запрошен: прокси к провайдеру не задан.', context: [
+                'reason' => MediaFailureReason::ProxyUnavailable->value,
+            ]);
+
+            return AudioModelCatalogData::unavailable();
+        }
+
+        $descriptions = [];
+        $missingModelCodes = [];
+        $unsupportedModelCodes = [];
+
+        foreach ($this->batchesOf($modelCodes) as $modelCodesBatch) {
+            $batch = $this->fetchBatch(proxy: $proxy, modelCodes: $modelCodesBatch);
+
+            if (! $batch instanceof FalCatalogBatch) {
+                return AudioModelCatalogData::unavailable();
+            }
+
+            $batchCatalog = $this->audioCatalog->fromItems(
+                items: $batch->items,
+                prices: $batch->prices,
+                modelCodes: $modelCodesBatch,
+            );
+
+            $descriptions = array_merge($descriptions, $batchCatalog->descriptions);
+            $missingModelCodes = array_merge($missingModelCodes, $batchCatalog->missingModelCodes);
+            $unsupportedModelCodes = array_merge($unsupportedModelCodes, $batchCatalog->unsupportedModelCodes);
+        }
+
+        $this->reportUnsupported($unsupportedModelCodes);
+
+        return AudioModelCatalogData::available(
+            descriptions: $descriptions,
+            missingModelCodes: $missingModelCodes,
+            unsupportedModelCodes: $unsupportedModelCodes,
+        );
+    }
+
     /**
      * Коды перечня порциями: за один запрос метаданных и цен провайдер
      * принимает ограниченное их число.
@@ -207,9 +268,39 @@ final class FalMediaProvider implements MediaProvider
             return MediaSubmissionData::failed(MediaFailureReason::ProxyUnavailable);
         }
 
+        $preparation = $request->preparation;
+        $prepared = null;
+
+        if ($preparation instanceof MediaPreparationStepData) {
+            $prepared = $this->prepare(request: $request, preparation: $preparation, proxy: $proxy);
+
+            if ($prepared instanceof MediaFailureReason) {
+                return MediaSubmissionData::failed($prepared);
+            }
+        }
+
+        $preparedValue = $prepared?->value;
+        $sourceFileUrl = null;
+
+        if ($request->uploadsSourceFile && $request->sourceFile instanceof MediaSourceFileData) {
+            $uploaded = $this->uploadSourceFile(sourceFile: $request->sourceFile, proxy: $proxy);
+
+            if ($uploaded instanceof MediaFailureReason) {
+                return MediaSubmissionData::failed($uploaded);
+            }
+
+            $sourceFileUrl = $uploaded;
+        }
+
         try {
-            $response = $this->request(proxy: $proxy, timeout: 'submit')
-                ->post(url: $this->queueEndpoint($request->modelCode), data: $this->submissionBody($request));
+            $response = $this->request(proxy: $proxy, timeout: 'submit')->post(
+                url: $this->queueEndpoint($request->modelCode),
+                data: $this->submissionBody(
+                    request: $request,
+                    preparedValue: $preparedValue,
+                    sourceFileUrl: $sourceFileUrl,
+                ),
+            );
         } catch (ConnectionException $exception) {
             $reason = $this->connectionFailureReason($exception);
 
@@ -221,12 +312,15 @@ final class FalMediaProvider implements MediaProvider
         }
 
         if ($response->failed()) {
+            $reason = $this->responseFailureReason($response);
+
             $this->logger->error(message: 'Провайдер отказал в постановке генерации в очередь.', context: [
-                'reason' => MediaFailureReason::ProviderError->value,
+                'reason' => $reason->value,
                 'status' => $response->status(),
+                'model_code' => $request->modelCode,
             ]);
 
-            return MediaSubmissionData::failed(MediaFailureReason::ProviderError);
+            return MediaSubmissionData::failed($reason);
         }
 
         $requestId = $this->stringOf(payload: $response->json(), key: 'request_id');
@@ -234,12 +328,256 @@ final class FalMediaProvider implements MediaProvider
         if ($requestId === null) {
             $this->logger->error(message: 'Провайдер не вернул идентификатор запроса генерации.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
+                'model_code' => $request->modelCode,
             ]);
 
             return MediaSubmissionData::failed(MediaFailureReason::ProviderError);
         }
 
-        return MediaSubmissionData::submitted($requestId);
+        return MediaSubmissionData::submitted(
+            requestId: $requestId,
+            preparationRequestId: $prepared?->requestId,
+        );
+    }
+
+    /**
+     * Загрузить исходный файл в хранилище провайдера и вернуть выданный им
+     * адрес. Так файл получают модели, не принимающие содержимое ссылкой
+     * `data:`: у одних поле объявлено адресом с пределом длины, в который
+     * содержимое не помещается, другие читают файл сетевым запросом
+     * и такой ссылки не понимают вовсе.
+     *
+     * Загрузка идёт в два обращения, как её делают клиенты провайдера:
+     * первое просит адрес и получает вместе с ним будущий адрес файла,
+     * второе кладёт по нему содержимое. Второе обращение идёт без ключа —
+     * выданный адрес подписан сам, — но через тот же прокси.
+     *
+     * Наружу уходят содержимое и тип файла. Имя собирается из типа: имени
+     * файла пользователя и адреса своего хранилища провайдер не получает
+     * и здесь.
+     */
+    private function uploadSourceFile(MediaSourceFileData $sourceFile, ?string $proxy): string|MediaFailureReason
+    {
+        try {
+            $response = $this->request(proxy: $proxy, timeout: 'submit')->post(
+                url: $this->uploadEndpoint(),
+                data: [
+                    'content_type' => $sourceFile->mimeType,
+                    'file_name' => $this->uploadFileName($sourceFile->mimeType),
+                ],
+            );
+        } catch (ConnectionException $exception) {
+            $reason = $this->connectionFailureReason($exception);
+
+            $this->logger->error(message: 'Загрузка исходного файла в хранилище провайдера не начата.', context: [
+                'reason' => $reason->value,
+            ]);
+
+            return $reason;
+        }
+
+        if ($response->failed()) {
+            $this->logger->error(message: 'Провайдер отказал в загрузке исходного файла.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+                'status' => $response->status(),
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        $payload = $response->json();
+        $uploadUrl = $this->stringOf(payload: $payload, key: 'upload_url');
+        $fileUrl = $this->stringOf(payload: $payload, key: 'file_url');
+
+        if ($uploadUrl === null || $fileUrl === null) {
+            $this->logger->error(message: 'Провайдер не вернул адресов загрузки исходного файла.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        $sent = $this->putSourceFile(uploadUrl: $uploadUrl, sourceFile: $sourceFile, proxy: $proxy);
+
+        return $sent instanceof MediaFailureReason ? $sent : $fileUrl;
+    }
+
+    /**
+     * Положить содержимое по выданному адресу. Ключ провайдера здесь
+     * не нужен: адрес подписан и живёт недолго.
+     */
+    private function putSourceFile(
+        string $uploadUrl,
+        MediaSourceFileData $sourceFile,
+        ?string $proxy,
+    ): ?MediaFailureReason {
+        $request = $this->http
+            ->timeout($this->config->integer('fal.timeouts.upload'))
+            ->withBody(content: $sourceFile->contents, contentType: $sourceFile->mimeType);
+
+        try {
+            $response = ($proxy === null ? $request : $request->withOptions(['proxy' => $proxy]))->put($uploadUrl);
+        } catch (ConnectionException $exception) {
+            $reason = $this->connectionFailureReason($exception);
+
+            $this->logger->error(message: 'Исходный файл не загружен в хранилище провайдера.', context: [
+                'reason' => $reason->value,
+            ]);
+
+            return $reason;
+        }
+
+        if ($response->failed()) {
+            $this->logger->error(message: 'Хранилище провайдера не приняло исходный файл.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+                'status' => $response->status(),
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        return null;
+    }
+
+    /**
+     * Имя загружаемого файла: слово без смысла и расширение по типу
+     * содержимого. Имени, которое дал файлу пользователь, провайдер
+     * не получает, а расширение нужно — часть моделей узнаёт формат
+     * записи по нему.
+     */
+    private function uploadFileName(string $mimeType): string
+    {
+        $extension = match ($mimeType) {
+            'audio/mpeg', 'audio/mp3' => 'mp3',
+            'audio/wav', 'audio/wave', 'audio/x-wav' => 'wav',
+            'audio/mp4', 'audio/m4a', 'audio/x-m4a' => 'm4a',
+            'audio/ogg', 'application/ogg' => 'ogg',
+            'video/mp4' => 'mp4',
+            'video/webm' => 'webm',
+            'image/png' => 'png',
+            'image/jpeg' => 'jpg',
+            'image/webp' => 'webp',
+            default => 'bin',
+        };
+
+        return 'source.'.$extension;
+    }
+
+    /**
+     * Выполнить подготовительную ступень и вернуть её результат — значение,
+     * которое подставляется в основной запрос, вместе с идентификатором её
+     * запроса. Ступень ставится в ту же очередь провайдера и дожидается
+     * готовности здесь же: обе ступени принадлежат одной генерации,
+     * и промежуточный файл приложением не хранится.
+     *
+     * Идентификатор ступени наружу нужен: провайдер выставляет за неё
+     * отдельный счёт, и без него сверка увидела бы только половину
+     * фактической себестоимости генерации.
+     *
+     * Ожидание ограничено сроком из настроек: не дождавшись, слой отвечает
+     * отказом, а не оставляет задачу запуска умирать на нём. Отказ ступени
+     * означает отказ всего запроса — второго обращения не происходит.
+     */
+    private function prepare(
+        MediaGenerationRequestData $request,
+        MediaPreparationStepData $preparation,
+        ?string $proxy,
+    ): MediaPreparationResultData|MediaFailureReason {
+        $sourceFile = $request->sourceFile;
+
+        if (! $sourceFile instanceof MediaSourceFileData) {
+            $this->logger->error(message: 'Подготовительная ступень не выполнена: исходный файл не передан.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        try {
+            $response = $this->request(proxy: $proxy, timeout: 'submit')->post(
+                url: $this->queueEndpoint($preparation->modelCode),
+                data: [$preparation->sourceFileField->value => $this->dataUri($sourceFile)],
+            );
+        } catch (ConnectionException $exception) {
+            $reason = $this->connectionFailureReason($exception);
+
+            $this->logger->error(message: 'Подготовительная ступень не поставлена в очередь.', context: [
+                'reason' => $reason->value,
+            ]);
+
+            return $reason;
+        }
+
+        if ($response->failed()) {
+            $this->logger->error(message: 'Провайдер отказал в постановке подготовительной ступени.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+                'status' => $response->status(),
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        $requestId = $this->stringOf(payload: $response->json(), key: 'request_id');
+
+        if ($requestId === null) {
+            $this->logger->error(message: 'Провайдер не вернул идентификатор подготовительной ступени.', context: [
+                'reason' => MediaFailureReason::ProviderError->value,
+            ]);
+
+            return MediaFailureReason::ProviderError;
+        }
+
+        $awaited = $this->awaitPreparation(modelCode: $preparation->modelCode, requestId: $requestId);
+
+        if ($awaited instanceof MediaFailureReason) {
+            return $awaited;
+        }
+
+        $result = $this->requestResult(modelCode: $preparation->modelCode, requestId: $requestId);
+        $file = $result->files[0] ?? null;
+
+        if (! $result->isCompleted || ! $file instanceof MediaFileData) {
+            $this->logger->error(message: 'Подготовительная ступень не вернула результата.', context: [
+                'reason' => ($result->failureReason ?? MediaFailureReason::ProviderError)->value,
+            ]);
+
+            return $result->failureReason ?? MediaFailureReason::ProviderError;
+        }
+
+        return new MediaPreparationResultData(value: $file->url, requestId: $requestId);
+    }
+
+    /**
+     * Дождаться готовности подготовительной ступени. Отказ провайдера
+     * и истёкший срок ожидания одинаково останавливают запрос: генерация
+     * завершится отказом с полным возвратом удержания.
+     */
+    private function awaitPreparation(string $modelCode, string $requestId): ?MediaFailureReason
+    {
+        $interval = max(1, $this->config->integer('fal.preparation.interval'));
+        $deadline = now()->addSeconds(max($interval, $this->config->integer('fal.preparation.timeout')));
+
+        while (true) {
+            $status = $this->requestStatus(modelCode: $modelCode, requestId: $requestId);
+
+            if (! $status->isKnown) {
+                return $status->failureReason ?? MediaFailureReason::ProviderError;
+            }
+
+            if ($status->status?->isCompleted() === true) {
+                return null;
+            }
+
+            if (now()->addSeconds($interval)->greaterThan($deadline)) {
+                $this->logger->error(message: 'Подготовительная ступень не завершилась за отведённый срок.', context: [
+                    'reason' => MediaFailureReason::Timeout->value,
+                ]);
+
+                return MediaFailureReason::Timeout;
+            }
+
+            Sleep::sleep($interval);
+        }
     }
 
     public function requestStatus(string $modelCode, string $requestId): MediaStatusData
@@ -269,12 +607,16 @@ final class FalMediaProvider implements MediaProvider
         }
 
         if ($response->failed()) {
+            $reason = $this->responseFailureReason($response);
+
             $this->logger->error(message: 'Провайдер ответил ошибкой на опрос статуса генерации.', context: [
-                'reason' => MediaFailureReason::ProviderError->value,
+                'reason' => $reason->value,
                 'status' => $response->status(),
+                'model_code' => $modelCode,
+                'request_id' => $requestId,
             ]);
 
-            return MediaStatusData::failed(MediaFailureReason::ProviderError);
+            return MediaStatusData::failed($reason);
         }
 
         $status = $this->statusOf($this->stringOf(payload: $response->json(), key: 'status'));
@@ -282,6 +624,8 @@ final class FalMediaProvider implements MediaProvider
         if (! $status instanceof MediaRequestStatus) {
             $this->logger->error(message: 'Провайдер вернул неизвестное состояние запроса генерации.', context: [
                 'reason' => MediaFailureReason::ProviderError->value,
+                'model_code' => $modelCode,
+                'request_id' => $requestId,
             ]);
 
             return MediaStatusData::failed(MediaFailureReason::ProviderError);
@@ -317,28 +661,41 @@ final class FalMediaProvider implements MediaProvider
         }
 
         if ($response->failed()) {
+            $reason = $this->responseFailureReason($response);
+
             $this->logger->error(message: 'Провайдер ответил ошибкой на запрос результата генерации.', context: [
-                'reason' => MediaFailureReason::ProviderError->value,
+                'reason' => $reason->value,
                 'status' => $response->status(),
+                'model_code' => $modelCode,
+                'request_id' => $requestId,
             ]);
 
-            return MediaResultData::failed(MediaFailureReason::ProviderError);
+            return MediaResultData::failed($reason);
         }
 
-        $files = $this->filesOf($response->json());
+        $payload = $response->json();
+        $files = $this->filesOf($payload);
 
-        if ($files === []) {
-            $this->logger->error(message: 'Провайдер вернул результат генерации без файлов.', context: [
-                'reason' => MediaFailureReason::ProviderError->value,
-            ]);
-
-            return MediaResultData::failed(MediaFailureReason::ProviderError);
+        if ($files !== []) {
+            return MediaResultData::completed($files);
         }
 
-        return MediaResultData::completed($files);
+        $text = $this->textOf($payload);
+
+        if ($text !== null) {
+            return MediaResultData::completedWithText($text);
+        }
+
+        $this->logger->error(message: 'Провайдер вернул результат генерации без файлов и без текста.', context: [
+            'reason' => MediaFailureReason::ProviderError->value,
+            'model_code' => $modelCode,
+            'request_id' => $requestId,
+        ]);
+
+        return MediaResultData::failed(MediaFailureReason::ProviderError);
     }
 
-    public function downloadFile(string $url): MediaDownloadData
+    public function downloadFile(string $url, ?int $timeoutSeconds = null): MediaDownloadData
     {
         $proxy = $this->proxy();
 
@@ -356,7 +713,9 @@ final class FalMediaProvider implements MediaProvider
             return MediaDownloadData::failed(MediaFailureReason::ProviderError);
         }
 
-        $request = $this->http->timeout($this->config->integer('fal.timeouts.download'))->sink($path);
+        $request = $this->http
+            ->timeout($timeoutSeconds ?? $this->config->integer('fal.timeouts.download'))
+            ->sink($path);
 
         try {
             $response = ($proxy === null ? $request : $request->withOptions(['proxy' => $proxy]))->get($url);
@@ -749,31 +1108,104 @@ final class FalMediaProvider implements MediaProvider
     /**
      * Тело запроса генерации. Наружу уходят промпт, выбранные значения
      * параметров и содержимое исходного файла — ничего, что связывало бы
-     * запрос с пользователем.
+     * запрос с пользователем. Загруженный в хранилище провайдера файл
+     * приходит сюда своим адресом и подставляется вместо содержимого.
      *
      * @return array<string, mixed>
      */
-    private function submissionBody(MediaGenerationRequestData $request): array
-    {
-        $body = ['prompt' => $request->prompt];
+    private function submissionBody(
+        MediaGenerationRequestData $request,
+        ?string $preparedValue = null,
+        ?string $sourceFileUrl = null,
+    ): array {
+        $body = $request->prompt === ''
+            ? []
+            : $this->assigned(body: [], path: $request->promptField, value: $request->prompt);
 
         foreach ($request->parameters as $parameter) {
-            $body[$parameter->name] = $this->parameterValue($parameter);
+            $body = $this->assigned(
+                body: $body,
+                path: $parameter->name,
+                value: $this->parameterValue($parameter),
+            );
+        }
+
+        $preparation = $request->preparation;
+
+        if ($preparation instanceof MediaPreparationStepData) {
+            return $preparedValue === null
+                ? $body
+                : $this->assigned(body: $body, path: $preparation->resultField, value: $preparedValue);
         }
 
         if ($request->sourceFile !== null) {
-            $dataUri = sprintf(
-                'data:%s;base64,%s',
-                $request->sourceFile->mimeType,
-                base64_encode($request->sourceFile->contents),
-            );
-
             $field = $request->sourceFileField ?? MediaSourceFileField::ImageUrl;
+            $value = $sourceFileUrl ?? $this->dataUri($request->sourceFile);
 
-            $body[$field->value] = $field->isList() ? [$dataUri] : $dataUri;
+            $body[$field->value] = $field->isList() ? [$value] : $value;
         }
 
         return $body;
+    }
+
+    /**
+     * Содержимое исходного файла строкой запроса. Наружу уходит только оно:
+     * ни имени файла, ни адреса хранилища провайдер не получает.
+     */
+    private function dataUri(MediaSourceFileData $sourceFile): string
+    {
+        return sprintf('data:%s;base64,%s', $sourceFile->mimeType, base64_encode($sourceFile->contents));
+    }
+
+    /**
+     * Тело запроса с назначенным значением. Имя поля бывает путём с точкой:
+     * часть значений провайдер принимает вложенным объектом, и путь
+     * раскладывается в него при сборке.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function assigned(array $body, string $path, mixed $value): array
+    {
+        $segments = explode(separator: '.', string: $path);
+        $field = array_shift($segments);
+
+        if ($segments === []) {
+            $body[$field] = $value;
+
+            return $body;
+        }
+
+        $body[$field] = $this->assigned(
+            body: $this->nestedObjectAt(body: $body, field: $field),
+            path: implode(separator: '.', array: $segments),
+            value: $value,
+        );
+
+        return $body;
+    }
+
+    /**
+     * Уже собранный вложенный объект этого поля. Числовых ключей в теле
+     * запроса не бывает: имя поля провайдера — всегда строка.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function nestedObjectAt(array $body, string $field): array
+    {
+        $existing = $body[$field] ?? null;
+        $nested = [];
+
+        if (is_array($existing)) {
+            foreach ($existing as $key => $item) {
+                if (is_string($key)) {
+                    $nested[$key] = $item;
+                }
+            }
+        }
+
+        return $nested;
     }
 
     /**
@@ -788,8 +1220,24 @@ final class FalMediaProvider implements MediaProvider
             MediaParameterForm::Text => $parameter->value,
             MediaParameterForm::Number => (int) $parameter->value,
             MediaParameterForm::Flag => $parameter->value === 'true',
+            MediaParameterForm::ListOfText => $this->listValue($parameter->value),
             MediaParameterForm::Auto => $this->guessedParameterValue($parameter->value),
         };
+    }
+
+    /**
+     * Список строк из значения, перечисляющего элементы через запятую.
+     * Пробелы вокруг элементов провайдеру не нужны, а пустых элементов
+     * в перечне не бывает.
+     *
+     * @return array<int, string>
+     */
+    private function listValue(string $value): array
+    {
+        return array_values(array_filter(
+            array: array_map(callback: trim(...), array: explode(separator: ',', string: $value)),
+            callback: static fn (string $item): bool => $item !== '',
+        ));
     }
 
     /**
@@ -813,8 +1261,9 @@ final class FalMediaProvider implements MediaProvider
      * Файлы результата. Размера и длительности провайдера здесь нет: он отдаёт
      * их не от каждой модели и не обязан совпадать с заказанным, поэтому
      * величины, входящие в цену, домен берёт сам. Модели изображений отдают
-     * список под ключом `images`, модели видео — единственный ролик под ключом
-     * `video`, поэтому читаются оба.
+     * список под ключом `images`, модели видео и аудио — единственный файл
+     * своим ключом, а разделение записи на дорожки — по файлу на каждый
+     * из своих ключей; читаются все три вида ответа.
      *
      * @return array<int, MediaFileData>
      */
@@ -827,8 +1276,11 @@ final class FalMediaProvider implements MediaProvider
         $items = $payload['images'] ?? null;
 
         if (! is_array($items)) {
-            $single = $payload['video'] ?? null;
-            $items = is_array($single) ? [$single] : [];
+            $items = $this->singleFileOf($payload);
+        }
+
+        if ($items === []) {
+            return $this->namedFilesOf($payload);
         }
 
         $files = [];
@@ -848,6 +1300,86 @@ final class FalMediaProvider implements MediaProvider
         }
 
         return $files;
+    }
+
+    /**
+     * Файлы, названные собственными ключами ответа: так приходят дорожки
+     * разделённой записи. Имя уходит наверх вместе с адресом — по нему
+     * пользователь и узнаёт, что перед ним.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return array<int, MediaFileData>
+     */
+    private function namedFilesOf(array $payload): array
+    {
+        $files = [];
+
+        foreach ($payload as $name => $item) {
+            if (! is_string($name) || ! is_array($item)) {
+                continue;
+            }
+
+            $url = $item['url'] ?? null;
+
+            if (is_string($url) && $url !== '') {
+                $files[] = new MediaFileData(url: $url, name: $name);
+            }
+        }
+
+        return $files;
+    }
+
+    /**
+     * Текст результата. Им отвечают модели расшифровки речи: файла у такого
+     * ответа нет. Дальше сплошного текста ответ не разбирается — разбивку
+     * по говорящим, таймкоды и отметки звуковых событий часть моделей шлёт
+     * рядом, и они остаются формой конкретной модели, а не частью контракта.
+     *
+     * Ключ у текста зависит от модели, и `output` читается после остальных:
+     * так называет расшифровку часть моделей, а у прочих под этим ключом
+     * лежит что угодно.
+     */
+    private function textOf(mixed $payload): ?string
+    {
+        if (! is_array($payload)) {
+            return null;
+        }
+
+        foreach (['text', 'transcript', 'transcription', 'output'] as $key) {
+            $value = $payload[$key] ?? null;
+
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Файл результата, названный своим ключом. Ролик и звук приходят
+     * одиночной записью, и ключ у неё зависит от модели; часть моделей
+     * отдаёт прямо адрес строкой, а часть — список записей под тем же
+     * ключом, хотя просили один файл.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return array<int, mixed>
+     */
+    private function singleFileOf(array $payload): array
+    {
+        foreach (['video', 'audio', 'audio_file', 'audio_url', 'speaker_embedding'] as $key) {
+            $single = $payload[$key] ?? null;
+
+            if (is_array($single)) {
+                return array_is_list($single) ? $single : [$single];
+            }
+
+            if (is_string($single) && $single !== '') {
+                return [['url' => $single]];
+            }
+        }
+
+        return [];
     }
 
     /**
@@ -963,6 +1495,18 @@ final class FalMediaProvider implements MediaProvider
             .implode(separator: '&', array: $query);
     }
 
+    /**
+     * Адрес начала загрузки в хранилище провайдера. Поколение хранилища
+     * провайдер выбирает параметром запроса.
+     */
+    private function uploadEndpoint(): string
+    {
+        return rtrim(string: $this->config->string('fal.storage_url'), characters: '/')
+            .'/'
+            .ltrim(string: $this->config->string('fal.paths.upload'), characters: '/')
+            .'?storage_type='.self::UPLOAD_STORAGE_TYPE;
+    }
+
     private function queueEndpoint(string $modelCode): string
     {
         return rtrim(string: $this->config->string('fal.queue_url'), characters: '/')
@@ -1000,6 +1544,20 @@ final class FalMediaProvider implements MediaProvider
         $value = $payload[$key] ?? null;
 
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * Причина отказа по ответу провайдера. Отказ проверки содержимого стоит
+     * отдельно от прочих: повтор его не исправит, пока пользователь
+     * не изменит текст запроса, и сказать ему об этом общей формулировкой
+     * нельзя. Ищется он по телу ответа целиком: поле, в котором провайдер
+     * называет причину, у разных моделей своё, а сам оборот один.
+     */
+    private function responseFailureReason(Response $response): MediaFailureReason
+    {
+        return str_contains(haystack: mb_strtolower($response->body()), needle: self::CONTENT_POLICY_MARKER)
+            ? MediaFailureReason::ContentRejected
+            : MediaFailureReason::ProviderError;
     }
 
     /**

@@ -27,7 +27,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * Задача выполнения: отправляет запрос провайдеру, сохраняет идентификатор
  * запроса и ставит задачу опроса. Запись читается по идентификатору и берётся
  * под блокировкой — генерация, отменённая до старта, запроса провайдеру
- * не отправляет, а исчезнувшая завершает задачу молча.
+ * не отправляет, а исчезнувшая завершает задачу молча. Генерация, удержание
+ * под которую уже снято по истечении срока, провайдеру тоже не уходит:
+ * платить за работу, которую пользователю не выставить, незачем.
  */
 final class RunImageGeneration
 {
@@ -51,6 +53,15 @@ final class RunImageGeneration
         $generation = $this->take($generationId);
 
         if (! $generation instanceof ImageGeneration) {
+            return;
+        }
+
+        if ($generation->hasReleasedHold()) {
+            $this->failImageGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::HoldExpired,
+            );
+
             return;
         }
 
@@ -165,6 +176,7 @@ final class RunImageGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

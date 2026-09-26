@@ -21,6 +21,9 @@ enum MediaGenerationFailureReason: string
     /** Провайдер отказал в постановке в очередь или сообщил об ошибке выполнения. */
     case ProviderError = 'provider_error';
 
+    /** Провайдер не пропустил текст запроса через свою проверку содержимого. */
+    case ContentRejected = 'content_rejected';
+
     /** Готовый результат не скачался. */
     case DownloadFailed = 'download_failed';
 
@@ -36,6 +39,7 @@ enum MediaGenerationFailureReason: string
             self::ProxyUnavailable => 'Сервис генерации временно недоступен',
             self::Timeout => 'Провайдер не ответил вовремя',
             self::ProviderError => 'Провайдер не выполнил генерацию',
+            self::ContentRejected => 'Провайдер не принял текст запроса: попробуйте переписать его другими словами или по-английски',
             self::DownloadFailed => 'Результат не удалось сохранить',
             self::HoldExpired => 'Генерация не завершилась за отведённое время',
         };

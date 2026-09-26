@@ -21,6 +21,13 @@ enum MediaFailureReason: string
     case ProviderError = 'provider_error';
 
     /**
+     * Провайдер отказался выполнять запрос, сославшись на свою проверку
+     * содержимого. От прочих отказов он отличается тем, что повтор
+     * не поможет: пока текст запроса не изменится, ответ будет тем же.
+     */
+    case ContentRejected = 'content_rejected';
+
+    /**
      * Сбой связи, а не ответ провайдера: до провайдера не достучались,
      * и о судьбе его работы такой исход не говорит ничего. Уже принятый
      * провайдером запрос продолжает выполняться, поэтому шаг обработки
@@ -30,7 +37,7 @@ enum MediaFailureReason: string
     {
         return match ($this) {
             self::ProxyUnavailable, self::Timeout => true,
-            self::ProviderError => false,
+            self::ProviderError, self::ContentRejected => false,
         };
     }
 }

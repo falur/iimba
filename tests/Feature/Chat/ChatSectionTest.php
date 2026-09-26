@@ -48,8 +48,11 @@ test('чужой чат не открывается', function (): void {
 
     $this->actingAs($user);
 
-    // Раздел отложен, поэтому владельца проверяет догрузка, а не первый ответ.
-    loadDeferredPage(route('chats.show', ['chat' => $foreign->getKey()]))->assertNotFound();
+    // Раздел отложен, поэтому владельца проверяет маршрут: отказ из догрузки
+    // пришёл бы уже пустым скелетоном, а не страницей «не найдено».
+    $this->get(route('chats.show', ['chat' => $foreign->getKey()]))
+        ->assertNotFound()
+        ->assertDontSee('Страница загружается');
 });
 
 test('создание чата открывает выбор доступных моделей с ценами за 1000 токенов', function (): void {

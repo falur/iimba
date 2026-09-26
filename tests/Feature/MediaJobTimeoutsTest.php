@@ -6,6 +6,8 @@ use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Video\PollVideoGeneration;
 use App\Actions\Video\RunVideoGeneration;
+use App\Data\System\QueueJobTimingData;
+use App\Support\QueueJobTimings;
 use Illuminate\Support\Facades\Config;
 use Lorisleiva\Actions\Decorators\JobDecorator;
 
@@ -36,12 +38,14 @@ test('задача запуска живёт дольше таймаута по�
 ]);
 
 test('очередь возвращает задачу в работу позже, чем истекает срок самой долгой задачи', function (): void {
-    $longestJob = max(
-        jobTimeoutOf(PollImageGeneration::class),
-        jobTimeoutOf(PollVideoGeneration::class),
-        jobTimeoutOf(RunImageGeneration::class),
-        jobTimeoutOf(RunVideoGeneration::class),
+    // Перечень задач берётся из каталога действий: набранный руками, он пропустил
+    // бы следующую добавленную задачу молча — ровно так самая долгая задача
+    // приложения однажды и осталась вне сверки.
+    $timeouts = array_map(
+        callback: static fn (QueueJobTimingData $job): int => $job->timeoutSeconds ?? 0,
+        array: app(QueueJobTimings::class)->all(),
     );
 
-    expect(Config::integer('queue.connections.redis.retry_after'))->toBeGreaterThan($longestJob);
+    expect($timeouts)->not->toBeEmpty()
+        ->and(Config::integer('queue.connections.redis.retry_after'))->toBeGreaterThan(max($timeouts));
 });

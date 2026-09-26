@@ -8,6 +8,7 @@ use App\Data\Billing\ChargeReconciliationResultData;
 use App\Data\Provider\MediaBillingEventData;
 use App\Enums\QueueName;
 use App\Integrations\Contracts\MediaProvider;
+use App\Models\AudioGeneration;
 use App\Models\ImageGeneration;
 use App\Models\VideoGeneration;
 use App\Support\MediaPricing;
@@ -28,11 +29,11 @@ use Psr\Log\LoggerInterface;
  * завершения запроса, поэтому сверка идёт с лагом и уточняет уже сделанное
  * списание — недостачу дописывает, переплату возвращает.
  *
- * Сверка одна на оба домена fal: счёт провайдера не различает, чем была
+ * Сверка одна на все домены fal: счёт провайдера не различает, чем была
  * генерация, и делить обход по доменам значило бы дважды ходить за одним и тем
- * же ответом. Кандидаты собираются из генераций изображений и видео, счёт
- * запрашивается одним проходом за общий период, а уточняются списания по одним
- * и тем же правилам.
+ * же ответом. Кандидаты собираются из генераций изображений, видео и аудио,
+ * счёт запрашивается одним проходом за общий период, а уточняются списания
+ * по одним и тем же правилам.
  *
  * Счёт запрашивается за период целиком, а не по каждому запросу отдельно:
  * провайдер ограничивает частоту обращений, и поштучный запрос упирался бы
@@ -87,22 +88,25 @@ final class ReconcileMediaCharges implements ShouldBeUnique
     }
 
     /**
-     * Генерации обоих доменов, ждущие сверки, свежие снизу: счёт запрашивается
+     * Генерации всех доменов, ждущие сверки, свежие снизу: счёт запрашивается
      * от самой ранней из них, поэтому порядок общий, а не по домену.
      *
-     * @return array<int, ImageGeneration|VideoGeneration>
+     * @return array<int, AudioGeneration|ImageGeneration|VideoGeneration>
      */
     private function candidates(): array
     {
         $candidates = array_merge(
             $this->awaitingReconciliation(ImageGeneration::query()->withTrashed())->get()->all(),
             $this->awaitingReconciliation(VideoGeneration::query()->withTrashed())->get()->all(),
+            $this->awaitingReconciliation(AudioGeneration::query()->withTrashed())->get()->all(),
         );
 
         usort(
             array: $candidates,
-            callback: static fn (ImageGeneration|VideoGeneration $first, ImageGeneration|VideoGeneration $second): int => ($first->finished_at?->getTimestamp() ?? 0)
-                <=> ($second->finished_at?->getTimestamp() ?? 0),
+            callback: static fn (
+                AudioGeneration|ImageGeneration|VideoGeneration $first,
+                AudioGeneration|ImageGeneration|VideoGeneration $second,
+            ): int => ($first->finished_at?->getTimestamp() ?? 0) <=> ($second->finished_at?->getTimestamp() ?? 0),
         );
 
         return $candidates;
@@ -168,7 +172,7 @@ final class ReconcileMediaCharges implements ShouldBeUnique
      * остаётся несверенной и попадает в следующий прогон, пока не выйдет
      * за предельный возраст.
      *
-     * @param  array<int, ImageGeneration|VideoGeneration>  $candidates
+     * @param  array<int, AudioGeneration|ImageGeneration|VideoGeneration>  $candidates
      * @param  array<string, int>  $costs
      */
     private function applyTo(array $candidates, array $costs): ChargeReconciliationResultData
@@ -179,8 +183,10 @@ final class ReconcileMediaCharges implements ShouldBeUnique
         $differenceAmount = 0;
 
         foreach ($candidates as $generation) {
-            $requestId = $generation->provider_request_id;
-            $costThousandths = $requestId === null ? null : ($costs[$requestId] ?? null);
+            $costThousandths = $this->costOf(
+                requestIds: $generation->reconciliationRequestIds(),
+                costs: $costs,
+            );
 
             if ($costThousandths === null) {
                 continue;
@@ -217,11 +223,44 @@ final class ReconcileMediaCharges implements ShouldBeUnique
     }
 
     /**
+     * Фактическая себестоимость генерации в тысячных долях копейки: сумма
+     * счетов по всем её обращениям к провайдеру. У двухступенчатой озвучки
+     * их два, и учитывать нужно оба — пользователь заплатил за обе ступени.
+     *
+     * Недостающий счёт хотя бы по одному обращению оставляет генерацию
+     * несверенной: уточнить списание по половине счёта значило бы вернуть
+     * пользователю деньги, которые провайдеру уже заплачены.
+     *
+     * @param  array<int, string>  $requestIds
+     * @param  array<string, int>  $costs
+     */
+    private function costOf(array $requestIds, array $costs): ?int
+    {
+        if ($requestIds === []) {
+            return null;
+        }
+
+        $total = 0;
+
+        foreach ($requestIds as $requestId) {
+            $cost = $costs[$requestId] ?? null;
+
+            if ($cost === null) {
+                return null;
+            }
+
+            $total += $cost;
+        }
+
+        return $total;
+    }
+
+    /**
      * Расхождение нашего списания с фактическим счётом. Генерация без списания —
      * ошибка, отмена или истёкшее удержание — расхождения не даёт: платить
      * за неё пользователь и не должен был.
      */
-    private function differenceOf(ImageGeneration|VideoGeneration $generation, int $providerActualCost): int
+    private function differenceOf(AudioGeneration|ImageGeneration|VideoGeneration $generation, int $providerActualCost): int
     {
         if ($generation->charged_amount === null) {
             return 0;
@@ -242,8 +281,11 @@ final class ReconcileMediaCharges implements ShouldBeUnique
      * генерация сверяется наравне с остальными. Возвращает `true`,
      * если уточнение проведено.
      */
-    private function reconcile(ImageGeneration|VideoGeneration $generation, int $providerActualCost, int $difference): bool
-    {
+    private function reconcile(
+        AudioGeneration|ImageGeneration|VideoGeneration $generation,
+        int $providerActualCost,
+        int $difference,
+    ): bool {
         $threshold = $this->config->integer('billing.reconcile_threshold_kopecks');
 
         return $this->connection->transaction(function () use ($generation, $providerActualCost, $difference, $threshold): bool {
@@ -252,7 +294,11 @@ final class ReconcileMediaCharges implements ShouldBeUnique
                 ->lockForUpdate()
                 ->first();
 
-            if (! $locked instanceof ImageGeneration && ! $locked instanceof VideoGeneration) {
+            if (
+                ! $locked instanceof ImageGeneration
+                && ! $locked instanceof VideoGeneration
+                && ! $locked instanceof AudioGeneration
+            ) {
                 return false;
             }
 
@@ -311,7 +357,7 @@ final class ReconcileMediaCharges implements ShouldBeUnique
     }
 
     /**
-     * Очередь `default`: сверка одна на оба домена fal и принадлежит
+     * Очередь `default`: сверка одна на все домены fal и принадлежит
      * денежному контуру. Повторных
      * попыток нет: следующее событие расписания придёт по своим часам.
      */

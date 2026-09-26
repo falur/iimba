@@ -8,6 +8,7 @@ use App\Data\Telegram\BotMessageButtonData;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
+use App\Models\AudioGeneration;
 use App\Models\ImageGeneration;
 use App\Models\TelegramAccount;
 use App\Models\User;
@@ -48,7 +49,9 @@ final class NotifyGenerationFinished
     {
         $generation = $this->generationOf(kind: $kind, generationId: $generationId);
 
-        if (! $generation instanceof ImageGeneration && ! $generation instanceof VideoGeneration) {
+        if (! $generation instanceof AudioGeneration
+            && ! $generation instanceof ImageGeneration
+            && ! $generation instanceof VideoGeneration) {
             return;
         }
 
@@ -82,6 +85,7 @@ final class NotifyGenerationFinished
         return match ($kind) {
             MediaGenerationKind::Image => ImageGeneration::query()->whereKey($generationId)->first(),
             MediaGenerationKind::Video => VideoGeneration::query()->whereKey($generationId)->first(),
+            MediaGenerationKind::Audio => AudioGeneration::query()->whereKey($generationId)->first(),
         };
     }
 
@@ -103,7 +107,11 @@ final class NotifyGenerationFinished
         MediaGenerationStatus $status,
         ?MediaGenerationFailureReason $reason,
     ): ?string {
-        $subject = $kind === MediaGenerationKind::Image ? 'Изображение' : 'Видео';
+        $subject = match ($kind) {
+            MediaGenerationKind::Image => 'Изображение',
+            MediaGenerationKind::Video => 'Видео',
+            MediaGenerationKind::Audio => 'Аудио',
+        };
 
         return match ($status) {
             MediaGenerationStatus::Succeeded => $subject.' готово.',
@@ -123,7 +131,11 @@ final class NotifyGenerationFinished
     private function generationPath(MediaGenerationKind $kind, int $generationId): string
     {
         return $this->urlGenerator->route(
-            name: $kind === MediaGenerationKind::Image ? 'images.show' : 'videos.show',
+            name: match ($kind) {
+                MediaGenerationKind::Image => 'images.show',
+                MediaGenerationKind::Video => 'videos.show',
+                MediaGenerationKind::Audio => 'audio.show',
+            },
             parameters: ['generation' => $generationId],
             absolute: false,
         );

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions\Media;
 
+use App\Actions\Audio\PollAudioGeneration;
+use App\Actions\Audio\RunAudioGeneration;
 use App\Actions\Image\PollImageGeneration;
 use App\Actions\Image\RunImageGeneration;
 use App\Actions\Video\PollVideoGeneration;
@@ -11,6 +13,7 @@ use App\Actions\Video\RunVideoGeneration;
 use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\QueueName;
+use App\Models\AudioGeneration;
 use App\Models\ImageGeneration;
 use App\Models\VideoGeneration;
 use App\Support\MediaGenerationWatch;
@@ -43,7 +46,7 @@ final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
 {
     use AsAction;
 
-    /** Срок задачи: дольше обхода незавершённых генераций обоих доменов. Секунды. */
+    /** Срок задачи: дольше обхода незавершённых генераций всех медиа-доменов. Секунды. */
     public const int JOB_TIMEOUT_SECONDS = 120;
 
     /**
@@ -60,6 +63,8 @@ final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
         private readonly PollImageGeneration $pollImageGeneration,
         private readonly RunVideoGeneration $runVideoGeneration,
         private readonly PollVideoGeneration $pollVideoGeneration,
+        private readonly RunAudioGeneration $runAudioGeneration,
+        private readonly PollAudioGeneration $pollAudioGeneration,
         private readonly MediaGenerationWatch $watch,
         private readonly Config $config,
         private readonly LoggerInterface $logger,
@@ -70,7 +75,7 @@ final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
      */
     public function handle(): int
     {
-        return $this->resumeImages() + $this->resumeVideos();
+        return $this->resumeImages() + $this->resumeVideos() + $this->resumeAudio();
     }
 
     /**
@@ -138,6 +143,38 @@ final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
     }
 
     /**
+     * Брошенные генерации аудио: дефект общий с соседними доменами,
+     * и разбираются они теми же правилами.
+     */
+    private function resumeAudio(): int
+    {
+        $resumed = 0;
+
+        $generations = AudioGeneration::query()
+            ->whereIn(column: 'status', values: self::PENDING_STATUSES)
+            ->where(column: 'created_at', operator: '<=', value: $this->abandonedBefore())
+            ->orderBy('id')
+            ->get();
+
+        foreach ($generations as $generation) {
+            if ($this->watch->isWatched(kind: MediaGenerationKind::Audio, generationId: $generation->id)) {
+                continue;
+            }
+
+            if ($generation->status === MediaGenerationStatus::Queued) {
+                $this->runAudioGeneration->dispatchJob($generation);
+            } else {
+                $this->pollAudioGeneration->dispatchJob($generation);
+            }
+
+            $this->report(kind: MediaGenerationKind::Audio, generationId: $generation->id);
+            $resumed++;
+        }
+
+        return $resumed;
+    }
+
+    /**
      * Момент, раньше которого созданная генерация без отметки считается
      * брошенной: свежая ещё может не успеть её получить.
      */
@@ -168,7 +205,7 @@ final class ResumeAbandonedMediaGenerations implements ShouldBeUnique
     }
 
     /**
-     * Очередь `default`: сторож работает сразу по обоим медиа-доменам, поэтому
+     * Очередь `default`: сторож работает сразу по всем медиа-доменам, поэтому
      * в доменную очередь не относится. Повторных
      * попыток нет: следующее событие расписания придёт по своим часам.
      */

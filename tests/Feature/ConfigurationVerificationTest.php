@@ -2,8 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Actions\Article\PruneArticleAttachments;
+use App\Actions\Billing\ReconcilePendingRefunds;
+use App\Actions\Billing\ResendUnsentRefunds;
+use App\Actions\Billing\SendRefundToProvider;
 use App\Actions\System\VerifyConfiguration;
 use App\Actions\Telegram\PruneBotUpdates;
+use App\Data\System\QueueJobTimingData;
+use App\Support\QueueJobTimings;
 use Illuminate\Support\Facades\Config;
 use Symfony\Component\Console\Command\Command;
 
@@ -18,6 +24,44 @@ test('настройки проекта согласованы между соб
     expect(app(VerifyConfiguration::class)->handle())->toBeEmpty();
 });
 
+test('перечень задач очереди собирается по каталогу действий, а не руками', function (string $action): void {
+    $classes = array_map(
+        callback: static fn (QueueJobTimingData $job): string => $job->actionClass,
+        array: app(QueueJobTimings::class)->all(),
+    );
+
+    expect($classes)->toContain($action);
+})->with([
+    // Все четыре стояли вне перечня, набранного руками, и самая долгая задача
+    // приложения — уборка вложений записок — в сверку со сроком возврата
+    // не попадала вовсе.
+    'уборка вложений записок' => PruneArticleAttachments::class,
+    'досылка возвратов' => ResendUnsentRefunds::class,
+    'досверка возвратов' => ReconcilePendingRefunds::class,
+    'отправка возврата провайдеру' => SendRefundToProvider::class,
+    'уборка обновлений бота' => PruneBotUpdates::class,
+]);
+
+test('каждая задача очереди объявляет свои сроки константами', function (): void {
+    foreach (app(QueueJobTimings::class)->all() as $job) {
+        expect($job->timeoutSeconds)->toBeInt();
+
+        if ($job->isUnique) {
+            expect($job->uniqueForSeconds)->toBeInt();
+        }
+    }
+});
+
+test('самая долгая задача приложения попадает в сверку со сроком возврата', function (): void {
+    Config::set('queue.connections.redis.retry_after', PruneArticleAttachments::JOB_TIMEOUT_SECONDS);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
+        ->and($issues[0]->problem)->toContain(PruneArticleAttachments::class);
+});
+
 test('очередь, возвращающая задачу раньше её смерти, обнаруживается', function (): void {
     Config::set('queue.connections.redis.retry_after', 60);
 
@@ -26,18 +70,6 @@ test('очередь, возвращающая задачу раньше её с
     expect($issues)->not->toBeEmpty()
         ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
         ->and($issues[0]->problem)->toContain('две задачи');
-});
-
-test('возврат задачи не позже срока уборки обновлений бота обнаруживается', function (): void {
-    // Сроки задач расписания проверка обязана знать все: не попавшая в перечень
-    // задача проходит мимо неё молча, и выкат одобрит несогласованные настройки.
-    Config::set('queue.connections.redis.retry_after', PruneBotUpdates::JOB_TIMEOUT_SECONDS);
-
-    $issues = app(VerifyConfiguration::class)->handle();
-
-    expect($issues)->not->toBeEmpty()
-        ->and($issues[0]->setting)->toBe('queue.connections.redis.retry_after')
-        ->and($issues[0]->problem)->toContain(sprintf('живёт %d с', PruneBotUpdates::JOB_TIMEOUT_SECONDS));
 });
 
 test('скачивание длиннее срока задачи опроса обнаруживается', function (): void {
@@ -58,6 +90,16 @@ test('постановка в очередь длиннее срока зада�
     expect($issues)->not->toBeEmpty()
         ->and($issues[0]->setting)->toBe('fal.timeouts.submit')
         ->and($issues[0]->problem)->toContain('без подтверждённого запроса');
+});
+
+test('ожидание подготовительной ступени длиннее срока задачи запуска обнаруживается', function (): void {
+    Config::set('fal.preparation.timeout', 300);
+
+    $issues = app(VerifyConfiguration::class)->handle();
+
+    expect($issues)->not->toBeEmpty()
+        ->and($issues[0]->setting)->toBe('fal.preparation.timeout')
+        ->and($issues[0]->problem)->toContain('обе ступени её запроса');
 });
 
 test('воркер, живущий дольше срока возврата задачи, обнаруживается', function (): void {

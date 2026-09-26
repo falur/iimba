@@ -115,10 +115,12 @@ services:
     # локальный minio держит этот путь рабочим, поэтому загрузка файлов
     # проверяется до выката, а не после.
     #
-    # Образы берутся с quay.io: в Docker Hub каталог minio закрыт.
+    # Образ берётся из архива Bitnami: MinIO закрыл анонимную выдачу собственных
+    # образов и в Docker Hub, и на quay.io, а заодно и бинарники на dl.min.io.
+    # Архив заморожен на релизе июля 2025 и обновляться не будет — для стека
+    # разработки этого хватает, рабочее хранилище держит Timeweb.
     minio:
-        image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
-        command: ['server', '/data', '--console-address', ':9001']
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
         environment:
             # Учётные данные хранилища — те же, которыми ходит приложение:
             # двух наборов секретов на одно хранилище не бывает.
@@ -129,7 +131,7 @@ services:
             - '${FORWARD_MINIO_PORT:-9000}:9000'
             - '${MINIO_UI_PORT:-9001}:9001'
         volumes:
-            - minio-data:/data
+            - minio-data:/bitnami/minio/data
         healthcheck:
             test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
             interval: 5s
@@ -141,7 +143,7 @@ services:
     # объекты по прямой ссылке без подписи — так же, как рабочее хранилище:
     # приложение раздаёт медиа постоянными ссылками мимо себя.
     minio-bucket:
-        image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
         entrypoint: ['sh', '-c']
         command:
             - >-
@@ -152,6 +154,9 @@ services:
             MINIO_ROOT_USER: '${AWS_ACCESS_KEY_ID:-iimba}'
             MINIO_ROOT_PASSWORD: '${AWS_SECRET_ACCESS_KEY:-iimba-secret}'
             AWS_BUCKET: '${AWS_BUCKET:-iimba-media}'
+            # Описание алиаса `mc` кладёт в домашний каталог, а он в образе
+            # доступен только на чтение: без своего каталога клиент не стартует.
+            MC_CONFIG_DIR: /tmp/.mc
             TZ: '${APP_TIMEZONE:-Europe/Moscow}'
         depends_on:
             minio:

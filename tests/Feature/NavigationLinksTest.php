@@ -151,6 +151,7 @@ test('ссылки кабинета доходят до разметки с пе
         route('chats.index'),
         route('images.index'),
         route('videos.index'),
+        route('audio.index'),
         route('transactions'),
         route('profile.edit'),
         route('prices'),
@@ -171,3 +172,16 @@ test('ссылки кабинета доходят до разметки с пе
     // компонентом TallStackUI: атрибут обязан доходить до разметки и через неё.
     expect(count(renderedLinkTagsTo($html, route('chats.index'))))->toBeGreaterThan(1);
 });
+
+test('постоянная навигация ведёт во все четыре раздела генерации', function (string $route): void {
+    $this->actingAs(User::factory()->create());
+
+    $html = (string) $this->get(route('app'))->assertOk()->getContent();
+
+    // Вкладка навигации показана на любой странице кабинета, поэтому
+    // вернуться в раздел одним нажатием можно из соседнего.
+    $navigation = substr($html, (int) strpos($html, 'aria-label="Генерация"'));
+    $navigation = substr($navigation, 0, (int) strpos($navigation, '</nav>'));
+
+    expect(renderedLinkTagsTo($navigation, route($route)))->not->toBe([]);
+})->with(['chats.index', 'images.index', 'videos.index', 'audio.index']);

@@ -16,6 +16,7 @@ use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Integrations\Contracts\MediaProvider;
 use App\Models\VideoGeneration;
+use App\Support\MediaFileExtension;
 use App\Support\MediaGenerationLock;
 use App\Support\MediaPricing;
 use App\Support\VideoPricing;
@@ -32,8 +33,18 @@ use Throwable;
  * и записана в генерации, поэтому источник расчёта до запуска и при списании
  * один и тот же, а расхождение с фактом ловит суточная сверка.
  *
- * Если удержание к этому моменту уже закрыто по истечении срока, повторное
- * не создаётся: списывается только фактическая стоимость.
+ * Скачанное, роликом не являющееся, результатом не становится: генерация
+ * завершается отказом с полным возвратом удержания — как при сорвавшемся
+ * скачивании, — а файл не сохраняется. Скачивание смотрит только на код
+ * ответа и размер тела, поэтому досюда доходит и страница ошибки хранилища,
+ * и оборванная загрузка, а сохранённый под именем mp4 обломок пользователь
+ * оплатил бы как результат. Формата при этом не требуется никакого:
+ * приложение его пользователю не обещает.
+ *
+ * Генерация, удержание под которую к этому моменту уже снято по истечении
+ * срока, до результата не доводится: она завершается отказом, а списания
+ * не происходит. Списать после снятого удержания значило бы взять деньги
+ * там, где пользователю уже сказали, что их вернули.
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
  *
@@ -47,12 +58,16 @@ final class CompleteVideoGeneration
 {
     use AsAction;
 
+    /** Расширение файла результата, если тип скачанного файла приложению незнаком. */
+    private const string FALLBACK_EXTENSION = 'mp4';
+
     public function __construct(
         private readonly MediaProvider $mediaProvider,
         private readonly SettleHold $settleHold,
         private readonly FailVideoGeneration $failVideoGeneration,
         private readonly ConnectionInterface $connection,
         private readonly MediaGenerationLock $generationLock,
+        private readonly MediaFileExtension $fileExtension,
         private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
@@ -88,6 +103,15 @@ final class CompleteVideoGeneration
         }
 
         if ($generation->status->isFinished() || $generation->provider_request_id === null) {
+            return;
+        }
+
+        if ($generation->hasReleasedHold()) {
+            $this->failVideoGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::HoldExpired,
+            );
+
             return;
         }
 
@@ -135,7 +159,24 @@ final class CompleteVideoGeneration
             return;
         }
 
-        $this->storeVideo(generation: $generation, video: $video, path: $download->path);
+        $extension = $this->fileExtension->of(
+            path: $download->path,
+            kind: MediaGenerationKind::Video,
+            fallback: self::FALLBACK_EXTENSION,
+        );
+
+        if ($extension === null) {
+            @unlink($download->path);
+
+            $this->failVideoGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::DownloadFailed,
+            );
+
+            return;
+        }
+
+        $this->storeVideo(generation: $generation, path: $download->path, extension: $extension);
         $this->settle($generation);
     }
 
@@ -143,14 +184,17 @@ final class CompleteVideoGeneration
      * Ролик результата в собственной коллекции генерации: скачанный временный
      * файл переносится в медиатеку. Имя провайдера не переносится: наружу
      * оно и так не уходит, а путь в хранилище строится по идентификатору
-     * записи медиатеки. Не прикрепившийся файл убирается — иначе он остался бы
-     * во временном каталоге воркера навсегда.
+     * записи медиатеки. Расширение приходит прочитанным из содержимого файла,
+     * а не из адреса провайдера: под ним ролик скачивает пользователь и под ним
+     * же его наследует копия исходного файла в следующей генерации.
+     * Не прикрепившийся файл убирается — иначе он остался бы во временном
+     * каталоге воркера навсегда.
      */
-    private function storeVideo(VideoGeneration $generation, MediaFileData $video, string $path): void
+    private function storeVideo(VideoGeneration $generation, string $path, string $extension): void
     {
         try {
             $generation->addMedia($path)
-                ->usingFileName('result.'.$this->extensionOf($video))
+                ->usingFileName('result.'.$extension)
                 ->withCustomProperties([VideoGeneration::DURATION_PROPERTY => $generation->duration_seconds])
                 ->toMediaCollection(VideoGeneration::RESULT_COLLECTION);
         } catch (Throwable $exception) {
@@ -158,17 +202,6 @@ final class CompleteVideoGeneration
 
             throw $exception;
         }
-    }
-
-    /**
-     * Расширение файла результата по адресу провайдера.
-     */
-    private function extensionOf(MediaFileData $video): string
-    {
-        $path = parse_url(url: $video->url, component: PHP_URL_PATH);
-        $extension = is_string($path) ? pathinfo(path: $path, flags: PATHINFO_EXTENSION) : '';
-
-        return $extension !== '' ? $extension : 'mp4';
     }
 
     /**
@@ -271,6 +304,7 @@ final class CompleteVideoGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

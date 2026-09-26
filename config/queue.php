@@ -70,7 +70,7 @@ return [
             'driver' => 'redis',
             'connection' => env(key: 'REDIS_QUEUE_CONNECTION', default: 'default'),
             'queue' => env(key: 'REDIS_QUEUE', default: 'default'),
-            'retry_after' => (int) env(key: 'REDIS_QUEUE_RETRY_AFTER', default: 300),
+            'retry_after' => (int) env(key: 'REDIS_QUEUE_RETRY_AFTER', default: 360),
             'block_for' => null,
             'after_commit' => false,
         ],

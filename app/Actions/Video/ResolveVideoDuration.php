@@ -8,8 +8,8 @@ use App\Data\Video\VideoGenerationParameterData;
 use App\Enums\VideoParameter;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
+use App\Support\MediaDurationReader;
 use App\Support\VideoDuration;
-use App\Support\VideoDurationReader;
 use Illuminate\Http\UploadedFile;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -28,7 +28,7 @@ final class ResolveVideoDuration
 {
     use AsAction;
 
-    public function __construct(private readonly VideoDurationReader $durationReader) {}
+    public function __construct(private readonly MediaDurationReader $durationReader) {}
 
     /**
      * `null` — длительность взять неоткуда: цену такой генерации объявить

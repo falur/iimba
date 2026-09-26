@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Support\ArticleAttachments;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -130,6 +131,113 @@ test('администратор заводит записку: адрес ст�
         ->and($article->isPublished())->toBeTrue()
         ->and($article->previewImage())->not->toBeNull()
         ->and(app(ArticleAttachments::class)->exists($preview))->toBeFalse();
+});
+
+test('картинка предпоказа чужого типа формой не принимается', function (): void {
+    // Правило приёма у каталога вложений одно, и форма проверяет ровно его:
+    // файл вне перечня типов не принимает ни одна из дверей.
+    $user = articleEditor(
+        Permission::ArticlesViewAny,
+        Permission::ArticlesView,
+        Permission::ArticlesCreate,
+    );
+
+    Livewire::actingAs($user)
+        ->test(CreateArticle::class)
+        ->fillForm([
+            'title' => 'Моя записка',
+            'preview_text' => 'Короткое описание',
+            'preview_image_path' => UploadedFile::fake()->create('zapiska.txt', 10, 'text/plain'),
+            'body' => 'Текст записки',
+            'is_published' => true,
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['preview_image_path']);
+
+    expect(Article::query()->count())->toBe(0)
+        ->and(Storage::disk('s3')->files(ArticleAttachments::DIRECTORY))->toBeEmpty();
+});
+
+test('картинка предпоказа в SVG формой принимается наравне с растровыми', function (string $contents): void {
+    // Пустая строка или комментарий перед корневым элементом уводят утилиту
+    // разбора содержимого в «просто текст», и проверка типа средствами формы
+    // отвергала бы настоящую картинку. Форма спрашивает правило приёма,
+    // а не средства формы, поэтому отвечает тем же, чем точка MCP.
+    $user = articleEditor(
+        Permission::ArticlesViewAny,
+        Permission::ArticlesView,
+        Permission::ArticlesCreate,
+    );
+
+    Livewire::actingAs($user)
+        ->test(CreateArticle::class)
+        ->fillForm([
+            'title' => 'Моя записка',
+            'slug' => null,
+            'preview_text' => 'Короткое описание',
+            'preview_image_path' => UploadedFile::fake()->createWithContent('cover.svg', $contents),
+            'body' => 'Текст записки',
+            'is_published' => true,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $article = Article::query()->firstOrFail();
+
+    expect($article->previewImage())->not->toBeNull()
+        ->and($article->previewImage()?->file_name)->toEndWith('.svg')
+        ->and($article->previewImage()?->mime_type)->toBe('image/svg+xml');
+})->with('векторная картинка');
+
+test('содержимое, картинкой не являющееся, формой не принимается под именем картинки', function (string $contents): void {
+    // Чужая разметка со вложенным `<svg>` — обратная ошибка той же утилиты
+    // разбора: картинкой она её называет, а правило приёма — нет. Имя файла
+    // тут обещает картинку, и поверить ему форма не должна.
+    $user = articleEditor(
+        Permission::ArticlesViewAny,
+        Permission::ArticlesView,
+        Permission::ArticlesCreate,
+    );
+
+    Livewire::actingAs($user)
+        ->test(CreateArticle::class)
+        ->fillForm([
+            'title' => 'Моя записка',
+            'slug' => null,
+            'preview_text' => 'Короткое описание',
+            'preview_image_path' => UploadedFile::fake()->createWithContent('cover.svg', $contents),
+            'body' => 'Текст записки',
+            'is_published' => true,
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['preview_image_path' => 'Такой тип картинки не принимается. Допустимы png, jpeg, webp, gif и svg. Тип берётся из содержимого файла, а не из его имени.']);
+
+    expect(Article::query()->count())->toBe(0)
+        ->and(Storage::disk('s3')->files(ArticleAttachments::DIRECTORY))->toBeEmpty();
+})->with('содержимое, картинкой не являющееся');
+
+test('расширение картинки предпоказа берётся из типа файла, а не от клиента', function (): void {
+    $user = articleEditor(
+        Permission::ArticlesViewAny,
+        Permission::ArticlesView,
+        Permission::ArticlesCreate,
+    );
+
+    Livewire::actingAs($user)
+        ->test(CreateArticle::class)
+        ->fillForm([
+            'title' => 'Моя записка',
+            'slug' => null,
+            'preview_text' => 'Короткое описание',
+            'preview_image_path' => UploadedFile::fake()->image('cover.jpeg'),
+            'body' => 'Текст записки',
+            'is_published' => true,
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Article::query()->firstOrFail()->previewImage()?->file_name)
+        ->toEndWith('.jpg');
 });
 
 test('записка без картинки предпоказа формой не сохраняется', function (): void {

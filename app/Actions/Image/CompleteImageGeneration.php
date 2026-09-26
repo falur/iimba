@@ -19,6 +19,7 @@ use App\Integrations\Contracts\MediaProvider;
 use App\Models\ImageGeneration;
 use App\Support\ImagePricing;
 use App\Support\ImageSizeCalculator;
+use App\Support\MediaFileExtension;
 use App\Support\MediaGenerationLock;
 use App\Support\MediaPricing;
 use Illuminate\Database\ConnectionInterface;
@@ -33,11 +34,23 @@ use Throwable;
  *
  * Размер читается из самого скачанного файла, а не из ответа провайдера
  * и не из выбранных параметров: провайдер вправе молча вернуть другой размер,
- * и платить нужно за то, что действительно пришло. Нечитаемый файл генерацию
- * не отменяет — размер берётся объявленный, а деградация уходит в журнал.
+ * и платить нужно за то, что действительно пришло. Изображение в формате,
+ * размер которого средствами языка не читается, генерацию не отменяет —
+ * размер берётся объявленный, а деградация уходит в журнал.
  *
- * Если удержание к этому моменту уже закрыто по истечении срока, повторное
- * не создаётся: списывается только фактическая стоимость.
+ * Скачанное, изображением не являющееся, результатом не становится: генерация
+ * завершается отказом с полным возвратом удержания — как при сорвавшемся
+ * скачивании, — а файлы не сохраняются, и довольно одного такого файла
+ * из нескольких. Скачивание смотрит только на код ответа и размер тела,
+ * поэтому досюда доходит и страница ошибки хранилища, и оборванная загрузка,
+ * а сохранённый под именем png обломок пользователь оплатил бы как результат.
+ * Формата при этом не требуется никакого: приложение его пользователю
+ * не обещает.
+ *
+ * Генерация, удержание под которую к этому моменту уже снято по истечении
+ * срока, до результата не доводится: она завершается отказом, а списания
+ * не происходит. Списать после снятого удержания значило бы взять деньги
+ * там, где пользователю уже сказали, что их вернули.
  *
  * Ключ идемпотентности не даёт повторной доставке задачи списать дважды.
  *
@@ -54,6 +67,9 @@ final class CompleteImageGeneration
     /** Размер-заглушка для моделей, у которых цена от площади не зависит. */
     private const int NEUTRAL_SIDE = 1;
 
+    /** Расширение файла результата, если тип скачанного файла приложению незнаком. */
+    private const string FALLBACK_EXTENSION = 'png';
+
     public function __construct(
         private readonly MediaProvider $mediaProvider,
         private readonly SettleHold $settleHold,
@@ -61,6 +77,7 @@ final class CompleteImageGeneration
         private readonly ConnectionInterface $connection,
         private readonly LoggerInterface $logger,
         private readonly MediaGenerationLock $generationLock,
+        private readonly MediaFileExtension $fileExtension,
         private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
@@ -99,6 +116,15 @@ final class CompleteImageGeneration
             return;
         }
 
+        if ($generation->hasReleasedHold()) {
+            $this->failImageGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::HoldExpired,
+            );
+
+            return;
+        }
+
         $result = $this->mediaProvider->requestResult(
             modelCode: $generation->imageModel->model_code,
             requestId: $generation->provider_request_id,
@@ -132,6 +158,19 @@ final class CompleteImageGeneration
             return;
         }
 
+        $extensions = $this->extensionsOf($paths);
+
+        if ($extensions === null) {
+            $this->discard($paths);
+
+            $this->failImageGeneration->handle(
+                generationId: $generation->id,
+                reason: MediaGenerationFailureReason::DownloadFailed,
+            );
+
+            return;
+        }
+
         $sizes = $this->sizesOf(generation: $generation, paths: $paths);
 
         if ($sizes === null) {
@@ -145,8 +184,39 @@ final class CompleteImageGeneration
             return;
         }
 
-        $this->storeImages(generation: $generation, images: $result->files, sizes: $sizes, paths: $paths);
+        $this->storeImages(generation: $generation, sizes: $sizes, paths: $paths, extensions: $extensions);
         $this->settle(generation: $generation, sizes: $sizes);
+    }
+
+    /**
+     * Расширения файлов результата, прочитанные из скачанных байтов, или
+     * `null`, если хотя бы один скачанный файл изображением не является:
+     * половину результата пользователь не оплачивает, а сохранённый под именем
+     * png обломок принял бы за результат целиком. Формата при этом
+     * не требуется никакого — приложение его пользователю не обещает.
+     *
+     * @param  array<int, string>  $paths  пути к скачанным файлам результата
+     * @return array<int, string>|null
+     */
+    private function extensionsOf(array $paths): ?array
+    {
+        $extensions = [];
+
+        foreach ($paths as $path) {
+            $extension = $this->fileExtension->of(
+                path: $path,
+                kind: MediaGenerationKind::Image,
+                fallback: self::FALLBACK_EXTENSION,
+            );
+
+            if ($extension === null) {
+                return null;
+            }
+
+            $extensions[] = $extension;
+        }
+
+        return $extensions;
     }
 
     /**
@@ -260,16 +330,16 @@ final class CompleteImageGeneration
      * Изображения результата в собственной коллекции генерации: скачанные
      * временные файлы переносятся в медиатеку. Не прикрепившиеся убираются.
      *
-     * @param  array<int, MediaFileData>  $images
      * @param  array<int, ImageSizeData>  $sizes
      * @param  array<int, string>  $paths
+     * @param  array<int, string>  $extensions  расширения из содержимого файлов
      */
-    private function storeImages(ImageGeneration $generation, array $images, array $sizes, array $paths): void
+    private function storeImages(ImageGeneration $generation, array $sizes, array $paths, array $extensions): void
     {
         foreach ($paths as $index => $path) {
             try {
                 $generation->addMedia($path)
-                    ->usingFileName($this->fileName(index: $index, image: $images[$index]))
+                    ->usingFileName($this->fileName(index: $index, extension: $extensions[$index]))
                     ->withCustomProperties([
                         ImageGeneration::PIXELS_PROPERTY => $sizes[$index]->pixels(),
                         ImageGeneration::WIDTH_PROPERTY => $sizes[$index]->width,
@@ -287,13 +357,13 @@ final class CompleteImageGeneration
     /**
      * Имя файла результата. Имя провайдера не переносится: наружу оно и так
      * не уходит, а путь в хранилище строится по идентификатору записи медиатеки.
+     * Расширение приходит прочитанным из содержимого файла, а не из адреса
+     * провайдера: под ним изображение скачивает пользователь и под ним же его
+     * наследует копия исходного файла в следующей генерации.
      */
-    private function fileName(int $index, MediaFileData $image): string
+    private function fileName(int $index, string $extension): string
     {
-        $path = parse_url(url: $image->url, component: PHP_URL_PATH);
-        $extension = is_string($path) ? pathinfo(path: $path, flags: PATHINFO_EXTENSION) : '';
-
-        return sprintf('result-%d.%s', $index + 1, $extension !== '' ? $extension : 'png');
+        return sprintf('result-%d.%s', $index + 1, $extension);
     }
 
     /**
@@ -400,6 +470,7 @@ final class CompleteImageGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

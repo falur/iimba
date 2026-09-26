@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Article\PruneArticleAttachments;
+use App\Actions\Audio\SyncAudioModels;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -39,6 +40,10 @@ Schedule::call(static function (SyncImageModels $syncImageModels): void {
 Schedule::call(static function (SyncVideoModels $syncVideoModels): void {
     $syncVideoModels->dispatchJob();
 })->name('video-models:sync')->dailyAt('04:20');
+
+Schedule::call(static function (SyncAudioModels $syncAudioModels): void {
+    $syncAudioModels->dispatchJob();
+})->name('audio-models:sync')->dailyAt('04:25');
 
 Schedule::call(static function (CloseExpiredHolds $closeExpiredHolds): void {
     $closeExpiredHolds->dispatchJob();

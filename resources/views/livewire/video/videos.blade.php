@@ -233,12 +233,19 @@
                         </div>
                     @endforelse
                 </div>
+
+                @if ($this->generations->hasPages())
+                    <div class="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                        {{ $this->generations->links() }}
+                    </div>
+                @endif
             </section>
             <p class="px-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Можно закрыть вкладку — результат сохранится в истории. Файлы доступны всем, у кого есть ссылка: не используйте конфиденциальные ролики.</p>
         </div>
     </div>
 
-    <x-modal id="video-generation-modal" wire="showGeneration" size="4xl" center scrollable blur x-on:close="$wire.closeGeneration()">
+    {{-- Закрытие уже закрытой карточки лишний запрос не шлёт: после удаления генерации страница уходит в раздел, и снимок компонента с прежним адресом туда бы не доехал. --}}
+    <x-modal id="video-generation-modal" wire="showGeneration" size="4xl" center scrollable blur x-on:close="$wire.generationId && $wire.closeGeneration()">
         <x-slot:title>
             <span class="block py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $generationId === null ? 'Детали ролика' : 'Генерация №'.$generationId }}</span>
             @if ($this->selectedGeneration !== null)
@@ -255,7 +262,7 @@
                     <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\MediaGenerationStatus::Failed ? 'red' : 'indigo'" light round />
                     <x-badge :text="$generation->duration_seconds.' с'" color="zinc" light round />
                     <span class="text-sm text-slate-600 dark:text-zinc-400">
-                        {{ $generation->charged_amount === null ? 'Удержано '.\App\Support\Money::format($generation->held_amount) : 'Списано '.\App\Support\Money::format($generation->charged_amount) }}
+                        {{ $generation->charged_amount !== null ? 'Списано '.\App\Support\Money::format($generation->charged_amount) : ($generation->isHoldReturned() ? 'Возвращено ' : 'Удержано ').\App\Support\Money::format($generation->held_amount) }}
                     </span>
                 </div>
 
@@ -302,6 +309,7 @@
                     <div class="ml-auto flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Действия с роликом">
                         @if ($generation->isReusableAsSource())
                             <x-button wire:click="reuseGeneration({{ $generation->id }})" text="Отправить на изменение" icon="pencil-square" round="xl" class="min-h-10 shadow-sm" />
+                            <x-button wire:click="sendToAudio({{ $generation->id }})" text="Озвучить" icon="musical-note" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />
                         @endif
                         @if ($generation->resultVideo() !== null)
                             <x-button :href="$generation->resultVideo()?->getUrl()" download target="_blank" text="Скачать" icon="arrow-down-tray" round="xl" outline color="zinc" class="min-h-10 border-zinc-300! dark:border-zinc-600! dark:text-zinc-200! dark:[&_svg]:text-zinc-200! dark:hover:bg-zinc-700!" />

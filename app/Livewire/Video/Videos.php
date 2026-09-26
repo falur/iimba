@@ -16,6 +16,7 @@ use App\Data\Video\VideoGenerationRequestData;
 use App\Data\Video\VideoGenerationStartResultData;
 use App\Data\Video\VideoModelOptionData;
 use App\Data\Video\VideoSourceOptionData;
+use App\Enums\AudioKind;
 use App\Enums\MediaGenerationRefusalReason;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\VideoGenerationMode;
@@ -26,16 +27,18 @@ use App\Models\VideoModel;
 use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\MessageBag;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Livewire\WithPagination;
 use TallStackUi\Traits\Interactions;
 
 /**
@@ -52,9 +55,26 @@ final class Videos extends Component
 {
     use Interactions;
     use WithFileUploads;
+    use WithPagination;
+
+    /**
+     * Сколько генераций показывает одна страница истории. Столько же
+     * показывает страница истории транзакций: одна мера на всё приложение.
+     */
+    private const int GENERATIONS_PER_PAGE = 20;
 
     /** Открытая генерация; `null` — раздел без деталей. */
     public ?int $generationId = null;
+
+    /**
+     * Генерация, названная в адресе страницы. Её удаление уводит
+     * пользователя в раздел: адрес остаётся в снимке компонента на весь
+     * срок жизни страницы, и следующий же запрос Livewire разобрал бы
+     * его заново и не нашёл удалённой записи. Значение заполняет только
+     * сервер — менять его из браузера нельзя.
+     */
+    #[Locked]
+    public ?int $pathGenerationId = null;
 
     public bool $showGeneration = false;
 
@@ -89,6 +109,9 @@ final class Videos extends Component
     private FindVideoSourceMedia $findVideoSourceMedia;
 
     private ResolveVideoDuration $resolveVideoDuration;
+
+    /** Уже вычисленная длительность ролика; `false` — вычисления ещё не было. */
+    private int|false|null $resolvedDurationSeconds = false;
 
     /**
      * Зависимости приходят на каждом запросе: у Livewire-компонента конструктора нет,
@@ -130,6 +153,7 @@ final class Videos extends Component
         }
 
         $this->generationId = $generation->id;
+        $this->pathGenerationId = $generation->id;
         $this->showGeneration = true;
     }
 
@@ -179,7 +203,9 @@ final class Videos extends Component
     public function updatedSourceFile(): void
     {
         $this->sourceGenerationId = null;
-        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     public function clearSource(): void
@@ -187,7 +213,10 @@ final class Videos extends Component
         $this->sourceFile = null;
         $this->sourceGenerationId = null;
         $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
-        unset($this->sourcePreviewUrl, $this->durationSeconds, $this->estimatedPrice);
+
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     private function selectFirstModel(): void
@@ -234,17 +263,25 @@ final class Videos extends Component
     /**
      * Заказанная длительность ролика: выбранное значение параметра либо длина
      * исходного ролика у моделей, длительности не предлагающих.
+     *
+     * Вычисленное держится своим полем: длительность спрашивают и подпись
+     * под полем, и цена, а у моделей, её не предлагающих, каждое вычисление —
+     * запрос за исходной записью и разбор контейнера подпроцессом.
      */
     #[Computed]
     public function durationSeconds(): ?int
     {
+        if ($this->resolvedDurationSeconds !== false) {
+            return $this->resolvedDurationSeconds;
+        }
+
         $videoModel = $this->selectedModel();
 
         if (! $videoModel instanceof VideoModel) {
             return null;
         }
 
-        return $this->resolveVideoDuration->handle(
+        return $this->resolvedDurationSeconds = $this->resolveVideoDuration->handle(
             videoModel: $videoModel,
             parameters: $this->selectedParameters($videoModel),
             sourceFile: $this->sourceFile,
@@ -364,19 +401,21 @@ final class Videos extends Component
     }
 
     /**
-     * История генераций пользователя: свежие сверху.
+     * История генераций пользователя: свежие сверху, страницами. Показываются
+     * все генерации, а не последние несколько десятков: собственный адрес
+     * прежней генерации пользователю взять неоткуда, и без перехода
+     * по страницам она пропадала бы из приложения совсем.
      *
-     * @return Collection<int, VideoGeneration>
+     * @return LengthAwarePaginator<int, VideoGeneration>
      */
     #[Computed]
-    public function generations(): Collection
+    public function generations(): LengthAwarePaginator
     {
         return VideoGeneration::query()
             ->with(['videoModel', 'media'])
             ->where(column: 'user_id', operator: '=', value: $this->account()->id)
             ->orderByDesc('id')
-            ->limit(60)
-            ->get();
+            ->paginate(self::GENERATIONS_PER_PAGE);
     }
 
     #[Computed]
@@ -399,9 +438,10 @@ final class Videos extends Component
     #[Computed]
     public function hasPendingGenerations(): bool
     {
-        return $this->generations()->contains(
-            static fn (VideoGeneration $generation): bool => $generation->isPending(),
-        );
+        return VideoGeneration::query()
+            ->where(column: 'user_id', operator: '=', value: $this->account()->id)
+            ->whereIn(column: 'status', values: MediaGenerationStatus::pending())
+            ->exists();
     }
 
     /**
@@ -417,7 +457,9 @@ final class Videos extends Component
         $this->sourceGenerationId = null;
         $this->resetErrorBag();
 
-        unset($this->models, $this->selectedMode, $this->selectedModel, $this->estimatedPrice, $this->durationSeconds, $this->sourceOptions, $this->sourcePreviewUrl);
+        unset($this->models, $this->selectedMode, $this->selectedModel, $this->sourceOptions, $this->sourcePreviewUrl);
+
+        $this->forgetDuration();
 
         $this->selectFirstModel();
     }
@@ -439,7 +481,7 @@ final class Videos extends Component
             }
         }
 
-        unset($this->estimatedPrice, $this->durationSeconds);
+        $this->forgetDuration();
     }
 
     /**
@@ -451,7 +493,9 @@ final class Videos extends Component
         $this->sourceFile = null;
         $this->resetErrorBag(['sourceFile', 'sourceGenerationId']);
 
-        unset($this->sourcePreviewUrl, $this->estimatedPrice, $this->durationSeconds);
+        unset($this->sourcePreviewUrl);
+
+        $this->forgetDuration();
     }
 
     /**
@@ -493,7 +537,11 @@ final class Videos extends Component
         $this->dispatch('video-generation-started', generationId: $result->generationId);
         $this->toast()->success('Генерация запущена')->send();
 
-        unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations, $this->estimatedPrice, $this->durationSeconds);
+        $this->resetPage();
+
+        unset($this->sourcePreviewUrl, $this->generations, $this->hasPendingGenerations);
+
+        $this->forgetDuration();
     }
 
     /**
@@ -513,6 +561,12 @@ final class Videos extends Component
     /**
      * Удаление генерации: из истории она исчезает вместе с файлами,
      * а списание в журнале остаётся.
+     *
+     * Удалённая генерация, названная в адресе страницы, уводит пользователя
+     * в раздел. Адрес страницы лежит в снимке компонента и уходит с каждым
+     * запросом Livewire: тот разбирает его заново, а привязка не находит
+     * удалённой записи — и на любое следующее действие страница получала бы
+     * «не найдено» вместо ответа компонента.
      */
     public function deleteGeneration(int $generationId, DeleteVideoGeneration $deleteVideoGeneration): void
     {
@@ -524,6 +578,10 @@ final class Videos extends Component
         }
 
         unset($this->generations, $this->selectedGeneration, $this->hasPendingGenerations, $this->sourceOptions);
+
+        if ($this->pathGenerationId === $generationId) {
+            $this->redirect(url: route('videos.index'), navigate: true);
+        }
     }
 
     /**
@@ -545,6 +603,29 @@ final class Videos extends Component
         $this->generationId = null;
         $this->showGeneration = false;
         $this->dispatch('video-source-selected');
+    }
+
+    /**
+     * Отправка готового ролика на озвучку: раздел аудио открывается видом
+     * «Звук к видео» с уже подставленным роликом — так же, как готовое
+     * изображение уходит отсюда на оживление. Вид называется в адресе явно:
+     * по одному номеру источника раздел аудио не отличил бы приход отсюда
+     * от собственного выбора файла из своей истории.
+     */
+    public function sendToAudio(int $generationId): void
+    {
+        $generation = $this->requireGeneration($generationId);
+
+        if (! $generation->isReusableAsSource()) {
+            $this->addError(name: 'sourceGenerationId', message: 'Эту генерацию нельзя отправить на озвучку.');
+
+            return;
+        }
+
+        $this->redirect(url: route(name: 'audio.index', parameters: [
+            'kind' => AudioKind::VideoSound->value,
+            'source' => $generation->id,
+        ]), navigate: true);
     }
 
     /**
@@ -575,6 +656,16 @@ final class Videos extends Component
     }
 
     /**
+     * Забыть вычисленную длительность и цену, которая из неё следует.
+     */
+    private function forgetDuration(): void
+    {
+        $this->resolvedDurationSeconds = false;
+
+        unset($this->durationSeconds, $this->estimatedPrice);
+    }
+
+    /**
      * Выбранные значения параметров, которые модель принимает.
      *
      * @return array<int, VideoGenerationParameterData>
@@ -601,6 +692,7 @@ final class Videos extends Component
     {
         return match ($result->refusalReason) {
             MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
+            MediaGenerationRefusalReason::SourceFileTooLong => 'Исходный файл длиннее, чем принимает модель.',
             MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
                 'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
                 $result->pendingCount,
@@ -612,6 +704,11 @@ final class Videos extends Component
             MediaGenerationRefusalReason::SourceFileMissing => $this->selectedMode()->requiresSourceVideo()
                 ? 'Добавьте исходный ролик: загрузите файл или выберите готовую генерацию.'
                 : 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            // Голос, предел длины текста и нечитаемая запись — причины раздела
+            // аудио: здесь они недостижимы и разбираются общим отказом.
+            MediaGenerationRefusalReason::VoiceUnavailable,
+            MediaGenerationRefusalReason::PromptTooLong,
+            MediaGenerationRefusalReason::SourceAudioUnreadable,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

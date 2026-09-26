@@ -149,6 +149,23 @@ test('сохранение переносит временные картинк�
         ->and(Storage::disk('s3')->exists((string) app(ArticleAttachments::class)->pathFor($address)))->toBeFalse();
 });
 
+test('несобравшаяся копия оставляет в разметке адрес оригинала, а не мёртвый', function (): void {
+    // Копия для текста собирается без очереди, но собирается не для всякого
+    // файла временного каталога. Адрес уходит в текст записки навсегда,
+    // поэтому мёртвым он быть не может — плитка в той же беде показывает
+    // оригинал.
+    $attachments = app(ArticleAttachments::class);
+    $address = $attachments->url($attachments->store(contents: 'вложение прежнего выпуска', extension: 'txt'));
+
+    $article = app(SaveArticle::class)->handle(articleData(body: '![Схема]('.$address.')'));
+
+    $media = $article->bodyImages()->first();
+
+    expect($media->hasGeneratedConversion(Article::ARTICLE_CONVERSION))->toBeFalse()
+        ->and($article->body)->toContain($media->getUrl())
+        ->and($article->body)->not->toContain(Article::ARTICLE_CONVERSION);
+});
+
 test('картинка, убранная из текста, из медиатеки исчезает', function (): void {
     $kept = storedAttachment();
     $removed = storedAttachment();
@@ -198,6 +215,56 @@ test('картинка текста вписывается в ширину ко�
     expect(conversionSize(media: $media, conversion: Article::ARTICLE_CONVERSION))
         ->toBe([Article::ARTICLE_MAX_SIDE, intdiv(num1: Article::ARTICLE_MAX_SIDE, num2: 2)])
         ->and($article->body)->toContain($media->getUrl(Article::ARTICLE_CONVERSION));
+});
+
+test('картинка в SVG обходится без уменьшенной копии и остаётся в разметке оригиналом', function (): void {
+    // Уменьшенные копии медиатека собирает растровыми средствами, и векторный
+    // файл ими не читается — копии у него не будет. Уменьшать в нём и нечего:
+    // он вписывается в любой размер сам. Оба адреса берутся деградирующим
+    // способом, поэтому и плитка, и разметка показывают сам SVG, а не мёртвый
+    // адрес несобравшейся копии.
+    $attachments = app(ArticleAttachments::class);
+    $preview = $attachments->store(contents: svgBytes(width: 1200, height: 1200), extension: 'svg');
+    $inText = $attachments->url($attachments->store(contents: svgBytes(width: 2400, height: 1200), extension: 'svg'));
+
+    $article = app(SaveArticle::class)->handle(
+        articleData(previewImagePath: $preview, body: '![Схема]('.$inText.')'),
+    )->fresh();
+
+    $previewMedia = $article->previewImage();
+    $bodyMedia = $article->bodyImages()->first();
+
+    expect($previewMedia->mime_type)->toBe('image/svg+xml')
+        ->and($previewMedia->hasGeneratedConversion(Article::CARD_CONVERSION))->toBeFalse()
+        ->and($article->previewCardUrl())->toBe($previewMedia->getUrl())
+        ->and($bodyMedia->mime_type)->toBe('image/svg+xml')
+        ->and($bodyMedia->hasGeneratedConversion(Article::ARTICLE_CONVERSION))->toBeFalse()
+        ->and($article->body)->toContain($bodyMedia->getUrl())
+        ->and($article->body)->not->toContain(ArticleAttachments::DIRECTORY)
+        ->and(Storage::disk('s3')->get($bodyMedia->getPathRelativeToRoot()))->toBe(svgBytes(width: 2400, height: 1200));
+});
+
+test('картинка в SVG переживает следующее сохранение записки', function (): void {
+    // Картинку, на которую разметка не ссылается, сохранение убирает,
+    // а ссылку ищет по идентификатору файла медиатеки. Адрес SVG — это адрес
+    // оригинала, и он обязан считаться ссылкой так же, как адрес копии.
+    $attachments = app(ArticleAttachments::class);
+    $address = $attachments->url($attachments->store(contents: svgBytes(), extension: 'svg'));
+
+    $article = app(SaveArticle::class)->handle(articleData(body: '![Схема]('.$address.')'));
+
+    expect($article->bodyImages())->toHaveCount(1);
+
+    $media = $article->bodyImages()->first();
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(body: $article->body, withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->bodyImages())->toHaveCount(1)
+        ->and($article->bodyImages()->first()->getKey())->toBe($media->getKey())
+        ->and(Storage::disk('s3')->exists($media->getPathRelativeToRoot()))->toBeTrue();
 });
 
 test('картинка текста меньше колонки не растягивается', function (): void {

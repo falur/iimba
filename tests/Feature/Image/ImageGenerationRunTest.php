@@ -422,7 +422,7 @@ test('занятая блокировка завершения заставля�
         ->and($generation->resultImages())->toBeEmpty();
 });
 
-test('результат после автоматического возврата удержания списывается без нового удержания', function (): void {
+test('результат после автоматического возврата удержания не списывается вовсе', function (): void {
     fakeQueueResponses();
 
     $generation = queuedGeneration();
@@ -440,13 +440,39 @@ test('результат после автоматического возвра�
     $generation->refresh();
     $user = $generation->user->refresh();
 
-    expect($generation->status)->toBe(MediaGenerationStatus::Succeeded)
-        ->and($generation->charged_amount)->toBe(800)
-        ->and($user->balance)->toBe(100_000 - 800)
-        ->and($user->availableBalance())->toBe(100_000 - 800)
-        ->and(BalanceOperation::query()->where('type', BalanceOperationType::Hold)->count())->toBe(1)
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->resultImages())->toBeEmpty()
+        ->and($user->balance)->toBe(100_000)
+        ->and($user->availableBalance())->toBe(100_000)
+        ->and(BalanceOperation::query()->where('type', BalanceOperationType::Charge)->count())->toBe(0)
         ->and(BalanceOperation::query()->where('type', BalanceOperationType::HoldRelease)->count())->toBe(1)
         ->and(balanceMatchesJournal($user))->toBeTrue();
+});
+
+test('генерация с уже снятым удержанием к провайдеру не уходит', function (): void {
+    fakeQueueResponses();
+
+    $generation = queuedGeneration();
+
+    BalanceOperation::query()
+        ->where('type', BalanceOperationType::Hold)
+        ->where('status', BalanceOperationStatus::Active)
+        ->update(['expires_at' => now()->subMinute()]);
+
+    expect(app(CloseExpiredHolds::class)->handle())->toBe(1);
+
+    app(RunImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::HoldExpired)
+        ->and($generation->provider_request_id)->toBeNull()
+        ->and($generation->user->refresh()->balance)->toBe(100_000);
+
+    Http::assertNothingSent();
 });
 
 test('списание считается по наценке, сохранённой при запуске, а не по изменившейся после него', function (): void {
@@ -538,12 +564,14 @@ test('модель за мегапиксель списывается по фа�
         ->and(balanceMatchesJournal($user))->toBeTrue();
 });
 
-test('нечитаемый файл списывается по объявленному размеру и пишет предупреждение', function (): void {
+test('изображение, размер которого не читается, списывается по объявленному размеру и пишет предупреждение', function (): void {
     Log::spy();
 
+    // Настоящее изображение в формате, размер которого средствами языка
+    // не читается: результат это не отменяет, а списание идёт по объявленному.
     fakeQueueResponses(
         images: [['url' => 'https://storage.fal.test/first.jpg']],
-        resultContents: 'не-изображение',
+        resultContents: unknownImageBytes(),
     );
 
     $imageModel = ImageModel::factory()->megapixel()->create([
@@ -581,6 +609,93 @@ test('нечитаемый файл списывается по объявлен
         ->and(balanceMatchesJournal($user))->toBeTrue();
 
     Log::shouldHaveReceived('warning')->once();
+});
+
+test('расширение файла результата берётся из содержимого, а не из адреса провайдера', function (): void {
+    // Адрес обещает jpeg, а отдан png: форму ответа провайдер меняет без
+    // предупреждения, и под именем файла его результат скачивает пользователь.
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.jpg']],
+        resultContents: imageBytes(width: 64, height: 64),
+    );
+
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $media = $generation->refresh()->getMedia(ImageGeneration::RESULT_COLLECTION)->first();
+
+    expect($media?->file_name)->toBe('result-1.png')
+        ->and($media?->mime_type)->toBe('image/png');
+});
+
+test('незнакомый тип файла результата оставляет запасное расширение', function (): void {
+    // Настоящее изображение в формате, которого приложение не знает: формата
+    // оно не обещает, поэтому готового результата пользователь не теряет.
+    fakeQueueResponses(
+        images: [['url' => 'https://storage.fal.test/first.webp']],
+        resultContents: unknownImageBytes(),
+    );
+
+    $generation = queuedGeneration();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    expect($generation->refresh()->getMedia(ImageGeneration::RESULT_COLLECTION)->first()?->file_name)
+        ->toBe('result-1.png');
+});
+
+test('файл результата, изображением не являющийся, не сохраняется и удержание возвращается целиком', function (): void {
+    fakeQueueResponses(resultContents: str_repeat('вовсе не изображение ', 100));
+
+    $generation = queuedGeneration();
+    $user = $generation->user;
+    $temporaryFiles = temporaryMediaFilesCount();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->getMedia(ImageGeneration::RESULT_COLLECTION))->toBeEmpty()
+        ->and($generation->charged_amount)->toBeNull()
+        ->and($generation->activeHold())->toBeNull()
+        ->and($user->refresh()->balance)->toBe(100_000)
+        ->and(balanceMatchesJournal($user))->toBeTrue()
+        ->and(temporaryMediaFilesCount())->toBe($temporaryFiles);
+});
+
+test('негодный файл одного изображения отменяет весь результат', function (): void {
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['images' => [
+            ['url' => 'https://storage.fal.test/first.png'],
+            ['url' => 'https://storage.fal.test/second.png'],
+        ]]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/second.png' => Http::response(str_repeat('вовсе не изображение ', 100)),
+        'storage.fal.test/*' => Http::response(imageBytes(width: 64, height: 64)),
+    ]);
+
+    $generation = queuedGeneration(imagesCount: 2);
+    $user = $generation->user;
+    $temporaryFiles = temporaryMediaFilesCount();
+
+    app(RunImageGeneration::class)->handle($generation->id);
+    app(PollImageGeneration::class)->handle($generation->id);
+
+    $generation->refresh();
+
+    expect($generation->status)->toBe(MediaGenerationStatus::Failed)
+        ->and($generation->failure_reason)->toBe(MediaGenerationFailureReason::DownloadFailed)
+        ->and($generation->getMedia(ImageGeneration::RESULT_COLLECTION))->toBeEmpty()
+        ->and($user->refresh()->balance)->toBe(100_000)
+        ->and(balanceMatchesJournal($user))->toBeTrue()
+        ->and(temporaryMediaFilesCount())->toBe($temporaryFiles);
 });
 
 test('площадь скачанного файла сохраняется свойством медиатеки', function (): void {

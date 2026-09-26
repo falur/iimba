@@ -130,10 +130,19 @@ final class PollImageGeneration
     }
 
     /**
-     * Истёк ли срок удержания под эту генерацию.
+     * Истёк ли срок удержания под эту генерацию. Спрашивается об этом
+     * сначала журнал операций: удержание, уже снятое фоновым закрытием
+     * просроченных, — свершившийся факт, и генерация с ним обязана
+     * завершиться отказом, а не дойти до списания, которому нечего закрывать.
+     * Срок из настроек остаётся вторым признаком: он срабатывает раньше,
+     * чем фоновое закрытие доберётся до удержания.
      */
     private function isHoldExpired(ImageGeneration $generation): bool
     {
+        if ($generation->hasReleasedHold()) {
+            return true;
+        }
+
         $lifetimeMinutes = $this->config->integer('billing.media_hold_lifetime_minutes');
 
         return $generation->created_at !== null
@@ -164,6 +173,7 @@ final class PollImageGeneration
         return match ($reason) {
             MediaFailureReason::ProxyUnavailable => MediaGenerationFailureReason::ProxyUnavailable,
             MediaFailureReason::Timeout => MediaGenerationFailureReason::Timeout,
+            MediaFailureReason::ContentRejected => MediaGenerationFailureReason::ContentRejected,
             default => MediaGenerationFailureReason::ProviderError,
         };
     }

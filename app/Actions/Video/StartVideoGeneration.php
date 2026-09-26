@@ -120,6 +120,19 @@ final class StartVideoGeneration
     }
 
     /**
+     * Имя, под которым исходный файл ложится в коллекцию новой генерации.
+     * Загруженный с устройства называется `source`, и взятый из истории
+     * называется так же: прежнее имя `result` говорило бы о файле
+     * не то, чем он стал, — исходным файлом этой генерации.
+     */
+    private static function sourceFileName(Media $media): string
+    {
+        $extension = pathinfo(path: $media->file_name, flags: PATHINFO_EXTENSION);
+
+        return 'source.'.($extension === '' ? 'bin' : $extension);
+    }
+
+    /**
      * Запись генерации и удержание под неё создаются одной транзакцией:
      * генерации без удержания и удержания без генерации быть не может.
      * Наценка запоминается в самой генерации: списание и последующая сверка
@@ -191,7 +204,11 @@ final class StartVideoGeneration
         }
 
         if ($sourceMedia instanceof Media) {
-            $sourceMedia->copy(model: $generation, collectionName: VideoGeneration::SOURCE_COLLECTION);
+            $sourceMedia->copy(
+                model: $generation,
+                collectionName: VideoGeneration::SOURCE_COLLECTION,
+                fileName: self::sourceFileName($sourceMedia),
+            );
         }
     }
 }

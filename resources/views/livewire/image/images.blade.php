@@ -221,11 +221,18 @@
                         </div>
                     @endforelse
                 </div>
+
+                @if ($this->generations->hasPages())
+                    <div class="mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                        {{ $this->generations->links() }}
+                    </div>
+                @endif
             </section>
             <p class="px-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Можно закрыть вкладку — результат сохранится в истории. Файлы доступны всем, у кого есть ссылка: не используйте конфиденциальные изображения.</p>
         </div>
     </div>
-    <x-modal id="image-generation-modal" wire="showGeneration" size="4xl" center scrollable blur x-on:close="$wire.closeGeneration()">
+    {{-- Закрытие уже закрытой карточки лишний запрос не шлёт: после удаления генерации страница уходит в раздел, и снимок компонента с прежним адресом туда бы не доехал. --}}
+    <x-modal id="image-generation-modal" wire="showGeneration" size="4xl" center scrollable blur x-on:close="$wire.generationId && $wire.closeGeneration()">
         <x-slot:title>
             <span id="modal-title" class="block py-1 text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ $generationId === null ? 'Детали изображения' : 'Генерация №'.$generationId }}</span>
             @if ($this->selectedGeneration !== null)
@@ -241,7 +248,7 @@
                         <div class="flex flex-wrap items-center gap-2">
                             <x-badge :text="$generation->status->label()" :color="$generation->status === \App\Enums\MediaGenerationStatus::Failed ? 'red' : 'indigo'" light round />
                             <span class="text-sm text-slate-600 dark:text-zinc-400">
-                                {{ $generation->charged_amount === null ? 'Удержано '.\App\Support\Money::format($generation->held_amount) : 'Списано '.\App\Support\Money::format($generation->charged_amount) }}
+                                {{ $generation->charged_amount !== null ? 'Списано '.\App\Support\Money::format($generation->charged_amount) : ($generation->isHoldReturned() ? 'Возвращено ' : 'Удержано ').\App\Support\Money::format($generation->held_amount) }}
                             </span>
                         </div>
 

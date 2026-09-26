@@ -22,23 +22,8 @@ final class ReceiveArticleImage
 {
     use AsAction;
 
-    /** Потолок размера принимаемого файла. Байты. */
-    public const int MAX_BYTES = 10 * 1024 * 1024;
-
     /** Срок ожидания ответа от источника. Секунды. */
     public const int TIMEOUT_SECONDS = 30;
-
-    /**
-     * Допустимые типы картинок и расширения, под которыми они сохраняются.
-     *
-     * @var array<string, string>
-     */
-    public const array ALLOWED_TYPES = [
-        'image/png' => 'png',
-        'image/jpeg' => 'jpg',
-        'image/webp' => 'webp',
-        'image/gif' => 'gif',
-    ];
 
     public function __construct(
         private readonly HttpFactory $http,
@@ -58,10 +43,10 @@ final class ReceiveArticleImage
             throw ArticleImageRejectedException::make('Картинка пустая.');
         }
 
-        if (strlen($contents) > self::MAX_BYTES) {
+        if (strlen($contents) > ArticleAttachments::MAX_BYTES) {
             throw ArticleImageRejectedException::make(sprintf(
                 'Картинка больше %d МБ.',
-                intdiv(num1: self::MAX_BYTES, num2: 1024 * 1024),
+                intdiv(num1: ArticleAttachments::MAX_BYTES, num2: 1024 * 1024),
             ));
         }
 
@@ -166,24 +151,25 @@ final class ReceiveArticleImage
     /**
      * Расширение по фактическому типу файла. Тип читается из самих байтов,
      * а не из имени: имя приходит от клиента и ничего не подтверждает.
+     * Перечень допустимых типов общий у обеих дверей каталога вложений.
      */
     private function extension(string $contents): string
     {
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $type = $this->attachments->mediaTypeOf($contents);
 
-        if ($finfo === false) {
+        if ($type === null) {
             throw ArticleImageRejectedException::make('Тип картинки определить не удалось.');
         }
 
-        $type = finfo_buffer(finfo: $finfo, string: $contents);
-        finfo_close($finfo);
+        $extension = $this->attachments->extensionFor($type);
 
-        if (! is_string($type) || ! array_key_exists(key: $type, array: self::ALLOWED_TYPES)) {
-            throw ArticleImageRejectedException::make(
-                'Такой тип картинки не принимается. Допустимы png, jpeg, webp и gif.',
-            );
+        if ($extension === null) {
+            throw ArticleImageRejectedException::make(sprintf(
+                'Такой тип картинки не принимается. Допустимы %s.',
+                ArticleAttachments::allowedFormats(),
+            ));
         }
 
-        return self::ALLOWED_TYPES[$type];
+        return $extension;
     }
 }

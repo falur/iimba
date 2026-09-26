@@ -91,8 +91,12 @@ final class ImageModelForm
                     ->schema([
                         TextInput::make('provider_unit_price_raw')->label('Цена за единицу, тысячные доли копейки')
                             ->formatStateUsing(fn (ImageModel $record): ?int => $record->provider_unit_price)->disabled(),
-                        TextInput::make('created_at')->label('Создана')->disabled(),
-                        TextInput::make('updated_at')->label('Обновлена')->disabled(),
+                        TextInput::make('created_at')->label('Создана')
+                            ->formatStateUsing(fn (ImageModel $record): ?string => $record->created_at?->format('d.m.Y H:i'))
+                            ->disabled(),
+                        TextInput::make('updated_at')->label('Обновлена')
+                            ->formatStateUsing(fn (ImageModel $record): ?string => $record->updated_at?->format('d.m.Y H:i'))
+                            ->disabled(),
                         Textarea::make('size_limits')->label('Ограничения размера (JSON)')
                             ->formatStateUsing(fn (ImageModel $record): string => $record->size_limits?->toJson(JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?? 'нет')
                             ->rows(10)->disabled(),

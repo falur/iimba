@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Article\PruneArticleAttachments;
+use App\Actions\Audio\SyncAudioModels;
 use App\Actions\Billing\CloseExpiredHolds;
 use App\Actions\Billing\ReconcileMediaCharges;
 use App\Actions\Billing\ReconcilePendingPayments;
@@ -69,6 +70,7 @@ function scheduledJobs(): array
         'чат-модели' => ['chat-models:sync', SyncChatModels::class, QueueName::Chats],
         'модели изображений' => ['image-models:sync', SyncImageModels::class, QueueName::Images],
         'модели видео' => ['video-models:sync', SyncVideoModels::class, QueueName::Video],
+        'аудио-модели' => ['audio-models:sync', SyncAudioModels::class, QueueName::Audio],
         'просроченные удержания' => ['billing:close-expired-holds', CloseExpiredHolds::class, QueueName::Default],
         'сторож генераций' => ['media:resume-abandoned-generations', ResumeAbandonedMediaGenerations::class, QueueName::Default],
         'суточная сверка' => ['billing:reconcile-media-charges', ReconcileMediaCharges::class, QueueName::Default],
@@ -152,6 +154,7 @@ test('задача синхронизации медиа-каталога жив
 })->with([
     'модели изображений' => [SyncImageModels::class, 'fal.image_models'],
     'модели видео' => [SyncVideoModels::class, 'fal.video_models'],
+    'аудио-модели' => [SyncAudioModels::class, 'fal.audio_models'],
 ]);
 
 test('задача синхронизации каталога чатов живёт дольше своего запроса к провайдеру', function (): void {

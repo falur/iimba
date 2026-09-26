@@ -7,6 +7,7 @@ use App\Enums\BalanceOperationDirection;
 use App\Enums\BalanceOperationType;
 use App\Enums\MediaGenerationStatus;
 use App\Livewire\App\Transactions;
+use App\Models\AudioGeneration;
 use App\Models\BalanceOperation;
 use App\Models\ImageGeneration;
 use App\Models\User;
@@ -345,7 +346,115 @@ test('сверка уточняет списание за генерацию в�
         ->and($refinement?->amount)->toBe(10_000);
 });
 
-test('счёт провайдера запрашивается одним проходом на оба домена', function (): void {
+test('сверка уточняет списание за генерацию аудио наравне с остальными', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    $audio = AudioGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-audio',
+        'markup_percent' => 100,
+        'charged_amount' => 2_000,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    // Провайдер выставил 0,2 $ — это 2 000 копеек себестоимости против нашей
+    // тысячи, поэтому недостача дописывается.
+    fakeBillingEvents([billingEvent(requestId: 'req-audio', nanoUsd: 200_000_000)]);
+
+    $result = app(ReconcileMediaCharges::class)->handle();
+
+    $audio->refresh();
+
+    $refinement = $user->balanceOperations()
+        ->where(column: 'type', operator: '=', value: BalanceOperationType::Reconciliation)
+        ->where(column: 'subject_type', operator: '=', value: $audio->getMorphClass())
+        ->first();
+
+    expect($result->reconciledCount)->toBe(1)
+        ->and($result->refinedCount)->toBe(1)
+        ->and($audio->provider_actual_cost)->toBe(2_000)
+        ->and($audio->reconciled_at)->not->toBeNull()
+        ->and($refinement?->direction)->toBe(BalanceOperationDirection::Minus)
+        ->and($refinement?->amount)->toBe(2_000);
+});
+
+test('удалённая пользователем генерация аудио сверяется наравне с остальными', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    $audio = AudioGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-audio',
+        'markup_percent' => 100,
+        'charged_amount' => 2_000,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    $audio->delete();
+
+    fakeBillingEvents([billingEvent(requestId: 'req-audio', nanoUsd: 200_000_000)]);
+
+    $result = app(ReconcileMediaCharges::class)->handle();
+
+    expect($result->reconciledCount)->toBe(1)
+        ->and(AudioGeneration::withTrashed()->findOrFail($audio->id)->reconciled_at)->not->toBeNull();
+});
+
+test('фактическая себестоимость двухступенчатой генерации складывается из счетов обеих ступеней', function (): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    // Подготовка 0,02 $ и озвучка 0,18 $ — это 200 и 1 800 копеек
+    // себестоимости; с наценкой 100% пользователь заплатил 4 000 копеек.
+    $audio = AudioGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-tts',
+        'preparation_request_id' => 'req-clone',
+        'markup_percent' => 100,
+        'charged_amount' => 4_000,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    fakeBillingEvents([
+        billingEvent(requestId: 'req-tts', nanoUsd: 180_000_000),
+        billingEvent(requestId: 'req-clone', nanoUsd: 20_000_000),
+    ]);
+
+    $result = app(ReconcileMediaCharges::class)->handle();
+
+    $audio->refresh();
+
+    expect($result->reconciledCount)->toBe(1)
+        ->and($result->differenceCount)->toBe(0)
+        ->and($result->refinedCount)->toBe(0)
+        ->and($audio->provider_actual_cost)->toBe(2_000)
+        ->and($audio->reconciled_at)->not->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000)
+        ->and($user->balanceOperations()->where(column: 'type', operator: '=', value: BalanceOperationType::Reconciliation)->count())->toBe(0);
+});
+
+test('счёт одной ступени двухступенчатую генерацию не сверяет', function (string $requestId): void {
+    $user = User::factory()->create(['balance' => 1_000_000]);
+
+    $audio = AudioGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-tts',
+        'preparation_request_id' => 'req-clone',
+        'markup_percent' => 100,
+        'charged_amount' => 4_000,
+        'finished_at' => now()->subDays(2),
+    ]);
+
+    fakeBillingEvents([billingEvent(requestId: $requestId, nanoUsd: 20_000_000)]);
+
+    $result = app(ReconcileMediaCharges::class)->handle();
+
+    $audio->refresh();
+
+    expect($result->reconciledCount)->toBe(0)
+        ->and($audio->provider_actual_cost)->toBeNull()
+        ->and($audio->reconciled_at)->toBeNull()
+        ->and($user->refresh()->balance)->toBe(1_000_000);
+})->with([
+    'счёт только за подготовку' => ['req-clone'],
+    'счёт только за озвучку' => ['req-tts'],
+]);
+
+test('счёт провайдера запрашивается одним проходом на все домены', function (): void {
     $user = User::factory()->create(['balance' => 1_000_000]);
 
     ImageGeneration::factory()->for($user)->succeeded()->create([
@@ -356,6 +465,11 @@ test('счёт провайдера запрашивается одним про
     VideoGeneration::factory()->for($user)->succeeded()->create([
         'provider_request_id' => 'req-video',
         'finished_at' => now()->subDays(3),
+    ]);
+
+    AudioGeneration::factory()->for($user)->succeeded()->create([
+        'provider_request_id' => 'req-audio',
+        'finished_at' => now()->subDays(4),
     ]);
 
     fakeBillingEvents([]);
