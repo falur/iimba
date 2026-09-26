@@ -211,7 +211,7 @@ class User extends Authenticatable implements HasMedia, HasName
     }
 
     /**
-      * Подключение аккаунта к телеграм-боту. Оно единственно: у аккаунта
+     * Подключение аккаунта к телеграм-боту. Оно единственно: у аккаунта
      * не больше одного Telegram.
      *
      * @return HasOne<TelegramAccount, $this>

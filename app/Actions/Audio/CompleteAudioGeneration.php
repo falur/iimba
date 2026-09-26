@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Audio;
 
 use App\Actions\Billing\SettleHold;
+use App\Actions\Telegram\NotifyGenerationFinished;
 use App\Data\Audio\AudioPriceRuleData;
 use App\Data\Audio\AudioTrackFileData;
 use App\Data\Provider\MediaFileData;
@@ -67,6 +68,7 @@ final class CompleteAudioGeneration
         private readonly MediaGenerationLock $generationLock,
         private readonly MediaMp3Converter $mp3Converter,
         private readonly Config $config,
+        private readonly NotifyGenerationFinished $notifyGenerationFinished,
     ) {}
 
     public function handle(int $generationId): void
@@ -406,14 +408,14 @@ final class CompleteAudioGeneration
             markupPercent: $generation->markup_percent,
         );
 
-        $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount, $transcript): void {
+        $settled = $this->connection->transaction(function () use ($generation, $providerCost, $chargedAmount, $transcript): bool {
             $locked = AudioGeneration::query()
                 ->whereKey($generation->id)
                 ->lockForUpdate()
                 ->first();
 
             if (! $locked instanceof AudioGeneration || $locked->status->isFinished()) {
-                return;
+                return false;
             }
 
             $locked->status = MediaGenerationStatus::Succeeded;
@@ -431,7 +433,19 @@ final class CompleteAudioGeneration
                 idempotencyKey: 'audio-generation:'.$locked->id.':settle',
                 subject: $locked,
             );
+
+            return true;
         });
+
+        if ($settled) {
+            // Сообщение уходит только после фиксации транзакции списания
+            // и судьбу генерации не меняет: его неудача не трогает ни статус,
+            // ни списание, ни возврат удержания.
+            $this->notifyGenerationFinished->handle(
+                kind: MediaGenerationKind::Audio,
+                generationId: $generation->id,
+            );
+        }
     }
 
     /**

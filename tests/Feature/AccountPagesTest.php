@@ -29,7 +29,7 @@ test('карточки доступных разделов целиком явл
     @$document->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
     $xpath = new DOMXPath($document);
 
-    foreach (['chats.index', 'images.index', 'videos.index'] as $route) {
+    foreach (['chats.index', 'images.index', 'videos.index', 'audio.index'] as $route) {
         $cards = $xpath->query('//section[@aria-label="Разделы генерации"]//a[@href="'.route($route).'"]');
         expect($cards)->not->toBeFalse();
         expect($cards->length)->toBe(1);

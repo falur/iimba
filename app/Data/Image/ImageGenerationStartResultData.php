@@ -41,6 +41,10 @@ final class ImageGenerationStartResultData extends Data
                 Money::format($this->shortfallAmount),
             ),
             MediaGenerationRefusalReason::SourceFileMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
+            MediaGenerationRefusalReason::SourceFileTooLong => 'Исходный файл длиннее, чем принимает модель.',
+            MediaGenerationRefusalReason::VoiceUnavailable,
+            MediaGenerationRefusalReason::PromptTooLong,
+            MediaGenerationRefusalReason::SourceAudioUnreadable,
             null => 'Генерация не запущена. Попробуйте ещё раз.',
         };
     }

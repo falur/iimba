@@ -14,13 +14,11 @@ use App\Data\Image\ImageGenerationRequestData;
 use App\Data\Image\ImageModelOptionData;
 use App\Data\Image\ImageSizeData;
 use App\Enums\ImageGenerationMode;
-use App\Enums\MediaGenerationRefusalReason;
 use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\ImageSizeCalculator;
-use App\Support\Money;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -495,32 +493,6 @@ final class Images extends Component
         }
 
         return $parameters;
-    }
-
-    /**
-     * Причина отказа словами пользователя: что произошло и что с этим делать.
-     */
-    private function refusalMessage(ImageGenerationStartResultData $result): string
-    {
-        return match ($result->refusalReason) {
-            MediaGenerationRefusalReason::ModelUnavailable => 'Модель больше не принимает запросы. Выберите другую.',
-            MediaGenerationRefusalReason::SourceFileTooLong => 'Исходный файл длиннее, чем принимает модель.',
-            MediaGenerationRefusalReason::ConcurrencyLimit => sprintf(
-                'Одновременно выполняется %d генерации. Дождитесь окончания хотя бы одной.',
-                $result->pendingCount,
-            ),
-            MediaGenerationRefusalReason::InsufficientFunds => sprintf(
-                'Не хватает %s на балансе. Пополните баланс и повторите запуск.',
-                Money::format($result->shortfallAmount),
-            ),
-            MediaGenerationRefusalReason::SourceFileMissing => 'Добавьте исходное изображение: загрузите файл или выберите готовую генерацию.',
-            // Голос, предел длины текста и нечитаемая запись — причины раздела
-            // аудио: здесь они недостижимы и разбираются общим отказом.
-            MediaGenerationRefusalReason::VoiceUnavailable,
-            MediaGenerationRefusalReason::PromptTooLong,
-            MediaGenerationRefusalReason::SourceAudioUnreadable,
-            null => 'Генерация не запущена. Попробуйте ещё раз.',
-        };
     }
 
     private function selectedMode(): ImageGenerationMode

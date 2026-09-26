@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Actions\Audio\CompleteAudioGeneration;
+use App\Actions\Audio\FailAudioGeneration;
+use App\Actions\Audio\StartAudioGeneration;
 use App\Actions\Image\CancelImageGeneration;
 use App\Actions\Image\CompleteImageGeneration;
 use App\Actions\Image\FailImageGeneration;
@@ -12,6 +15,7 @@ use App\Actions\Telegram\SendBotMessage;
 use App\Actions\Video\CompleteVideoGeneration;
 use App\Actions\Video\FailVideoGeneration;
 use App\Actions\Video\StartVideoGeneration;
+use App\Data\Audio\AudioGenerationRequestData;
 use App\Data\Image\ImageGenerationParameterData;
 use App\Data\Image\ImageGenerationRequestData;
 use App\Data\System\ConfigurationIssueData;
@@ -24,6 +28,9 @@ use App\Enums\MediaGenerationKind;
 use App\Enums\MediaGenerationStatus;
 use App\Enums\QueueName;
 use App\Enums\VideoParameter;
+use App\Models\AudioGeneration;
+use App\Models\AudioModel;
+use App\Models\AudioVoice;
 use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\TelegramAccount;
@@ -82,7 +89,20 @@ function fakeMediaResponses(string $resultKey = 'images'): void
         'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
         'storage.fal.test/*' => Http::response($resultKey === 'images'
             ? imageBytes(width: 1024, height: 1024)
-            : 'содержимое-ролика'),
+            : videoBytes()),
+    ]);
+}
+
+/**
+ * Ответы провайдера по готовой генерации аудио.
+ */
+function fakeAudioResponse(): void
+{
+    Http::fake([
+        'queue.fal.test/*/requests/*/status' => Http::response(['status' => 'COMPLETED']),
+        'queue.fal.test/*/requests/*' => Http::response(['audio' => ['url' => 'https://storage.fal.test/result.mp3']]),
+        'queue.fal.test/*' => Http::response(['request_id' => 'req-42', 'status' => 'IN_QUEUE']),
+        'storage.fal.test/*' => Http::response(audioBytes()),
     ]);
 }
 
@@ -132,6 +152,35 @@ function runningVideoGenerationOf(User $account): VideoGeneration
     );
 
     $generation = VideoGeneration::query()->findOrFail($result->generationId);
+    $generation->status = MediaGenerationStatus::Running;
+    $generation->provider_request_id = 'req-42';
+    $generation->started_at = now();
+    $generation->save();
+
+    return $generation;
+}
+
+/**
+ * Генерация аудио этого аккаунта, запрос по которой провайдер уже принял.
+ */
+function runningAudioGenerationOf(User $account): AudioGeneration
+{
+    $audioModel = AudioModel::factory()->create([
+        'markup_percent' => 100,
+        'provider_unit_price' => 1_000_000,
+    ]);
+    $audioVoice = AudioVoice::factory()->for($audioModel, 'audioModel')->create();
+
+    $result = app(StartAudioGeneration::class)->handle(
+        user: $account,
+        request: new AudioGenerationRequestData(
+            audioModelId: $audioModel->id,
+            prompt: str_repeat('а', 1000),
+            audioVoiceId: $audioVoice->id,
+        ),
+    );
+
+    $generation = AudioGeneration::query()->findOrFail($result->generationId);
     $generation->status = MediaGenerationStatus::Running;
     $generation->provider_request_id = 'req-42';
     $generation->started_at = now();
@@ -197,6 +246,28 @@ test('готовое видео приходит сообщением', function
     });
 });
 
+test('готовое аудио приходит сообщением с кнопкой на эту генерацию', function (): void {
+    $account = messageRecipient();
+    $generation = runningAudioGenerationOf($account);
+
+    fakeAudioResponse();
+
+    app(CompleteAudioGeneration::class)->handle($generation->id);
+
+    expect($generation->fresh()?->status)->toBe(MediaGenerationStatus::Succeeded);
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1, function (
+        SendBotMessage $action,
+        array $parameters,
+    ) use ($generation): bool {
+        [$telegramUserId, $text, $button] = $parameters;
+
+        return $telegramUserId === 777_000_111
+            && $text === 'Аудио готово.'
+            && str_contains($button->url, 'to=%2Faudio%2F'.$generation->id);
+    });
+});
+
 test('отказ изображения приходит сообщением с причиной', function (): void {
     $generation = ImageGeneration::factory()->for(messageRecipient())->create();
 
@@ -230,6 +301,25 @@ test('отказ видео приходит сообщением с причи�
         [, $text] = $parameters;
 
         return $text === 'Видео не получилось: генерация не завершилась за отведённое время.';
+    });
+});
+
+test('отказ аудио приходит сообщением с причиной', function (): void {
+    $generation = AudioGeneration::factory()->for(messageRecipient())->create();
+
+    app(FailAudioGeneration::class)->handle(
+        generationId: $generation->id,
+        reason: MediaGenerationFailureReason::ProviderError,
+    );
+
+    SendBotMessage::assertPushedOn(QueueName::Default->value, 1, function (
+        SendBotMessage $action,
+        array $parameters,
+    ) use ($generation): bool {
+        [, $text, $button] = $parameters;
+
+        return $text === 'Аудио не получилось: провайдер не выполнил генерацию.'
+            && str_contains($button->url, 'to=%2Faudio%2F'.$generation->id);
     });
 });
 
