@@ -100,7 +100,9 @@ test('форма открывается на озвучке с первой мо
         ->assertSet('kind', AudioKind::Speech->value)
         ->assertSet('audioModelId', $voice->audio_model_id)
         ->assertSet('audioVoiceId', $voice->id)
-        ->assertSet('durationSeconds', null);
+        ->assertSet('durationSeconds', null)
+        ->assertSeeHtml('href="#audio-gallery"')
+        ->assertSeeHtml('x-ref="generationHistory"');
 });
 
 test('смена вида начинает форму заново и меняет набор моделей', function (): void {
@@ -517,7 +519,7 @@ function sectionTranscriptionModel(): AudioModel
     ]);
 }
 
-test('переключатель показывает расшифровку, и её форма просит запись вместо текста', function (): void {
+test('переключатель показывает звук в текст, и его форма просит запись вместо текста', function (): void {
     sectionSpeechVoice();
     $transcription = sectionTranscriptionModel();
 
@@ -531,6 +533,9 @@ test('переключатель показывает расшифровку, и
         ->assertSet('audioVoiceId', null)
         ->assertSet('durationSeconds', null)
         ->assertSeeHtml('id="audio-source"')
+        ->assertSee('Звук в текст')
+        ->assertSee('Перетащите запись сюда')
+        ->assertSee('или нажмите, чтобы выбрать файл')
         ->assertDontSeeHtml('id="audio-prompt"')
         ->assertSee('mp3, wav, m4a или ogg, не больше 100 МБ');
 });
@@ -667,7 +672,7 @@ test('карточка расшифровки показывает текст с
         ->assertSee('Показать целиком')
         ->assertSeeHtml('source.mp3')
         ->call('openGeneration', $generation->id)
-        ->assertSee('Расшифровка')
+        ->assertSee('Текст из записи')
         ->assertSee('Исходный файл')
         ->assertDontSee('Скачать');
 });

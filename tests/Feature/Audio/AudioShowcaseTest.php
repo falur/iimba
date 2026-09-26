@@ -62,7 +62,7 @@ test('прайс не показывает выключенные и недос�
         ->assertSeeText('Модели временно недоступны.');
 });
 
-test('прайс показывает расшифровку с ценой за минуту записи', function (): void {
+test('прайс показывает звук в текст с ценой за минуту записи', function (): void {
     AudioModel::factory()->transcription()->create([
         'provider_unit_price' => 6_000_000,
         'markup_percent' => 100,
@@ -70,7 +70,7 @@ test('прайс показывает расшифровку с ценой за 
     ]);
 
     Livewire::test(Prices::class)
-        ->assertSeeText('Расшифровка')
+        ->assertSeeText('Звук в текст')
         ->assertSeeText('Расшифровка проверки')
         ->assertSeeText('за минуту записи');
 });

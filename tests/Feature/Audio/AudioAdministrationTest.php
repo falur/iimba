@@ -332,7 +332,7 @@ test('карточка расшифровки показывает текст в
 
     Livewire::actingAs(audioGenerationViewer())
         ->test(ViewAudioGeneration::class, ['record' => $generation->getRouteKey()])
-        ->assertSeeText('Расшифровка')
+        ->assertSeeText('Текст из записи')
         ->assertSeeText('Здравствуйте, это расшифровка.')
         ->assertSeeText('Исходный файл');
 });

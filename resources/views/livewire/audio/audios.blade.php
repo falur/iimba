@@ -20,6 +20,12 @@
                 </div>
             </div>
         </div>
+        <div class="flex shrink-0 items-center gap-2">
+            <a href="#audio-gallery" x-on:click.prevent="$refs.generationHistory.focus({ preventScroll: true }); $refs.generationHistory.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })" class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-indigo-400 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:text-sm">
+                <x-icon name="clock" class="size-4" />
+                История
+            </a>
+        </div>
     </div>
 
     <div class="grid items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
@@ -80,21 +86,39 @@
                 @if ($this->selectedModel?->requiresSourceFile())
                     <div class="space-y-2">
                         <label for="audio-source" class="text-sm font-semibold">{{ $this->sourceFileTitle }}</label>
-                        <input id="audio-source" type="file" wire:model="sourceFile" accept="{{ $this->sourceFileAccept }}"
-                            class="block w-full cursor-pointer rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-600 focus:border-indigo-400 focus:outline-2 focus:outline-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-950/50 dark:file:bg-indigo-500/10 dark:file:text-indigo-300">
+                        <div
+                            x-data="{ dragging: false, uploading: false, uploadFailed: false }"
+                            x-on:livewire-upload-start="uploading = true; uploadFailed = false"
+                            x-on:livewire-upload-finish="uploading = false; $refs.sourceInput.value = ''"
+                            x-on:livewire-upload-error="uploading = false; uploadFailed = true"
+                            x-on:livewire-upload-cancel="uploading = false"
+                            x-on:dragover.prevent="dragging = !uploading && $event.dataTransfer.types.includes('Files')"
+                            x-on:dragleave.prevent="if (!$el.contains($event.relatedTarget)) dragging = false"
+                            x-on:drop.prevent="dragging = false; if (!uploading && $event.dataTransfer.files.length) { const files = new DataTransfer(); files.items.add($event.dataTransfer.files[0]); $refs.sourceInput.files = files.files; $refs.sourceInput.dispatchEvent(new Event('change', { bubbles: true })); }"
+                            :class="dragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-300 bg-zinc-50/60 dark:border-zinc-700 dark:bg-zinc-950/50'"
+                            class="rounded-2xl border-2 border-dashed p-4 transition"
+                        >
+                            <input x-ref="sourceInput" id="audio-source" type="file" wire:model="sourceFile" accept="{{ $this->sourceFileAccept }}" aria-label="{{ $this->sourceFileTitle }}" class="sr-only" :disabled="uploading">
+                            <button type="button" x-on:click="$refs.sourceInput.click()" :disabled="uploading" class="flex w-full flex-col items-center gap-3 rounded-xl text-center focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:cursor-wait">
+                                <span class="flex size-12 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"><x-icon name="musical-note" class="size-6" /></span>
+                                <span class="text-sm font-medium text-slate-700 dark:text-zinc-200">Перетащите {{ mb_strtolower($this->sourceFileTitle) }} сюда</span>
+                                <span class="text-xs text-indigo-600 dark:text-indigo-400">или нажмите, чтобы выбрать файл</span>
+                            </button>
+                            @if ($sourceFile !== null || $this->sourceMedia !== null)
+                                <div class="mt-3 flex min-w-0 items-center justify-between gap-3" wire:loading.remove wire:target="sourceFile">
+                                    <span class="min-w-0 break-all text-xs text-slate-500 dark:text-zinc-400">{{ $this->sourceFileName }}</span>
+                                    <button type="button" wire:click="clearSourceFile" x-on:click="$refs.sourceInput.value = ''; uploadFailed = false" :disabled="uploading" class="shrink-0 rounded-lg px-2 py-1 text-xs text-slate-600 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-zinc-300">Убрать</button>
+                                </div>
+                            @endif
+                            <p x-cloak x-show="uploading" role="status" class="mt-3 text-xs text-indigo-600 dark:text-indigo-400">Файл загружается…</p>
+                            <p x-cloak x-show="uploadFailed" role="alert" class="mt-3 text-xs text-red-600 dark:text-red-400">Не удалось загрузить файл. Попробуйте ещё раз.</p>
+                        </div>
                         <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ $this->sourceFileHint }}</p>
                         <x-error property="sourceFile" />
-                        <div wire:loading wire:target="sourceFile" class="text-xs text-indigo-600 dark:text-indigo-400">Файл загружается…</div>
                         @if ($sourceFile !== null || $this->sourceMedia !== null)
-                            <div class="space-y-1 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-950/50" wire:loading.remove wire:target="sourceFile">
-                                <p class="truncate px-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">{{ $this->sourceFileName }}</p>
-                                <div class="flex flex-wrap items-center gap-2 px-1">
-                                    @if ($this->sourceDurationSeconds !== null)
-                                        <span class="text-xs text-zinc-500 dark:text-zinc-400">Длительность {{ $this->selectedModel?->source_file_kind?->genitive() }}: {{ $this->sourceDurationSeconds }} с</span>
-                                    @endif
-                                    <button type="button" wire:click="clearSourceFile" class="ml-auto text-xs font-medium text-zinc-500 underline-offset-2 transition hover:text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-indigo-400">Убрать файл</button>
-                                </div>
-                            </div>
+                            @if ($this->sourceDurationSeconds !== null)
+                                <p class="px-1 text-xs text-zinc-500 dark:text-zinc-400">Длительность {{ $this->selectedModel?->source_file_kind?->genitive() }}: {{ $this->sourceDurationSeconds }} с</p>
+                            @endif
                         @endif
                         @if ($this->isSourceUnreadable)
                             <x-alert text="{{ $this->sourceFileTitle }} не прочитан{{ $this->selectedModel?->source_file_kind?->isVideo() ? '' : 'а' }}. Попробуйте другой файл: {{ $this->sourceFileHint }}" icon="exclamation-triangle" color="red" light />
@@ -218,7 +242,7 @@
             </div>
         </section>
 
-        <div id="audio-gallery" class="min-w-0 scroll-mt-6 space-y-6">
+        <div id="audio-gallery" x-ref="generationHistory" tabindex="-1" class="min-w-0 scroll-mt-6 space-y-6 outline-none">
             <section aria-labelledby="audio-gallery-title" class="min-h-[580px] rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-5 dark:border-zinc-800">
                     <div>
@@ -377,7 +401,7 @@
                 @if ($generation->hasTranscript())
                     <div x-data="{ copied: false }">
                         <div class="flex items-center justify-between gap-3">
-                            <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-zinc-400">Расшифровка</p>
+                            <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-zinc-400">Текст из записи</p>
                             <button type="button" x-on:click="navigator.clipboard.writeText($refs.modalTranscript.textContent.trim()).then(() => { copied = true; setTimeout(() => copied = false, 2000) })" class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 transition hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-300 dark:hover:text-indigo-400">
                                 <x-icon name="clipboard-document" class="size-3.5" /> <span x-text="copied ? 'Скопировано' : 'Копировать'">Копировать</span>
                             </button>

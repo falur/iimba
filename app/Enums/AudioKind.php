@@ -39,7 +39,7 @@ enum AudioKind: string
             self::Speech => 'Озвучка',
             self::Music => 'Музыка',
             self::SoundEffect => 'Эффекты',
-            self::Transcription => 'Расшифровка',
+            self::Transcription => 'Звук в текст',
             self::AudioEdit => 'Изменение аудио',
             self::VideoSound => 'Звук к видео',
         };

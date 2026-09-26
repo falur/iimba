@@ -98,7 +98,7 @@ final class AudioGenerationInfolist
                         ->prose(),
 
                     TextEntry::make('transcript')
-                        ->label('Расшифровка')
+                        ->label('Текст из записи')
                         ->columnSpanFull()
                         ->placeholder('нет')
                         ->copyable()
