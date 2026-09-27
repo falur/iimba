@@ -59,6 +59,17 @@ test('рабочий домен устраняет зеркало одним р�
         ->assertDontSee('Мультимедиа-студия', escape: false);
 });
 
+test('production healthcheck доступен по HTTP без проверки домена и редиректа', function (string $origin): void {
+    config()->set('app.env', 'production');
+    config()->set('app.url', 'https://xn--80abuau.xn--p1ai');
+
+    $this->get($origin.'/up')
+        ->assertOk()
+        ->assertHeaderMissing('Location')
+        ->assertSee('Application up')
+        ->assertDontSee('rel="canonical"', escape: false);
+})->with(['http://127.0.0.1', 'http://localhost', 'http://xn--80abuau.xn--p1ai']);
+
 test('публичный завершающий слеш устраняется без цепочки редиректов и не затрагивает POST', function (): void {
     config()->set('app.env', 'production');
     config()->set('app.url', 'https://xn--80abuau.xn--p1ai');
