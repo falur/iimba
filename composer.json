@@ -84,7 +84,7 @@
             "@lint:check",
             "@types:check",
             "@php artisan seo:audit",
-            "@php artisan test --parallel",
+            "@php artisan test --compact",
             "@composer validate --strict",
             "@composer audit --locked"
         ],
