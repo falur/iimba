@@ -9,7 +9,6 @@ use App\Models\Article;
 use App\Models\User;
 use App\Support\ArticleAttachments;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 
 beforeEach(function (): void {
     Storage::fake('s3');
@@ -43,6 +42,19 @@ test('страница записки картинку предпоказа не
 
     expect($html)->not->toContain((string) $article->previewImage()->getUrl())
         ->and($html)->toContain($article->bodyImages()->first()->getUrl(Article::ARTICLE_CONVERSION));
+});
+
+test('картинка внутри записки имеет мобильную копию и сохраняет место до загрузки', function (): void {
+    $article = articleWithImages();
+    $media = $article->bodyImages()->first();
+
+    expect($media->hasGeneratedConversion(Article::ARTICLE_MOBILE_CONVERSION))->toBeTrue();
+
+    $this->get(route('articles.show', $article))
+        ->assertOk()
+        ->assertSee('srcset="'.$media->getUrl(Article::ARTICLE_MOBILE_CONVERSION).' 800w, '.$media->getUrl(Article::ARTICLE_CONVERSION).' 900w"', escape: false)
+        ->assertSee('width="900" height="600"', escape: false)
+        ->assertSee('fetchpriority="high" />', escape: false);
 });
 
 test('плитка раздела показывает уменьшенную копию картинки предпоказа', function (): void {
@@ -81,16 +93,36 @@ test('перечень разбит по двенадцать записок н�
 
     expect(Articles::PER_PAGE)->toBe(12);
 
-    Livewire::test(Articles::class)
+    $this->get('/articles')
+        ->assertOk()
         ->assertDontSeeText($last->title)
-        ->call('gotoPage', 2)
-        ->assertSeeText($last->title);
+        ->assertSee('href="'.route('articles.index').'?page=2"', escape: false);
+
+    $this->get('/articles?page=2')->assertOk()->assertSeeText($last->title);
 });
 
 test('пустой раздел показывает пояснение вместо плитки', function (): void {
     $this->get(route('articles.index'))
         ->assertOk()
         ->assertSeeText('Пока ни одной записки не опубликовано.');
+});
+
+test('публичная пагинация нормализует первую страницу и отвергает неверную', function (): void {
+    Article::factory()->count(13)->create();
+
+    $this->get('/articles?page=1&utm_source=test')
+        ->assertStatus(301)
+        ->assertRedirect(route('articles.index').'?utm_source=test');
+
+    foreach (['0', '-1', 'abc', '01', '999999', '2.5'] as $page) {
+        $this->get('/articles?page='.$page)->assertNotFound();
+    }
+
+    $this->get('/articles?page[]=2')->assertNotFound();
+
+    $this->get('/articles?page=2&utm_source=test')
+        ->assertOk()
+        ->assertSee('rel="canonical" href="'.route('articles.index').'?page=2"', escape: false);
 });
 
 test('страница записки показывает заголовок, дату и собранный текст', function (): void {

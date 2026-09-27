@@ -22,7 +22,7 @@ final class CreateArticleTool extends ArticleTool
 {
     protected string $name = 'create_article';
 
-    protected string $description = 'Завести новую записку. Картинка предпоказа обязательна: без неё записка не сохраняется. Адрес строится из заголовка, если не задан. Временные адреса изображений из разметки при сохранении заменяются на постоянные.';
+    protected string $description = 'Завести новую записку. Перед публикацией передай seoTitle по вопросу читателя, seoDescription о пользе материала и seoKeywords — релевантные фразы без спама. Картинка предпоказа обязательна. Адрес строится из заголовка, если не задан.';
 
     /**
      * @return array<string, mixed>
@@ -42,6 +42,9 @@ final class CreateArticleTool extends ArticleTool
 
             'slug' => $schema->string()
                 ->description('Адрес записки. Без него адрес строится из заголовка.'),
+            'seoTitle' => $schema->string()->description('SEO-заголовок до 255 знаков; если не задан, используется заголовок записки.'),
+            'seoDescription' => $schema->string()->description('SEO-описание до 500 знаков; если не задано, используется текст предпоказа.'),
+            'seoKeywords' => $schema->string()->description('Тематические фразы через запятую, до 500 знаков; без спама.'),
 
             'image' => $schema->object([
                 'url' => $schema->string()->description('Адрес картинки в сети, только http или https.'),
@@ -77,6 +80,9 @@ final class CreateArticleTool extends ArticleTool
                 'body' => $request->get('body'),
                 'isPublished' => $request->get('isPublished') ?? false,
                 'slug' => $request->get('slug'),
+                'seoTitle' => $request->get('seoTitle'),
+                'seoDescription' => $request->get('seoDescription'),
+                'seoKeywords' => $request->get('seoKeywords'),
                 'previewImagePath' => $receiveArticleImage->handle($source),
             ]);
 

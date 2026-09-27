@@ -83,6 +83,7 @@
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
+            "@php artisan seo:audit",
             "@php artisan test --parallel",
             "@composer validate --strict",
             "@composer audit --locked"

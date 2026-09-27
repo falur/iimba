@@ -1,0 +1,4 @@
+interface:
+  display_name: "ИИмба: посты и Reels"
+  short_description: "Посты и Reels с мобильной демонстрацией ИИмбы"
+  default_prompt: "Используй $iimba-social, чтобы создать пост или Reels для ИИмбы по моей теме и подготовить его к публикации."

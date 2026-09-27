@@ -9,6 +9,8 @@ use App\Actions\Article\SaveArticle;
 use App\Data\Article\ArticleData;
 use App\Models\Article;
 use App\Support\ArticleAttachments;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -112,6 +114,74 @@ test('повторное сохранение записки её собстве
     expect($article->slug)->toBe('moya-zapiska');
 });
 
+test('изменение заголовка сохраняет адрес до явной правки', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(title: 'Первый заголовок'));
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(title: 'Второй заголовок', withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->slug)->toBe('pervyy-zagolovok')
+        ->and(DB::table('article_slug_redirects')->count())->toBe(0);
+});
+
+test('смена адреса создаёт историю и возврат не создаёт петлю', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(slug: 'pervyy'));
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(slug: 'vtoroy', withPreviewImage: false),
+        article: $article,
+    );
+
+    $this->get('/articles/pervyy')->assertRedirect(route('articles.show', ['article' => 'vtoroy']))->assertStatus(301);
+
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(slug: 'pervyy', withPreviewImage: false),
+        article: $article,
+    );
+
+    expect($article->slug)->toBe('pervyy')
+        ->and(DB::table('article_slug_redirects')->pluck('slug')->all())->toBe(['vtoroy']);
+
+    $this->get('/articles/pervyy')->assertOk();
+    $this->get('/articles/vtoroy')->assertRedirect(route('articles.show', ['article' => 'pervyy']))->assertStatus(301);
+});
+
+test('занятые текущий, исторический и суффикс получают свободный адрес', function (): void {
+    $first = app(SaveArticle::class)->handle(articleData(slug: 'obshchiy'));
+    $first = app(SaveArticle::class)->handle(
+        data: articleData(slug: 'novyy', withPreviewImage: false),
+        article: $first,
+    );
+    $second = app(SaveArticle::class)->handle(articleData(slug: 'vremennyy'));
+    $third = app(SaveArticle::class)->handle(articleData(slug: 'obshchiy-'.$second->id));
+    $second = app(SaveArticle::class)->handle(
+        data: articleData(slug: 'obshchiy', withPreviewImage: false),
+        article: $second,
+    );
+
+    expect($first->slug)->toBe('novyy')
+        ->and($second->slug)->toBe('obshchiy-'.$second->id.'-2')
+        ->and($third->slug)->toBe('obshchiy-'.$second->id);
+});
+
+test('черновик и удалённая записка не раскрываются по старому адресу', function (): void {
+    $article = app(SaveArticle::class)->handle(articleData(slug: 'pervyy'));
+    $article = app(SaveArticle::class)->handle(
+        data: articleData(slug: 'vtoroy', isPublished: false, withPreviewImage: false),
+        article: $article,
+    );
+
+    $this->get('/articles/pervyy')->assertNotFound();
+    $this->get('/articles/vtoroy')->assertNotFound();
+
+    $article->delete();
+
+    expect(DB::table('article_slug_redirects')->count())->toBe(0);
+    $this->get('/articles/pervyy')->assertNotFound();
+});
+
 test('записка без картинки предпоказа не сохраняется', function (): void {
     expect(fn (): Article => app(SaveArticle::class)->handle(articleData(withPreviewImage: false)))
         ->toThrow(ArticleWithoutPreviewImageException::class);
@@ -205,6 +275,32 @@ test('картинка предпоказа получает копию под �
         ->and($article->previewCardUrl())->toBe($media->getUrl(Article::CARD_CONVERSION));
 });
 
+test('подготовка старого медиа заполняет размеры и повторяется после ошибки', function (): void {
+    $article = Article::factory()->create();
+    $path = app(ArticleAttachments::class)->store(contents: imageBytes(width: 1200, height: 630), extension: 'png');
+    $media = $article->addMediaFromDisk($path, 's3')->toMediaCollection(Article::PREVIEW_COLLECTION);
+    $original = Storage::disk('s3')->get($media->getPathRelativeToRoot());
+
+    Storage::disk('s3')->put($media->getPathRelativeToRoot(), 'broken');
+    Log::spy();
+    $this->artisan('seo:prepare-media')->assertExitCode(1);
+    Log::shouldHaveReceived('warning')->once()->withArgs(
+        static fn (string $message): bool => str_contains($message, 'article_id='.$article->getKey())
+            && str_contains($message, 'media_id='.$media->getKey()),
+    );
+
+    Storage::disk('s3')->put($media->getPathRelativeToRoot(), $original);
+    $this->artisan('seo:prepare-media')->assertExitCode(0);
+
+    $media->refresh();
+
+    expect($media->getCustomProperty('width'))->toBe(1200)
+        ->and($media->getCustomProperty('height'))->toBe(630)
+        ->and($media->hasGeneratedConversion(Article::SEO_CONVERSION))->toBeTrue();
+
+    $this->artisan('seo:prepare-media')->assertExitCode(0);
+});
+
 test('картинка текста вписывается в ширину колонки и пропорции не рвёт', function (): void {
     $article = app(SaveArticle::class)->handle(
         articleData(body: '![Схема]('.storedAttachment(width: 2400, height: 1200).')'),
@@ -214,6 +310,8 @@ test('картинка текста вписывается в ширину ко�
 
     expect(conversionSize(media: $media, conversion: Article::ARTICLE_CONVERSION))
         ->toBe([Article::ARTICLE_MAX_SIDE, intdiv(num1: Article::ARTICLE_MAX_SIDE, num2: 2)])
+        ->and(conversionSize(media: $media, conversion: Article::ARTICLE_MOBILE_CONVERSION))
+        ->toBe([Article::ARTICLE_MOBILE_MAX_SIDE, intdiv(num1: Article::ARTICLE_MOBILE_MAX_SIDE, num2: 2)])
         ->and($article->body)->toContain($media->getUrl(Article::ARTICLE_CONVERSION));
 });
 

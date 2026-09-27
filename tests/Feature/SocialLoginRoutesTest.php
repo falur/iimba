@@ -45,6 +45,7 @@ test('кнопки идут в порядке перечисления: Янде
 });
 
 test('кнопки провайдера без учётных данных на странице нет', function (): void {
+    Config::set('services.vkid.client_id', '');
     configureSocialProvider(SocialProvider::Yandex);
 
     Livewire::test(Login::class)

@@ -11,9 +11,11 @@ use App\Filament\Forms\Components\ArticleImageUpload;
 use App\Filament\Forms\Components\MarkdownEditorWithAttachmentNotice;
 use App\Models\Article;
 use App\Support\ArticleAttachments;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
@@ -47,15 +49,48 @@ class ArticleForm
                 TextInput::make('slug')
                     ->label('Адрес')
                     ->maxLength(255)
-                    ->unique(ignoreRecord: true)
-                    ->helperText('Подставляется из заголовка и остаётся правимым. Занятый адрес получит номер записки.'),
+                    ->helperText('При создании подставляется из заголовка. При изменении прежний адрес перенаправит на новый; занятый адрес получит свободный суффикс.'),
 
                 Textarea::make('preview_text')
                     ->label('Текст предпоказа')
                     ->required()
                     ->maxLength(500)
+                    ->live(onBlur: true)
                     ->rows(3)
                     ->helperText('Виден в плитке раздела, не длиннее 500 знаков.'),
+
+                TextInput::make('seo_title')
+                    ->label('Заголовок в поиске')
+                    ->maxLength(255)
+                    ->live(onBlur: true)
+                    ->helperText('Без значения используется заголовок записки.'),
+
+                Textarea::make('seo_description')
+                    ->label('Описание в поиске')
+                    ->maxLength(500)
+                    ->live(onBlur: true)
+                    ->rows(3)
+                    ->helperText('Без значения используется текст предпоказа.'),
+
+                TextInput::make('seo_keywords')
+                    ->label('Тематические фразы')
+                    ->maxLength(500)
+                    ->live(onBlur: true)
+                    ->helperText('Фразы через запятую, без повторов и нерелевантных слов. Без значения используется заголовок.'),
+
+                Placeholder::make('seo_preview')
+                    ->label('Как выглядит в поиске')
+                    ->content(static function (Get $get): string {
+                        $titleValue = $get('seo_title') ?: $get('title');
+                        $descriptionValue = $get('seo_description') ?: $get('preview_text');
+                        $keywordsValue = $get('seo_keywords') ?: $get('title');
+                        $title = trim(is_string($titleValue) ? $titleValue : '');
+                        $description = trim(is_string($descriptionValue) ? $descriptionValue : '');
+                        $keywords = trim(is_string($keywordsValue) ? $keywordsValue : '');
+
+                        return sprintf('Заголовок: %s. Описание: %s. Фразы: %s.', $title, $description, $keywords);
+                    })
+                    ->columnSpanFull(),
 
                 ArticleImageUpload::make('preview_image_path')
                     ->label('Картинка предпоказа')
@@ -193,6 +228,9 @@ class ArticleForm
             isPublished: ($data['is_published'] ?? false) === true,
             slug: $slug === '' ? null : $slug,
             previewImagePath: self::previewImagePath($data),
+            seoTitle: self::nullableText(data: $data, field: 'seo_title'),
+            seoDescription: self::nullableText(data: $data, field: 'seo_description'),
+            seoKeywords: self::nullableText(data: $data, field: 'seo_keywords'),
         );
     }
 
@@ -238,5 +276,13 @@ class ArticleForm
         $value = $data[$field] ?? null;
 
         return is_string($value) ? trim($value) : '';
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function nullableText(array $data, string $field): ?string
+    {
+        $value = self::text(data: $data, field: $field);
+
+        return $value === '' ? null : $value;
     }
 }

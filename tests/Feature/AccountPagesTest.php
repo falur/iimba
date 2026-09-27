@@ -30,10 +30,13 @@ test('карточки доступных разделов ведут в раз�
     $xpath = new DOMXPath($document);
 
     foreach (['chats.index', 'images.index', 'videos.index', 'audio.index'] as $route) {
-        $sectionCards = $xpath->query('//section[@aria-label="Разделы генерации"]/article[.//h2/a[@href="'.route($route).'"]]');
-        expect($sectionCards?->length)->toBe(1);
-
-        $card = $sectionCards?->item(0);
+        $cards = $xpath->query('//section[@aria-label="Разделы генерации"]//article[.//a[@href="'.route($route).'"]]');
+        expect($cards)->not->toBeFalse();
+        expect($cards->length)->toBe(1);
+        $card = $cards->item(0);
+        expect($xpath->query('.//h2/a[@href="'.route($route).'"]', $card)?->length)->toBe(1);
+        expect($xpath->query('.//a[@href="'.route($route).'"]', $card)?->length)->toBe(2);
+        expect($xpath->query('.//a[.//a] | .//button[.//a]', $card)?->length)->toBe(0);
         $actionLinks = $xpath->query('.//div[contains(@class, "mt-auto")]//a[@href="'.route($route).'"]', $card);
 
         expect($actionLinks?->length)->toBe(1);

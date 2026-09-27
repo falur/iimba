@@ -54,6 +54,6 @@
 
     <div class="space-y-4 px-5 pb-6 pt-4 sm:px-6">
         <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-400">Тексты, изображения, видео и аудио — материалы для ваших собственных историй.</p>
-        <a href="{{ route('app') }}" wire:navigate class="flex items-center justify-between gap-3 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-500 motion-reduce:transition-none">Начать творить<x-icon name="arrow-up-right" class="size-5" /></a>
+        <a href="{{ route('app') }}" class="flex items-center justify-between gap-3 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-500 motion-reduce:transition-none">Начать творить<x-icon name="arrow-up-right" class="size-5" /></a>
     </div>
 </section>

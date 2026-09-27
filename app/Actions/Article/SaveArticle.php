@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Actions\Article;
 
+use App\Actions\Seo\PrepareArticleMedia;
 use App\Data\Article\ArticleData;
 use App\Models\Article;
 use App\Support\ArticleAttachments;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -35,6 +37,7 @@ final class SaveArticle
         private readonly ConnectionInterface $connection,
         private readonly BuildArticleSlug $buildArticleSlug,
         private readonly ArticleAttachments $attachments,
+        private readonly PrepareArticleMedia $prepareArticleMedia,
     ) {}
 
     /**
@@ -55,9 +58,25 @@ final class SaveArticle
         }
 
         return $this->connection->transaction(function () use ($data, $article, $previewImagePath): Article {
+            // Общее пространство текущих и исторических адресов занимает две
+            // таблицы; блокировка сериализует выбор и запись в обеих.
+            $this->connection->select('select pg_advisory_xact_lock(20260927, 1)');
+
+            if ($article->exists) {
+                $lockedArticle = Article::query()->lockForUpdate()->find($article->getKey());
+                if (! $lockedArticle instanceof Article) {
+                    throw new ModelNotFoundException;
+                }
+                $article = $lockedArticle;
+            }
+
+            $previousSlug = $article->exists ? $article->slug : null;
             $article->title = $data->title;
             $article->preview_text = $data->previewText;
             $article->body = $data->body;
+            $article->seo_title = $this->optionalText($data->seoTitle);
+            $article->seo_description = $this->optionalText($data->seoDescription);
+            $article->seo_keywords = $this->optionalText($data->seoKeywords);
             $article->published_at = $data->isPublished ? ($article->published_at ?? now()) : null;
 
             if (! $article->exists) {
@@ -68,14 +87,31 @@ final class SaveArticle
 
             $article->save();
 
-            $article->slug = $this->buildArticleSlug->uniqueFor(
-                source: $data->slug ?? $data->title,
-                article: $article,
-            );
+            $requestedSlug = $data->slug ?? ($previousSlug ?? $data->title);
+            $nextSlug = $this->buildArticleSlug->uniqueFor(source: $requestedSlug, article: $article);
+
+            if ($previousSlug !== $nextSlug) {
+                $this->connection->table('article_slug_redirects')
+                    ->where(column: 'article_id', operator: '=', value: $article->getKey())
+                    ->where(column: 'slug', operator: '=', value: $nextSlug)
+                    ->delete();
+
+                $article->slug = $nextSlug;
+
+                if ($previousSlug !== null) {
+                    $this->connection->table('article_slug_redirects')->insert([
+                        'article_id' => $article->getKey(),
+                        'slug' => $previousSlug,
+                        'created_at' => now(),
+                    ]);
+                }
+            }
 
             if ($previewImagePath !== null) {
-                $article->addMediaFromDisk(key: $previewImagePath, disk: $this->attachments->diskName())
+                $preview = $article->addMediaFromDisk(key: $previewImagePath, disk: $this->attachments->diskName())
                     ->toMediaCollection(Article::PREVIEW_COLLECTION);
+
+                $this->prepareArticleMedia->prepareOne($preview);
             }
 
             $article->body = $this->moveAttachmentsToMedia(article: $article, body: $data->body);
@@ -97,6 +133,17 @@ final class SaveArticle
         return $article->exists && $article->previewImage() instanceof Media;
     }
 
+    private function optionalText(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+
     /**
      * Перенести временные картинки разметки в медиатеку записки и переписать
      * их адреса на постоянные. Чужой адрес и адрес уже перенесённой картинки
@@ -115,6 +162,8 @@ final class SaveArticle
 
             $media = $article->addMediaFromDisk(key: $path, disk: $this->attachments->diskName())
                 ->toMediaCollection(Article::BODY_COLLECTION);
+
+            $this->prepareArticleMedia->prepareOne($media);
 
             // В разметку уходит адрес уменьшенной копии: оригинал с телефона
             // весит мегабайты, а читателю нужна ширина колонки. Копия для текста

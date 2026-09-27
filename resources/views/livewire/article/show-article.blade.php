@@ -1,8 +1,19 @@
 <div class="space-y-8 py-6 sm:py-10">
     <div class="mx-auto w-full max-w-3xl space-y-5">
+        <nav aria-label="Навигация по разделу" class="text-sm text-slate-500 dark:text-zinc-400">
+            <a href="{{ route('home') }}" wire:navigate class="hover:text-indigo-600 dark:hover:text-indigo-400">Главная</a>
+            <span aria-hidden="true"> / </span>
+            <a href="{{ route('articles.index') }}" wire:navigate class="hover:text-indigo-600 dark:hover:text-indigo-400">Записки</a>
+            <span aria-hidden="true"> / </span>
+            <span aria-current="page">{{ $article->title }}</span>
+        </nav>
         <x-badge text="Записка" color="indigo" light round />
         <h1 class="text-3xl font-semibold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-5xl">{{ $article->title }}</h1>
         <p class="text-sm font-medium text-slate-500 dark:text-zinc-400">{{ $article->published_at?->translatedFormat('j F Y') }}</p>
+        @if ($article->updated_at !== null && $article->published_at !== null && $article->updated_at->greaterThan($article->published_at))
+            <p class="text-sm text-slate-500 dark:text-zinc-400">Обновлено {{ $article->updated_at->translatedFormat('j F Y') }}</p>
+        @endif
+        <p class="text-sm text-slate-600 dark:text-zinc-300">Автор: <a href="{{ route('contacts') }}" wire:navigate class="font-medium text-indigo-600 hover:underline dark:text-indigo-400">ИИмба</a></p>
     </div>
 
     <article class="mx-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-white/70 bg-white/65 shadow-xl shadow-indigo-950/5 backdrop-blur-2xl dark:border-white/20 dark:bg-slate-950/45">
@@ -18,4 +29,5 @@
             Все записки
         </a>
     </div>
+    @include('seo.structured-data')
 </div>

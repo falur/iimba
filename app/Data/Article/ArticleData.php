@@ -33,6 +33,12 @@ final class ArticleData extends Data
         /** Путь новой картинки предпоказа во временном каталоге. `null` — оставить текущую. */
         #[Nullable, StringType, Max(255)]
         public ?string $previewImagePath,
+        #[Nullable, StringType, Max(255)]
+        public ?string $seoTitle = null,
+        #[Nullable, StringType, Max(500)]
+        public ?string $seoDescription = null,
+        #[Nullable, StringType, Max(500)]
+        public ?string $seoKeywords = null,
     ) {}
 
     /**
@@ -47,6 +53,9 @@ final class ArticleData extends Data
             'isPublished' => 'признак публикации',
             'slug' => 'адрес',
             'previewImagePath' => 'картинка предпоказа',
+            'seoTitle' => 'SEO-заголовок',
+            'seoDescription' => 'SEO-описание',
+            'seoKeywords' => 'SEO-фразы',
         ];
     }
 }

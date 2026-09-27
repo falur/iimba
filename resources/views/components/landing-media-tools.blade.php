@@ -1,5 +1,5 @@
 <nav aria-label="Создавайте с ИИ: чаты, видео и аудио" class="landing-photo-collage relative isolate grid grid-cols-3 gap-4 px-2 py-3 sm:gap-6">
-    <a href="{{ route('chats.index') }}" wire:navigate aria-label="Чаты — идеи, тексты и сценарии" class="landing-photo relative -rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-400">
+    <a href="{{ route('chats.index') }}" aria-label="Чаты — идеи, тексты и сценарии" class="landing-photo relative -rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-400">
         <div aria-hidden="true" class="flex h-36 flex-col gap-2 bg-linear-to-br from-indigo-500/30 via-violet-500/10 to-transparent p-2.5 sm:h-40 sm:p-3">
             <span class="flex items-center gap-1.5 text-[9px] font-medium tracking-widest text-indigo-200"><x-icon name="sparkles" class="size-3" />ИИМБА</span>
             <div class="self-end rounded-lg rounded-tr-sm bg-indigo-500 px-2 py-1.5 text-[9px] leading-snug sm:text-[11px]">Нужна идея</div>
@@ -8,7 +8,7 @@
         <div class="flex items-center justify-between gap-1 border-t border-white/10 px-2.5 py-3 sm:px-3"><span class="text-xs font-semibold sm:text-sm">Чаты</span><x-icon name="arrow-up-right" class="size-3.5 text-indigo-300" /></div>
     </a>
 
-    <a href="{{ route('videos.index') }}" wire:navigate aria-label="Видео — создайте ролик или оживите кадр" class="landing-photo relative rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-400">
+    <a href="{{ route('videos.index') }}" aria-label="Видео — создайте ролик или оживите кадр" class="landing-photo relative rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-400">
         <div aria-hidden="true" class="relative h-36 overflow-hidden sm:h-40">
             <img src="{{ asset('landing-assets/landing/mountain-cabin.webp') }}" alt="" width="1600" height="900" loading="lazy" class="size-full object-cover" />
             <div class="absolute inset-0 bg-linear-to-t from-slate-950/90 via-slate-950/10 to-transparent"></div>
@@ -26,7 +26,7 @@
         <div class="flex items-center justify-between gap-1 border-t border-white/10 px-2.5 py-3 sm:px-3"><span class="text-xs font-semibold sm:text-sm">Видео</span><x-icon name="arrow-up-right" class="size-3.5 text-rose-300" /></div>
     </a>
 
-    <a href="{{ route('audio.index') }}" wire:navigate aria-label="Аудио — озвучка, музыка и звуковые эффекты" class="landing-photo relative -rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime-300">
+    <a href="{{ route('audio.index') }}" aria-label="Аудио — озвучка, музыка и звуковые эффекты" class="landing-photo relative -rotate-3 overflow-hidden rounded-xl border border-white/30 bg-[#171a35] text-white shadow-lg shadow-slate-950/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime-300">
         <div aria-hidden="true" class="relative flex h-36 flex-col justify-between overflow-hidden bg-linear-to-br from-teal-500/25 via-lime-400/10 to-transparent p-2.5 sm:h-40 sm:p-3">
             <span class="flex items-center gap-1.5 text-[9px] font-medium tracking-widest text-lime-200"><x-icon name="musical-note" class="size-3" />ВАШ ЗВУК</span>
             <svg viewBox="0 0 160 60" class="w-full text-lime-300" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
