@@ -1,6 +1,6 @@
 @props(['title' => null, 'wide' => false])
 
-@php($landing = request()->routeIs('home', 'articles.*', 'contacts', 'legal.*'))
+@php($landing = request()->routeIs('home', 'tools.*', 'articles.*', 'contacts', 'legal.*'))
 
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
@@ -33,8 +33,10 @@
 
         <x-theme-script />
 
-        @fonts
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @unless ($landing)
+            @fonts
+        @endunless
+        @vite(['resources/css/app.css', $landing ? 'resources/js/public.js' : 'resources/js/app.js'])
     </head>
 
     <body x-data="iimbaTheme()" @class([
@@ -52,23 +54,23 @@
                 'max-w-6xl' => $landing,
             ])>
                 <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
-                    <a href="{{ route('home') }}" wire:navigate class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
+                    <a href="{{ route('home') }}" @if ($landing) wire:navigate @endif class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
                         <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
                         {{ config('app.name') }}
                     </a>
-                    @if (request()->routeIs('home', 'articles.*', 'contacts', 'legal.*'))
-                        <nav aria-label="Основная навигация" class="order-3 flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto">
-                            @foreach (['home' => 'Главная', 'articles.index' => 'Записки', 'contacts' => 'Контакты'] as $page => $label)
-                                @php($current = request()->routeIs($page) || ($page === 'articles.index' && request()->routeIs('articles.show')))
+                    @if (request()->routeIs('home', 'tools.*', 'articles.*', 'contacts', 'legal.*'))
+                        <nav aria-label="Основная навигация" class="order-3 flex w-full flex-wrap items-center justify-between gap-0 sm:order-none sm:w-auto sm:justify-center sm:gap-1">
+                            @foreach (['home' => 'Главная', 'tools.index' => 'Возможности', 'articles.index' => 'Записки', 'contacts' => 'Контакты'] as $page => $label)
+                                @php($current = request()->routeIs($page) || ($page === 'tools.index' && request()->routeIs('tools.show')) || ($page === 'articles.index' && request()->routeIs('articles.show')))
                                 <a href="{{ route($page) }}" wire:navigate @if ($current) aria-current="page" @endif @class([
-                                    'rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500',
+                                    'rounded-xl px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 sm:px-3 sm:text-sm',
                                     'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' => $current,
                                     'text-slate-600 hover:bg-white/40 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white' => ! $current,
                                 ])>{{ $label }}</a>
                             @endforeach
                         </nav>
                         <div class="ml-auto flex flex-wrap items-stretch justify-end gap-2 sm:ml-0">
-                            <x-button :href="route(auth()->check() ? 'app' : 'login')" wire:navigate :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" sm round="xl" class="min-h-0! py-0! border-0! bg-linear-to-br! from-indigo-500! to-violet-600! px-4! font-semibold text-white! shadow-none! ring-0! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 dark:text-white!" />
+                            <x-button :href="route(auth()->check() ? 'app' : 'login')" :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" sm round="xl" class="min-h-0! py-0! border-0! bg-linear-to-br! from-indigo-500! to-violet-600! px-4! font-semibold text-white! shadow-none! ring-0! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 dark:text-white!" />
                             <x-theme-control />
                         </div>
                     @else
@@ -77,7 +79,9 @@
                 </header>
 
                 @if ($landing)
-                    <x-landing-background />
+                    @if (request()->routeIs('home'))
+                        <x-landing-background />
+                    @endif
                     {{ $slot }}
                 @else
                     <x-card round="2xl" bordered shadowless paddingless>
@@ -88,16 +92,18 @@
         </main>
 
         <footer class="px-4 pb-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
-            <a href="{{ route('contacts') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
+            <a href="{{ route('contacts') }}" @if ($landing) wire:navigate @endif class="hover:text-zinc-900 dark:hover:text-zinc-100">Контакты</a>
             <span class="mx-2">·</span>
-            <a href="{{ route('legal.personal-data') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
+            <a href="{{ route('legal.personal-data') }}" @if ($landing) wire:navigate @endif class="hover:text-zinc-900 dark:hover:text-zinc-100">Обработка персональных данных</a>
             <span class="mx-2">·</span>
-            <a href="{{ route('legal.terms') }}" wire:navigate class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
+            <a href="{{ route('legal.terms') }}" @if ($landing) wire:navigate @endif class="hover:text-zinc-900 dark:hover:text-zinc-100">Условия использования</a>
         </footer>
 
         <x-cookie-notice />
 
-        <x-toast />
-        <x-dialog />
+        @unless ($landing)
+            <x-toast />
+            <x-dialog />
+        @endunless
     </body>
 </html>

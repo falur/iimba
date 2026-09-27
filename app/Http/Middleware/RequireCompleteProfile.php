@@ -39,6 +39,8 @@ final class RequireCompleteProfile
         'legal.personal-data',
         'legal.terms',
         'home',
+        'tools.index',
+        'tools.show',
         'articles.*',
         'prices',
         'contacts',

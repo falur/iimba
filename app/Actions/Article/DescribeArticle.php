@@ -37,6 +37,9 @@ final class DescribeArticle
             updatedAt: (string) $article->updated_at?->toIso8601String(),
             previewImageUrl: $article->previewImage()?->getUrl(),
             url: $this->url($article),
+            seoTitle: $article->seo_title,
+            seoDescription: $article->seo_description,
+            seoKeywords: $article->seo_keywords,
         );
     }
 

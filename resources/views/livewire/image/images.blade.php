@@ -157,9 +157,13 @@
                         <span class="text-[10px] text-zinc-500 lg:text-sm dark:text-zinc-400">Примерная цена</span>
                         <span class="whitespace-nowrap text-base font-semibold tracking-tight lg:text-xl">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
                     </div>
-                    <x-button class="min-h-11 w-full justify-center whitespace-nowrap py-2.5! lg:py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="sourceFile,selectModel,setMode,parameterValues,imagesCount,prompt" aria-label="Создать изображение" icon="sparkles" round="xl" :disabled="$this->selectedModel === null">
-                        <span class="lg:hidden">Создать</span><span class="hidden lg:inline">Создать изображение</span>
-                    </x-button>
+                    <x-generation-submit
+                        label="Создать изображение"
+                        :required="['prompt' => 'Введите промпт', 'imagesCount' => 'Укажите количество изображений', ...($this->selectedModel?->parameters->toCollection()->mapWithKeys(fn ($parameter) => ['parameterValues.'.$parameter->name->value => 'Выберите: '.$parameter->name->label()])->all() ?? [])]"
+                        :source-required="$mode === \App\Enums\ImageGenerationMode::ImageEdit->value"
+                        :unavailable="$this->selectedModel === null"
+                        targets="startGeneration,sourceFile,selectModel,setMode,parameterValues,imagesCount,prompt,clearSource"
+                    />
                 </div>
                 <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
             </div>

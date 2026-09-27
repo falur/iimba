@@ -24,6 +24,7 @@ use App\Http\Controllers\ImageEditor\StockImageListController;
 use App\Http\Controllers\Payments\YooKassaNotificationController;
 use App\Http\Controllers\Telegram\MiniAppEnterController;
 use App\Http\Middleware\EnsureRouteRecordBelongsToUser;
+use App\Http\Middleware\ValidateArticlePage;
 use App\Http\Middleware\VerifyYooKassaNotificationSource;
 use App\Livewire\App\Dashboard;
 use App\Livewire\App\EditProfile;
@@ -35,21 +36,45 @@ use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Profile;
 use App\Livewire\Chat\Chats;
 use App\Livewire\Contacts;
+use App\Livewire\DirectionPage;
+use App\Livewire\DirectionsPage;
 use App\Livewire\Home;
 use App\Livewire\Image\Images;
 use App\Livewire\ImageEditor\ImageEditor;
 use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
 use App\Livewire\Video\Videos;
+use App\Models\Article;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get(uri: '/', action: Home::class)->name('home');
+Route::get(uri: '/tools', action: DirectionsPage::class)->name('tools.index');
+Route::get(uri: '/tools/{kind}', action: DirectionPage::class)
+    ->whereIn(parameters: 'kind', values: ['chat', 'images', 'video', 'audio', 'image-editor'])
+    ->name('tools.show');
 
 Route::get(uri: '/legal/personal-data', action: PersonalData::class)->name('legal.personal-data');
 Route::get(uri: '/legal/terms', action: Terms::class)->name('legal.terms');
 
-Route::get(uri: '/articles', action: Articles::class)->name('articles.index');
-Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)->name('articles.show');
+Route::get(uri: '/articles', action: Articles::class)
+    ->middleware(ValidateArticlePage::class)
+    ->name('articles.index');
+Route::get(uri: '/articles/{article:slug}', action: ShowArticle::class)
+    ->name('articles.show')
+    ->missing(static function (Request $request) {
+        $slug = $request->route('article');
+        $article = Article::query()
+            ->join(table: 'article_slug_redirects', first: 'articles.id', operator: '=', second: 'article_slug_redirects.article_id')
+            ->where(column: 'article_slug_redirects.slug', operator: '=', value: $slug)
+            ->whereNotNull('articles.published_at')
+            ->select('articles.*')
+            ->first();
+
+        abort_if(boolean: $article === null, code: 404);
+
+        return redirect()->route(route: 'articles.show', parameters: ['article' => $article->slug], status: 301);
+    });
 
 Route::get(uri: '/contacts', action: Contacts::class)->name('contacts');
 

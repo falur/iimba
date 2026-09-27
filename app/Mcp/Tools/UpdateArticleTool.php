@@ -23,7 +23,7 @@ final class UpdateArticleTool extends ArticleTool
 {
     protected string $name = 'update_article';
 
-    protected string $description = 'Изменить записку по номеру или адресу. Передавать нужно только изменяемые поля: остальные остаются прежними. Признаком публикации записка публикуется и снимается с публикации.';
+    protected string $description = 'Изменить записку по номеру или адресу. Перед публикацией передай seoTitle по вопросу читателя, seoDescription о пользе материала и seoKeywords — релевантные фразы без спама. Отсутствующие поля сохраняются; NULL или пустая строка очищают SEO-поле. newSlug явно меняет адрес.';
 
     /**
      * @return array<string, mixed>
@@ -39,6 +39,9 @@ final class UpdateArticleTool extends ArticleTool
             'body' => $schema->string()->description('Новый полный текст разметкой Markdown.'),
             'isPublished' => $schema->boolean()->description('Опубликовать записку или снять её с публикации.'),
             'newSlug' => $schema->string()->description('Новый адрес записки.'),
+            'seoTitle' => $schema->string()->description('Новый SEO-заголовок до 255 знаков. NULL или пустая строка сбрасывает к заголовку записки.'),
+            'seoDescription' => $schema->string()->description('Новое SEO-описание до 500 знаков. NULL или пустая строка сбрасывает к тексту предпоказа.'),
+            'seoKeywords' => $schema->string()->description('Тематические фразы через запятую, до 500 знаков. NULL или пустая строка сбрасывает.'),
 
             'image' => $schema->object([
                 'url' => $schema->string()->description('Адрес картинки в сети, только http или https.'),
@@ -66,6 +69,7 @@ final class UpdateArticleTool extends ArticleTool
                 'id' => $request->get('id'),
                 'slug' => $request->get('slug'),
             ]));
+            $input = $request->all();
 
             $data = ArticleData::validateAndCreate([
                 'title' => $request->get('title') ?? $article->title,
@@ -73,6 +77,9 @@ final class UpdateArticleTool extends ArticleTool
                 'body' => $request->get('body') ?? $article->body,
                 'isPublished' => $request->get('isPublished') ?? $article->isPublished(),
                 'slug' => $request->get('newSlug') ?? $article->slug,
+                'seoTitle' => array_key_exists(key: 'seoTitle', array: $input) ? $request->get('seoTitle') : $article->seo_title,
+                'seoDescription' => array_key_exists(key: 'seoDescription', array: $input) ? $request->get('seoDescription') : $article->seo_description,
+                'seoKeywords' => array_key_exists(key: 'seoKeywords', array: $input) ? $request->get('seoKeywords') : $article->seo_keywords,
                 'previewImagePath' => self::previewImagePath(request: $request, receiveArticleImage: $receiveArticleImage),
             ]);
 

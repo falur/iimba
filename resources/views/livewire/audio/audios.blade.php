@@ -234,9 +234,20 @@
                         <span class="text-[10px] text-zinc-500 lg:text-sm dark:text-zinc-400">Примерная цена</span>
                         <span class="whitespace-nowrap text-base font-semibold tracking-tight lg:text-xl">{{ $this->estimatedPrice === null ? '—' : \App\Support\Money::format($this->estimatedPrice) }}</span>
                     </div>
-                    <x-button class="min-h-11 w-full justify-center whitespace-nowrap py-2.5! lg:py-3!" wire:click="startGeneration" loading="startGeneration" wire:loading.attr="disabled" wire:target="selectModel,setKind,prompt,lyrics,durationSeconds,language,sourceFile,clearSourceFile,selectSource" aria-label="{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать запись' : 'Создать аудио' }}" icon="sparkles" round="xl" :disabled="$this->selectedModel === null">
-                        <span class="lg:hidden">{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать' : 'Создать' }}</span><span class="hidden lg:inline">{{ $this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать запись' : 'Создать аудио' }}</span>
-                    </x-button>
+                    <x-generation-submit
+                        :label="$this->selectedKind === \App\Enums\AudioKind::Transcription ? 'Расшифровать запись' : 'Создать аудио'"
+                        :required="[
+                            ...($this->selectedModel?->requiresPrompt() ? ['prompt' => 'Заполните: '.$this->selectedKind->promptLabel()] : []),
+                            ...($this->selectedModel?->requiresLyrics() ? ['lyrics' => 'Введите текст песни'] : []),
+                            ...($this->selectedModel?->acceptsVoice() ? ['audioVoiceId' => 'Выберите голос'] : []),
+                            ...($this->selectedModel?->offersDurationChoice() ? ['durationSeconds' => 'Укажите длительность'] : []),
+                            ...($this->selectedModel?->range_start_field !== null ? ['rangeStartSeconds' => 'Укажите начало диапазона'] : []),
+                            ...($this->selectedModel?->range_end_field !== null ? ['rangeEndSeconds' => 'Укажите конец диапазона'] : []),
+                        ]"
+                        :source-required="$this->selectedModel?->requiresSourceFile() ?? false"
+                        :unavailable="$this->selectedModel === null"
+                        targets="startGeneration,selectModel,setKind,setOperation,prompt,lyrics,durationSeconds,language,audioVoiceId,rangeStartSeconds,rangeEndSeconds,sourceFile,clearSourceFile,selectSource"
+                    />
                 </div>
                 <p class="text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Точная сумма спишется по результату.<br>При ошибке удержание вернётся на баланс.</p>
             </div>

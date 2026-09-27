@@ -14,7 +14,7 @@
                 <a href="{{ route('articles.show', $article) }}" wire:navigate wire:key="article-{{ $article->id }}"
                    class="group flex flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/65 shadow-xl shadow-indigo-950/5 backdrop-blur-2xl transition-transform hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-white/20 dark:bg-slate-950/45">
                     @if ($article->previewCardUrl() !== null)
-                        <img src="{{ $article->previewCardUrl() }}" alt="" loading="lazy"
+                        <img src="{{ $article->previewCardUrl() }}" alt="" width="800" height="450" loading="{{ $loop->first ? 'eager' : 'lazy' }}" @if ($loop->first) fetchpriority="high" @endif
                              class="aspect-video w-full object-cover">
                     @endif
                     <div class="flex flex-1 flex-col gap-3 p-6">

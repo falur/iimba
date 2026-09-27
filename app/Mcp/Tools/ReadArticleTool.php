@@ -18,7 +18,7 @@ final class ReadArticleTool extends ArticleTool
 {
     protected string $name = 'read_article';
 
-    protected string $description = 'Записка целиком по номеру или адресу: заголовок, адрес, текст предпоказа, разметка, состояние, даты, адрес картинки предпоказа и публичная ссылка.';
+    protected string $description = 'Записка целиком по номеру или адресу, включая сохранённые seoTitle, seoDescription и seoKeywords; пустые значения возвращаются как NULL. Проверь SEO-поля через read_article перед публикацией.';
 
     /**
      * @return array<string, mixed>
