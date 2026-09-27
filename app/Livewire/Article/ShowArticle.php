@@ -35,10 +35,60 @@ final class ShowArticle extends Component
     #[Computed]
     public function body(): string
     {
-        return Str::markdown(string: $this->article->body, options: [
+        $html = Str::markdown(string: $this->article->body, options: [
             'html_input' => 'strip',
             'allow_unsafe_links' => false,
         ]);
+
+        $html = preg_replace(pattern: '/<h1>(.*?)<\/h1>/s', replacement: '<h2>$1</h2>', subject: $html) ?? $html;
+
+        if (! str_contains(haystack: $html, needle: '<img')) {
+            return $html;
+        }
+
+        foreach ($this->article->bodyImages() as $media) {
+            if (! $media->hasGeneratedConversion(Article::ARTICLE_MOBILE_CONVERSION)) {
+                continue;
+            }
+
+            $largeUrl = $media->hasGeneratedConversion(Article::ARTICLE_CONVERSION)
+                ? $media->getUrl(Article::ARTICLE_CONVERSION)
+                : $media->getUrl();
+            $mobileUrl = $media->getUrl(Article::ARTICLE_MOBILE_CONVERSION);
+            $source = 'src="'.e($largeUrl).'"';
+            $width = $media->getCustomProperty('width');
+            $height = $media->getCustomProperty('height');
+            $hasDimensions = is_int($width) && $width > 0 && is_int($height) && $height > 0;
+            $mobileWidth = $hasDimensions
+                ? max(1, (int) round($width * min(1, Article::ARTICLE_MOBILE_MAX_SIDE / max($width, $height))))
+                : Article::ARTICLE_MOBILE_MAX_SIDE;
+            $largeWidth = $hasDimensions
+                ? max(1, (int) round($width * min(1, Article::ARTICLE_MAX_SIDE / max($width, $height))))
+                : Article::ARTICLE_MAX_SIDE;
+            $responsive = $source.' srcset="'.e($mobileUrl).' '.$mobileWidth.'w, '.e($largeUrl).' '.$largeWidth.'w" sizes="(max-width: 768px) calc(100vw - 82px), 704px"';
+
+            if ($hasDimensions) {
+                $responsive .= ' width="'.$width.'" height="'.$height.'"';
+            }
+
+            $html = str_replace(search: $source, replace: $responsive, subject: $html);
+        }
+
+        $firstImage = true;
+
+        return preg_replace_callback(
+            pattern: '/<img\b[^>]*>/i',
+            callback: static function (array $matches) use (&$firstImage): string {
+                $priority = $firstImage ? ' fetchpriority="high"' : ' loading="lazy"';
+                $firstImage = false;
+
+                $selfClosing = str_ends_with(haystack: $matches[0], needle: '/>');
+                $tag = rtrim(string: substr(string: $matches[0], offset: 0, length: $selfClosing ? -2 : -1));
+
+                return $tag.$priority.($selfClosing ? ' />' : '>');
+            },
+            subject: $html,
+        ) ?? $html;
     }
 
     /**

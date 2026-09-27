@@ -124,6 +124,51 @@ test('инструмент создания заводит записку с к�
         ->and($article->preview_text)->toBe('Короткое описание');
 });
 
+test('SEO-поля проходят создание, чтение, пропуск и сброс через MCP', function (): void {
+    ArticlesServer::tool(CreateArticleTool::class, [
+        'title' => 'Моя записка',
+        'previewText' => 'Короткое описание',
+        'body' => 'Текст записки',
+        'isPublished' => true,
+        'seoTitle' => 'Ответ на вопрос',
+        'seoDescription' => 'Полезное описание',
+        'seoKeywords' => 'нейросети, статьи',
+        'image' => imagePayload(),
+    ])->assertHasNoErrors();
+
+    $article = Article::query()->firstOrFail();
+
+    ArticlesServer::tool(ReadArticleTool::class, ['id' => $article->id])
+        ->assertHasNoErrors()
+        ->assertSee('"seoTitle":"Ответ на вопрос"')
+        ->assertSee('"seoDescription":"Полезное описание"')
+        ->assertSee('"seoKeywords":"нейросети, статьи"');
+
+    ArticlesServer::tool(UpdateArticleTool::class, ['id' => $article->id, 'title' => 'Другое имя'])
+        ->assertHasNoErrors();
+
+    expect($article->fresh()->seo_title)->toBe('Ответ на вопрос');
+
+    ArticlesServer::tool(UpdateArticleTool::class, [
+        'id' => $article->id,
+        'seoTitle' => null,
+        'seoDescription' => '',
+        'seoKeywords' => null,
+    ])->assertHasNoErrors();
+
+    $article->refresh();
+
+    expect($article->seo_title)->toBeNull()
+        ->and($article->seo_description)->toBeNull()
+        ->and($article->seo_keywords)->toBeNull();
+
+    ArticlesServer::tool(ReadArticleTool::class, ['id' => $article->id])
+        ->assertHasNoErrors()
+        ->assertSee('"seoTitle":null')
+        ->assertSee('"seoDescription":null')
+        ->assertSee('"seoKeywords":null');
+});
+
 test('созданная через MCP записка без признака публикации остаётся черновиком', function (): void {
     ArticlesServer::tool(CreateArticleTool::class, [
         'title' => 'Черновик из нейронки',

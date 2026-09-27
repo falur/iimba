@@ -4,7 +4,7 @@
         <h2 class="text-xs font-semibold tracking-widest text-indigo-600 uppercase dark:text-indigo-400">Одна идея — три шага</h2>
         <span class="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"><span class="size-1.5 rounded-full bg-emerald-500"></span>Демо</span>
     </div>
-    <div x-cloak class="mx-3 my-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/50 bg-white/40 p-1.5 dark:border-white/10 dark:bg-white/5 sm:mx-4" role="group" aria-label="Шаги демонстрации">
+    <div class="mx-3 my-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/50 bg-white/40 p-1.5 dark:border-white/10 dark:bg-white/5 sm:mx-4" role="group" aria-label="Шаги демонстрации">
         <x-button color="zinc" flat sm round="xl" x-on:click="select(0)" x-bind:aria-pressed="step === 0" x-bind:class="step === 0 ? 'bg-linear-to-br! from-indigo-500! to-violet-600! text-white! shadow-lg! shadow-indigo-500/25! dark:text-white!' : 'text-slate-600! dark:text-zinc-300!'" class="min-h-10 motion-reduce:transition-none">
             <span class="opacity-60">01</span> Чат
         </x-button>

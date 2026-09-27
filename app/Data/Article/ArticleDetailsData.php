@@ -24,5 +24,8 @@ final class ArticleDetailsData extends Data
         public string $updatedAt,
         public ?string $previewImageUrl,
         public string $url,
+        public ?string $seoTitle,
+        public ?string $seoDescription,
+        public ?string $seoKeywords,
     ) {}
 }

@@ -55,6 +55,15 @@ function leadsOffsite(string $tag): bool
     return false;
 }
 
+function crossesPublicBundleBoundary(string $tag, string $template): bool
+{
+    return ($template === 'components/layouts/guest.blade.php' && str_contains($tag, "route(auth()->check() ? 'app' : 'login')"))
+        || ($template === 'livewire/home.blade.php' && str_contains($tag, "route(auth()->check() ? 'app' : 'login')"))
+        || ($template === 'livewire/direction-page.blade.php' && str_contains($tag, 'route($direction->ctaRoute)'))
+        || ($template === 'livewire/auth/login.blade.php'
+            && (str_contains($tag, "route('legal.terms')") || str_contains($tag, "route('legal.personal-data')")));
+}
+
 /**
  * Теги готовой разметки, ведущие на этот адрес. Их бывает несколько:
  * один и тот же раздел открывают и вкладка навигации, и кнопка кабинета.
@@ -77,7 +86,7 @@ function renderedLinkTagsTo(string $html, string $href): array
     return $tags;
 }
 
-test('каждая ссылка на маршрут приложения несёт wire:navigate', function (): void {
+test('внутренние ссылки одного набора скриптов несут wire:navigate', function (): void {
     $forgotten = [];
 
     $templates = Finder::create()
@@ -100,6 +109,10 @@ test('каждая ссылка на маршрут приложения нес�
                 continue;
             }
 
+            if (crossesPublicBundleBoundary($tag, $template->getRelativePathname())) {
+                continue;
+            }
+
             // Редактор изображений держит на странице приложение Vue во весь
             // экран и живёт под собственным макетом: переход без перезагрузки
             // оставил бы холст в памяти со слушателями окна.
@@ -116,7 +129,7 @@ test('каждая ссылка на маршрут приложения нес�
     expect($forgotten)->toBe([]);
 });
 
-test('ссылки публичной страницы доходят до разметки с переходом без перезагрузки', function (): void {
+test('публичные ссылки сохраняют переходы внутри сайта и перезагружают вход', function (): void {
     $html = (string) $this->get(route('home'))->assertOk()->getContent();
 
     $addresses = [
@@ -124,7 +137,6 @@ test('ссылки публичной страницы доходят до ра�
         route('contacts'),
         route('legal.terms'),
         route('legal.personal-data'),
-        route('login'),
     ];
 
     foreach ($addresses as $href) {
@@ -135,6 +147,10 @@ test('ссылки публичной страницы доходят до ра�
         foreach ($tags as $tag) {
             expect($tag)->toContain('wire:navigate');
         }
+    }
+
+    foreach (renderedLinkTagsTo($html, route('login')) as $tag) {
+        expect($tag)->not->toContain('wire:navigate');
     }
 });
 

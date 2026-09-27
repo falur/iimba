@@ -30,13 +30,13 @@ test('карточки доступных разделов целиком явл
     $xpath = new DOMXPath($document);
 
     foreach (['chats.index', 'images.index', 'videos.index', 'audio.index'] as $route) {
-        $cards = $xpath->query('//section[@aria-label="Разделы генерации"]//a[@href="'.route($route).'"]');
+        $cards = $xpath->query('//section[@aria-label="Разделы генерации"]//article[.//a[@href="'.route($route).'"]]');
         expect($cards)->not->toBeFalse();
         expect($cards->length)->toBe(1);
         $card = $cards->item(0);
-        expect($card?->textContent)->toContain('Открыть');
-        expect($xpath->query('.//h2', $card)?->length)->toBe(1);
-        expect($xpath->query('.//a | .//button', $card)?->length)->toBe(0);
+        expect($xpath->query('.//h2/a[@href="'.route($route).'"]', $card)?->length)->toBe(1);
+        expect($xpath->query('.//a[@href="'.route($route).'"]', $card)?->length)->toBe(2);
+        expect($xpath->query('.//a[.//a] | .//button[.//a]', $card)?->length)->toBe(0);
     }
 });
 

@@ -1,0 +1,26 @@
+@php($seo = app(\App\Support\Seo\SeoPageResolver::class)->resolve(request(), 200))
+@if ($seo->canonicalUrl !== null && request()->routeIs('articles.show') && request()->route('article') instanceof \App\Models\Article)
+@php($article = request()->route('article'))
+<script type="application/ld+json" data-seo-schema>
+{"@@context":"https://schema.org","@type":"BlogPosting","@id":{!! json_encode(value: $seo->pageUrl.'#article', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"mainEntityOfPage":{!! json_encode(value: $seo->pageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"headline":{!! json_encode(value: $article->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"description":{!! json_encode(value: $seo->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"image":{!! json_encode(value: $seo->imageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"datePublished":{!! json_encode(value: $seo->publishedTime, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"dateModified":{!! json_encode(value: $seo->modifiedTime, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"author":{"@type":"Organization","name":"ИИмба","url":{!! json_encode(value: route('contacts'), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}},"publisher":{"@type":"Organization","name":"ИИмба","url":{!! json_encode(value: rtrim((string) config('app.url'), '/').'/', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}}}
+</script>
+@endif
+@if ($seo->canonicalUrl !== null && request()->routeIs('tools.show'))
+@php($direction = app(\App\Support\Seo\DirectionContent::class)->for((string) request()->route('kind')))
+<script type="application/ld+json" data-seo-schema>
+{"@@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":{!! json_encode(value: $seo->pageUrl.'#webpage', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"url":{!! json_encode(value: $seo->pageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"name":{!! json_encode(value: $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"description":{!! json_encode(value: $seo->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}},{"@type":"Service","@id":{!! json_encode(value: $seo->pageUrl.'#service', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"name":{!! json_encode(value: $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"description":{!! json_encode(value: $seo->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"provider":{"@type":"Organization","name":"ИИмба"}}]}
+</script>
+@endif
+@if ($seo->canonicalUrl !== null && request()->routeIs('tools.index', 'tools.show', 'articles.show'))
+<script type="application/ld+json" data-seo-schema>
+{"@@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Главная","item":{!! json_encode(value: rtrim((string) config('app.url'), '/').'/', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}},{"@type":"ListItem","position":2,"name":{!! json_encode(value: request()->routeIs('articles.show') ? 'Записки' : 'Возможности', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"item":{!! json_encode(value: request()->routeIs('articles.show') ? route('articles.index') : route('tools.index'), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}}@if (request()->routeIs('articles.show', 'tools.show')),{"@type":"ListItem","position":3,"name":{!! json_encode(value: request()->routeIs('articles.show') ? request()->route('article')->title : $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"item":{!! json_encode(value: $seo->pageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}}@endif]}
+</script>
+@endif
+@if ($seo->canonicalUrl !== null && request()->routeIs('home'))
+<script type="application/ld+json" data-seo-schema>
+{"@@context":"https://schema.org","@graph":[
+{"@type":"WebSite","@id":{!! json_encode(value: $seo->pageUrl.'#website', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"url":{!! json_encode(value: $seo->pageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"name":{!! json_encode(value: config('app.name'), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}},
+{"@type":"Organization","@id":{!! json_encode(value: $seo->pageUrl.'#organization', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"name":{!! json_encode(value: config('app.name'), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"url":{!! json_encode(value: $seo->pageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},"logo":{!! json_encode(value: $seo->imageUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}}
+]}
+</script>
+@endif

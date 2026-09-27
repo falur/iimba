@@ -66,11 +66,17 @@
         name: docker.service
         state: reloaded
 
+    - name: Проверить конфигурацию фронта перед перечитыванием
+      ansible.builtin.command: /usr/sbin/angie -t
+      changed_when: false
+      listen: Перечитать конфигурацию фронта
+
     # Перезагрузка, а не перезапуск: начатые запросы дорабатывают прежние обработчики.
-    - name: Перечитать конфигурацию фронта
+    - name: Перечитать конфигурацию фронта после проверки
       ansible.builtin.systemd_service:
         name: angie.service
         state: reloaded
+      listen: Перечитать конфигурацию фронта
 
     - name: Перезапустить почту
       ansible.builtin.systemd_service:

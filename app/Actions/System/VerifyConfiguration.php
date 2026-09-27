@@ -48,6 +48,7 @@ final class VerifyConfiguration
         $jobs = $this->queueJobTimings->all();
 
         $issues = [
+            $this->seoOrigin(),
             $this->queueOutlivesJobs($jobs),
             $this->queueOutlivesWorker(),
             $this->pollOutlivesRequests(chain: 'изображений', jobTimeout: PollImageGeneration::JOB_TIMEOUT_SECONDS),
@@ -67,6 +68,43 @@ final class VerifyConfiguration
             array: $issues,
             callback: static fn (?ConfigurationIssueData $issue): bool => $issue instanceof ConfigurationIssueData,
         ));
+    }
+
+    private function seoOrigin(): ?ConfigurationIssueData
+    {
+        $origin = $this->config->get('app.url');
+        $parts = is_string($origin) ? parse_url($origin) : false;
+        $valid = is_array($parts)
+            && in_array(needle: $parts['scheme'] ?? null, haystack: ['http', 'https'], strict: true)
+            && is_string($parts['host'] ?? null)
+            && $parts['host'] !== ''
+            && ! isset($parts['user'])
+            && ! isset($parts['pass'])
+            && ! isset($parts['path'])
+            && ! isset($parts['query'])
+            && ! isset($parts['fragment']);
+
+        if (! $valid) {
+            return new ConfigurationIssueData(
+                setting: 'APP_URL',
+                problem: 'Основной адрес должен быть абсолютным HTTP(S) origin без пути, query и учётных данных.',
+            );
+        }
+
+        if (! $this->config->boolean('seo.indexing_enabled')) {
+            return null;
+        }
+
+        if ($this->config->get('app.env') !== 'production'
+            || $parts['scheme'] !== 'https'
+            || isset($parts['port'])) {
+            return new ConfigurationIssueData(
+                setting: 'SEO_INDEXING_ENABLED',
+                problem: 'Индексация разрешена только в production с APP_URL на HTTPS и без нестандартного порта.',
+            );
+        }
+
+        return null;
     }
 
     /**

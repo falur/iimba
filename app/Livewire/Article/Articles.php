@@ -6,10 +6,11 @@ namespace App\Livewire\Article;
 
 use App\Models\Article;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use Livewire\WithPagination;
 
 /**
  * Публичный перечень записок. Показывает только опубликованные и по убыванию
@@ -19,10 +20,16 @@ use Livewire\WithPagination;
 #[Title('Записки')]
 final class Articles extends Component
 {
-    use WithPagination;
-
     /** Сколько карточек на странице перечня. */
     public const int PER_PAGE = 12;
+
+    #[Locked]
+    public int $page = 1;
+
+    public function mount(Request $request): void
+    {
+        $this->page = (int) ($request->query('page') ?? 1);
+    }
 
     public function render(): View
     {
@@ -31,7 +38,9 @@ final class Articles extends Component
             ->with('media')
             ->orderByDesc('published_at')
             ->orderByDesc('id')
-            ->paginate(self::PER_PAGE);
+            ->paginate(perPage: self::PER_PAGE, page: $this->page);
+
+        abort_if(boolean: $this->page > 1 && $articles->isEmpty(), code: 404);
 
         return view(view: 'livewire.article.articles', data: ['articles' => $articles]);
     }

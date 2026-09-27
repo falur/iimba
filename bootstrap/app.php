@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\ApplySeo;
 use App\Http\Middleware\RequireCompleteProfile;
 use App\Http\Middleware\TerminateBlockedSession;
 use Illuminate\Foundation\Application;
@@ -14,8 +15,13 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: static function (): void {
+            require __DIR__.'/../routes/seo.php';
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(ApplySeo::class);
+
         // За обратным прокси приложению нужны настоящий адрес клиента и схема запроса:
         // по адресу считается предел кодов входа с одного источника, по схеме собираются
         // ссылки и переадресации. Заголовку имени узла не верим — домен задаёт APP_URL.

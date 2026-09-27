@@ -43,7 +43,7 @@ export default defineConfig({
 
     plugins: lazyPlugins(() => [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/image-editor.ts'],
+            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/public.js', 'resources/js/image-editor.ts'],
             refresh: true,
             fonts: [
                 bunny('Instrument Sans', {

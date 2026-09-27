@@ -26,6 +26,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property string $slug
  * @property string $preview_text
  * @property string $body
+ * @property string|null $seo_title
+ * @property string|null $seo_description
+ * @property string|null $seo_keywords
  * @property CarbonImmutable|null $published_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -36,6 +39,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'preview_text',
     'body',
     'published_at',
+    'seo_title',
+    'seo_description',
+    'seo_keywords',
 ])]
 final class Article extends Model implements HasMedia
 {
@@ -54,6 +60,10 @@ final class Article extends Model implements HasMedia
     /** Картинка текста, вписанная в ширину колонки записки. */
     public const string ARTICLE_CONVERSION = 'article';
 
+    public const string ARTICLE_MOBILE_CONVERSION = 'article-mobile';
+
+    public const string SEO_CONVERSION = 'seo';
+
     /** Стороны карточки плитки в пикселях. */
     public const int CARD_WIDTH = 800;
 
@@ -61,6 +71,8 @@ final class Article extends Model implements HasMedia
 
     /** Наибольшая сторона картинки в тексте записки. Пиксели. */
     public const int ARTICLE_MAX_SIDE = 1600;
+
+    public const int ARTICLE_MOBILE_MAX_SIDE = 800;
 
     /**
      * Get the attributes that should be cast.
@@ -113,6 +125,20 @@ final class Article extends Model implements HasMedia
             ->nonQueued();
 
         $inText->fit(fit: Fit::Max, desiredWidth: self::ARTICLE_MAX_SIDE, desiredHeight: self::ARTICLE_MAX_SIDE);
+
+        $mobile = $this->addMediaConversion(self::ARTICLE_MOBILE_CONVERSION)
+            ->performOnCollections(self::BODY_COLLECTION)
+            ->nonQueued()
+            ->format('webp');
+
+        $mobile->fit(fit: Fit::Max, desiredWidth: self::ARTICLE_MOBILE_MAX_SIDE, desiredHeight: self::ARTICLE_MOBILE_MAX_SIDE);
+
+        $seo = $this->addMediaConversion(self::SEO_CONVERSION)
+            ->performOnCollections(self::PREVIEW_COLLECTION)
+            ->nonQueued()
+            ->format('png');
+
+        $seo->fit(fit: Fit::Crop, desiredWidth: 1200, desiredHeight: 630);
     }
 
     /**
