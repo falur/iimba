@@ -22,7 +22,7 @@ test('страницы аккаунта требуют входа и запол�
         ->get(route($route))->assertOk();
 })->with(['profile.edit', 'transactions']);
 
-test('карточки доступных разделов целиком являются ссылками с подписью открыть', function (): void {
+test('карточки доступных разделов ведут в раздел через заголовок и кнопку', function (): void {
     $this->actingAs(User::factory()->create());
     $response = $this->get(route('app'))->assertOk();
     $document = new DOMDocument;
@@ -37,6 +37,10 @@ test('карточки доступных разделов целиком явл
         expect($xpath->query('.//h2/a[@href="'.route($route).'"]', $card)?->length)->toBe(1);
         expect($xpath->query('.//a[@href="'.route($route).'"]', $card)?->length)->toBe(2);
         expect($xpath->query('.//a[.//a] | .//button[.//a]', $card)?->length)->toBe(0);
+        $actionLinks = $xpath->query('.//div[contains(@class, "mt-auto")]//a[@href="'.route($route).'"]', $card);
+
+        expect($actionLinks?->length)->toBe(1);
+        expect($actionLinks?->item(0)?->textContent)->toContain($route === 'images.index' ? 'Сгенерировать' : 'Открыть');
     }
 });
 

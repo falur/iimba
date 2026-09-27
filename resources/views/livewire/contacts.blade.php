@@ -37,34 +37,12 @@
         <table class="w-full border-collapse text-sm">
             <tbody>
                 <tr>
-                    <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">Исполнитель</td>
-                    <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">
-                        Индивидуальный предприниматель Енакаев Ильдар Хасянович
-                    </td>
-                </tr>
-                <tr>
                     <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">ОГРНИП</td>
                     <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">319619600193607</td>
                 </tr>
                 <tr>
                     <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">ИНН</td>
                     <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">616614532321</td>
-                </tr>
-                <tr>
-                    <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">Дата регистрации</td>
-                    <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">3 октября 2019 года</td>
-                </tr>
-                <tr>
-                    <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">Регистрирующий орган</td>
-                    <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">
-                        Межрайонная инспекция Федеральной налоговой службы № 26 по Ростовской области
-                    </td>
-                </tr>
-                <tr>
-                    <td class="border border-zinc-200 px-3 py-2 align-top font-medium text-zinc-900 dark:border-zinc-700 dark:text-zinc-100">Адрес</td>
-                    <td class="border border-zinc-200 px-3 py-2 align-top dark:border-zinc-700">
-                        г. Ростов-на-Дону, ул. Думенко, д. 7/9, кв. 2
-                    </td>
                 </tr>
             </tbody>
         </table>
