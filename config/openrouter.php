@@ -58,14 +58,24 @@ return [
 
     'chat_models' => [
         'deepseek/deepseek-v4-flash-0731',
+        'deepseek/deepseek-v4.1-flash',
         'qwen/qwen3.8-flash',
+        'qwen/qwen3.8-max-prime',
         'openai/gpt-5.6-luna',
+        'openai/gpt-6-luna',
         'google/gemini-3.8-flash',
         'deepseek/deepseek-v4-pro-0813',
         'anthropic/claude-sonnet-5',
+        'anthropic/claude-fable-5.1',
         'openai/gpt-5.6-terra',
+        'openai/gpt-6-sol',
         'x-ai/grok-4.6',
+        'x-ai/grok-4.7',
         'anthropic/claude-opus-5',
+        'anthropic/claude-opus-5.5',
+        'openai/gpt-6-astra',
+        'moonshotai/kimi-k3',
+        'mistralai/mistral-medium-3-5',
     ],
 
     /*

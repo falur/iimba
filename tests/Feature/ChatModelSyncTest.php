@@ -76,6 +76,35 @@ test('новая модель перечня создаётся выключен
         ->and($chatModel->isAvailableForNewRequests())->toBeFalse();
 });
 
+test('синхронизация импортирует актуальные модели основных провайдеров', function (): void {
+    Config::set('openrouter.chat_models', (require base_path('config/openrouter.php'))['chat_models']);
+
+    $modelCodes = Config::get('openrouter.chat_models');
+    fakeProviderCatalog(array_map(static fn (string $modelCode): array => catalogItem($modelCode), $modelCodes));
+
+    $result = app(SyncChatModels::class)->handle();
+    $importedModelCodes = ChatModel::query()->pluck('model_code')->all();
+
+    expect($result->created)->toBe(count($modelCodes))
+        ->and($result->missing)->toBe(0);
+
+    expect($importedModelCodes)->toContain(
+        'anthropic/claude-fable-5.1',
+        'anthropic/claude-opus-5.5',
+        'anthropic/claude-sonnet-5',
+        'openai/gpt-6-astra',
+        'openai/gpt-6-sol',
+        'openai/gpt-5.6-terra',
+        'openai/gpt-6-luna',
+        'deepseek/deepseek-v4.1-flash',
+        'qwen/qwen3.8-max-prime',
+        'google/gemini-3.8-flash',
+        'x-ai/grok-4.7',
+        'moonshotai/kimi-k3',
+        'mistralai/mistral-medium-3-5',
+    );
+});
+
 test('синхронизация обновляет данные провайдера и не затирает наши поля', function (): void {
     $chatModel = ChatModel::factory()->create([
         'model_code' => 'anthropic/claude-opus-5',
