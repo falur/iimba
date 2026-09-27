@@ -8,6 +8,7 @@ use App\Livewire\Article\Articles;
 use App\Models\Article;
 use App\Models\User;
 use App\Support\ArticleAttachments;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -93,12 +94,19 @@ test('перечень разбит по двенадцать записок н�
 
     expect(Articles::PER_PAGE)->toBe(12);
 
-    $this->get('/articles')
-        ->assertOk()
-        ->assertDontSeeText($last->title)
-        ->assertSee('href="'.route('articles.index').'?page=2"', escape: false);
+    $previousPaginationView = Paginator::$defaultView;
+    Paginator::defaultView('livewire::tailwind');
 
-    $this->get('/articles?page=2')->assertOk()->assertSeeText($last->title);
+    try {
+        $this->get('/articles')
+            ->assertOk()
+            ->assertDontSeeText($last->title)
+            ->assertSee('href="'.route('articles.index').'?page=2"', escape: false);
+
+        $this->get('/articles?page=2')->assertOk()->assertSeeText($last->title);
+    } finally {
+        Paginator::defaultView($previousPaginationView);
+    }
 });
 
 test('пустой раздел показывает пояснение вместо плитки', function (): void {
