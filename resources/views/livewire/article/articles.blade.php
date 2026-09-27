@@ -26,6 +26,6 @@
             @endforeach
         </div>
 
-        {{ $articles->links() }}
+        {{ $articles->links('pagination::tailwind') }}
     @endif
 </div>

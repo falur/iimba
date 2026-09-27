@@ -18,6 +18,10 @@ final class ApplySeo
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->getPathInfo() === '/up') {
+            return $next($request);
+        }
+
         $publicPath = $this->normalizedPublicPath($request);
 
         if (config('app.env') === 'production') {
