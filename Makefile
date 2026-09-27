@@ -6,12 +6,13 @@ EXEC := $(DC) exec
 
 .DEFAULT_GOAL := help
 
-.PHONY: help init up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback reload-config deploy-logs deploy-status
+.PHONY: help init hooks-install up down build dev qa test editor-dev editor-portable artisan composer npm fresh logs shell psql redis deploy rollback reload-config deploy-logs deploy-status
 
 help: ## Показать список целей
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
 init: ## Поднять проект с нуля: образы, зависимости, база, ассеты
+	$(MAKE) hooks-install
 	@[ -f .env ] || cp .env.example .env
 	$(DC) build
 	$(DC) up -d pgsql redis
@@ -22,6 +23,9 @@ init: ## Поднять проект с нуля: образы, зависимо
 	$(DC) up -d
 	$(RUN) app php artisan migrate --force
 	$(RUN) app php artisan update:migrate --no-interaction
+
+hooks-install: ## Включить Git pre-push hook с полным QA
+	git config --local core.hooksPath .githooks
 
 up: ## Запустить сервисы
 	$(DC) up -d
