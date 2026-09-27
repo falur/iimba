@@ -130,7 +130,7 @@
             <div class="shrink-0 bg-white dark:bg-zinc-900 px-4 pt-3 pb-4 sm:px-8 sm:pb-5">
                 <div class="mx-auto max-w-3xl">
                     @if ($this->canSendMessages)
-                        <form wire:submit="sendMessage" class="flex items-center gap-1 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-sm focus-within:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900 [&_div:has(>textarea)]:ring-0!">
+                        <form wire:submit="sendMessage" class="flex flex-wrap items-center gap-1 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-sm focus-within:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-900 [&_div:has(>textarea)]:ring-0!">
                             <div class="min-w-0 flex-1">
                                 <x-textarea id="chat-draft" wire:model="draft" aria-label="Сообщение" rows="1" maxlength="20000" placeholder="Напишите сообщение…" :disabled="$isGenerating" class="h-11! min-h-0! border-0! px-2! py-2! text-base! leading-7! shadow-none! ring-0!" x-on:keydown.enter="if (!$event.shiftKey && !$event.isComposing && window.matchMedia('(pointer: fine)').matches) { $event.preventDefault(); if ($el.value.trim()) $el.form.requestSubmit(); }" />
                             </div>
@@ -138,7 +138,7 @@
                             @if ($isGenerating)
                                 <x-button type="button" wire:click="stopGeneration" icon="stop" aria-label="Остановить" title="Остановить" color="zinc" round="xl" class="size-11 shrink-0 p-2.5!" />
                             @else
-                                <x-button type="submit" icon="arrow-up" aria-label="Отправить" title="Отправить" round="xl" class="size-11 shrink-0 p-2.5!" wire:loading.attr="disabled" wire:target="sendMessage" />
+                                <x-generation-submit type="submit" action="sendMessage" targets="sendMessage" label="Отправить" busy-label="Отправляем сообщение…" :required="['draft' => 'Введите сообщение']" :error-fields="['draft', 'pendingQuestion']" class="w-full sm:w-auto" />
                             @endif
                         </form>
                     @else
@@ -156,7 +156,7 @@
             </div>
             <div class="flex justify-end gap-2 pb-[env(safe-area-inset-bottom)]">
                 <x-button type="button" x-on:click="$wire.showComposer = false" text="Свернуть" icon="arrows-pointing-in" flat color="zinc" class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300!" />
-                <x-button type="submit" text="Отправить" icon="arrow-up" wire:loading.attr="disabled" wire:target="sendMessage" />
+                <x-generation-submit type="submit" action="sendMessage" targets="sendMessage" label="Отправить" busy-label="Отправляем сообщение…" :required="['draft' => 'Введите сообщение']" :error-fields="['draft', 'pendingQuestion']" />
             </div>
         </form>
     </x-modal>

@@ -1,9 +1,9 @@
 <div x-data="iimbaLandingEffects()" class="space-y-12 sm:space-y-16">
-    <section class="grid items-center gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:py-10">
+    <section class="grid items-start gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:py-10">
         <div data-reveal class="space-y-7">
             <x-badge text="Искусственный интеллект для ваших идей" color="indigo" light round />
             <h1 class="max-w-2xl text-4xl leading-tight font-semibold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-6xl">
-                От идеи<br>до <span class="bg-linear-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent dark:from-cyan-300 dark:via-indigo-300 dark:to-fuchsia-400">новой реальности.</span>
+                Творческая студия<br><span class="bg-linear-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent dark:from-cyan-300 dark:via-indigo-300 dark:to-fuchsia-400">с силой ИИ</span>
             </h1>
             <p class="max-w-xl text-lg leading-relaxed text-slate-600 dark:text-zinc-400">
                 Используйте возможности искусственного интеллекта в одном месте: общайтесь с нейросетями, создавайте картинки, видео и звук. По отдельности или шаг за шагом — от первого промпта до готового ролика.
@@ -18,8 +18,10 @@
                 <x-button :href="route(auth()->check() ? 'app' : 'login')" wire:navigate :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" lg round="xl" />
                 <span class="text-sm text-slate-500 dark:text-zinc-400">Быстрый старт! <strong class="font-extrabold text-indigo-700 dark:text-indigo-200">Оплата в рублях.</strong></span>
             </div>
+            <x-landing-photo-collage />
+            <x-landing-media-tools />
         </div>
-        <x-landing-demo />
+        <x-landing-workspace />
     </section>
 
     <section aria-labelledby="generation-modes" class="space-y-7">
