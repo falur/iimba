@@ -22,7 +22,7 @@ test('страницы аккаунта требуют входа и запол�
         ->get(route($route))->assertOk();
 })->with(['profile.edit', 'transactions']);
 
-test('карточки разделов открываются из заголовка и кнопки', function (): void {
+test('карточки доступных разделов ведут в раздел через заголовок и кнопку', function (): void {
     $this->actingAs(User::factory()->create());
     $response = $this->get(route('app'))->assertOk();
     $document = new DOMDocument;
@@ -30,11 +30,14 @@ test('карточки разделов открываются из заголо
     $xpath = new DOMXPath($document);
 
     foreach (['chats.index', 'images.index', 'videos.index', 'audio.index'] as $route) {
-        $links = $xpath->query('//section[@aria-label="Разделы генерации"]/article//a[@href="'.route($route).'"]');
-        expect($links)->not->toBeFalse();
-        expect($links->length)->toBe(2);
-        expect($links->item(0)?->parentNode?->nodeName)->toBe('h2');
-        expect($links->item(1)?->textContent)->toContain($route === 'images.index' ? 'Сгенерировать' : 'Открыть');
+        $sectionCards = $xpath->query('//section[@aria-label="Разделы генерации"]/article[.//h2/a[@href="'.route($route).'"]]');
+        expect($sectionCards?->length)->toBe(1);
+
+        $card = $sectionCards?->item(0);
+        $actionLinks = $xpath->query('.//div[contains(@class, "mt-auto")]//a[@href="'.route($route).'"]', $card);
+
+        expect($actionLinks?->length)->toBe(1);
+        expect($actionLinks?->item(0)?->textContent)->toContain($route === 'images.index' ? 'Сгенерировать' : 'Открыть');
     }
 });
 
