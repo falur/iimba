@@ -81,7 +81,7 @@ async function replace(event: Event): Promise<void> {
 </script>
 
 <template>
-    <div class="flex items-center gap-1 whitespace-nowrap">
+    <div class="flex min-w-0 flex-wrap items-center gap-1">
         <span class="mr-1 text-sm text-muted-foreground">Изображение</span>
 
         <Button variant="ghost" size="sm" title="Заменить файл" @click="input?.click()">

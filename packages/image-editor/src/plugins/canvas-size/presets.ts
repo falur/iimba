@@ -9,6 +9,13 @@ export interface CanvasPreset extends Size {
 
 /** Готовые форматы, сгруппированные по площадке и назначению. */
 export const DEFAULT_CANVAS_PRESETS: readonly CanvasPreset[] = [
+    {
+        id: 'passport-photo',
+        group: 'Документы',
+        title: 'Фото на паспорт · 35 × 45 мм (300 dpi)',
+        width: 413,
+        height: 531,
+    },
     { id: 'instagram-post', group: 'Instagram', title: 'Публикация', width: 1080, height: 1080 },
     {
         id: 'instagram-story',

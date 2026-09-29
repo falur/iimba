@@ -32,6 +32,9 @@ final class ImageGenerationStartController extends Controller
         Guard $guard,
         StartImageGeneration $startImageGeneration,
     ): JsonResponse {
+        $request->validate([
+            'sourceFile' => 'nullable|image|mimes:jpeg,png,webp|max:20480',
+        ]);
         $input = ImageGenerationRequestData::validateAndCreate($request);
 
         $imageModel = ImageModel::query()->find($input->imageModelId);
@@ -50,6 +53,7 @@ final class ImageGenerationStartController extends Controller
                 parameters: $imageModel instanceof ImageModel ? $imageModel->allowedParameters($input->parameters) : [],
                 imagesCount: $input->imagesCount,
                 sourceGenerationId: $input->sourceGenerationId,
+                sourceFile: $input->sourceFile,
             ),
         );
 

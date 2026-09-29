@@ -31,6 +31,8 @@ export type CanvasInputTarget = 'tool' | 'viewport' | 'selection' | 'ignored';
  */
 export interface CanvasTool {
     readonly id: string;
+    /** Инструмент редактирует выделенный слой, поэтому не снимает выделение. */
+    readonly preservesSelection?: boolean;
     /** Курсор над холстом, пока инструмент выбран. */
     readonly cursor?: string;
     pointerDown(pointer: CanvasToolPointer): void;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\StockImageType;
 use App\Models\User;
+use Carbon\CarbonInterval;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -369,6 +370,90 @@ test('исчезнувшая у стока картинка отвечает о�
         ->assertJsonPath('image', null)
         ->assertJsonPath('refusalMessage', 'Картинка больше не доступна на Pixabay.');
 
+    expect($user->galleryImagesCount())->toBe(0);
+});
+
+test('временные ошибки скачивания незаметно повторяются до успешной пятой попытки', function (): void {
+    Http::fake([
+        'cdn.pixabay.test/*' => Http::sequence()
+            ->pushStatus(429)
+            ->pushStatus(503)
+            ->pushStatus(429)
+            ->pushStatus(502)
+            ->push(pixabayFileBody()),
+        'pixabay.test/*' => Http::response(pixabaySearchBody([pixabayHit()])),
+    ]);
+    $user = stockUser();
+
+    $this->actingAs($user)
+        ->postJson(route('image-editor.gallery-images.from-stock'), ['imageId' => 101])
+        ->assertCreated()
+        ->assertJsonPath('isUploaded', true)
+        ->assertJsonPath('usedCount', 1);
+
+    expect($user->galleryImagesCount())->toBe(1);
+    Http::assertSentCount(6);
+});
+
+test('скачивание останавливается после пяти отказов или сразу при постоянной ошибке', function (int $status, int $attempts): void {
+    Http::fake([
+        'cdn.pixabay.test/*' => Http::response('unavailable', $status),
+        'pixabay.test/*' => Http::response(pixabaySearchBody([pixabayHit()])),
+    ]);
+    $user = stockUser();
+
+    $this->actingAs($user)
+        ->postJson(route('image-editor.gallery-images.from-stock'), ['imageId' => 101])
+        ->assertOk()
+        ->assertJsonPath('isUploaded', false)
+        ->assertJsonPath('refusalMessage', 'Pixabay не отвечает. Попробуйте позже.');
+
+    expect($user->galleryImagesCount())->toBe(0);
+    Http::assertSentCount($attempts + 1);
+})->with([[429, 5], [503, 5], [404, 1], [403, 1]]);
+
+test('долгий Retry-After не нарушается и не удерживает обработчик сверх бюджета', function (): void {
+    Http::fake([
+        'cdn.pixabay.test/*' => Http::response('', 429, ['Retry-After' => '120']),
+        'pixabay.test/*' => Http::response(pixabaySearchBody([pixabayHit()])),
+    ]);
+
+    $this->actingAs(stockUser())
+        ->postJson(route('image-editor.gallery-images.from-stock'), ['imageId' => 101])
+        ->assertOk()
+        ->assertJsonPath('isUploaded', false);
+
+    Http::assertSentCount(2);
+    Sleep::assertNeverSlept();
+});
+
+test('пауза Pixabay соблюдается перед повторным скачиванием', function (): void {
+    Http::fake([
+        'cdn.pixabay.test/*' => Http::sequence()->push('', 429, ['Retry-After' => '3'])->push(pixabayFileBody()),
+        'pixabay.test/*' => Http::response(pixabaySearchBody([pixabayHit()])),
+    ]);
+
+    $this->actingAs(stockUser())
+        ->postJson(route('image-editor.gallery-images.from-stock'), ['imageId' => 101])
+        ->assertCreated();
+
+    Sleep::assertSlept(fn (CarbonInterval $duration): bool => $duration->totalSeconds === 3.0);
+    Http::assertSentCount(3);
+});
+
+test('обрыв соединения при скачивании повторяется без записи в галерею', function (): void {
+    Http::fake([
+        'cdn.pixabay.test/*' => Http::failedConnection(),
+        'pixabay.test/*' => Http::response(pixabaySearchBody([pixabayHit()])),
+    ]);
+    $user = stockUser();
+
+    $this->actingAs($user)
+        ->postJson(route('image-editor.gallery-images.from-stock'), ['imageId' => 101])
+        ->assertOk()
+        ->assertJsonPath('isUploaded', false);
+
+    Sleep::assertSleptTimes(4);
     expect($user->galleryImagesCount())->toBe(0);
 });
 

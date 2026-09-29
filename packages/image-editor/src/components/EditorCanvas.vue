@@ -4,11 +4,15 @@ import { useMediaQuery } from '@vueuse/core';
 import { toScenePoint } from '../core/viewport';
 import { SceneRenderer } from '../renderer/scene-renderer';
 import { useEditorSession } from '../composables/use-editor-session';
+import SelectionToolbar from './SelectionToolbar.vue';
+import CutoutControls from './CutoutControls.vue';
+import type { Bounds } from '../core/snapping';
 
 // Холст редактора. Рендерер живёт ровно столько, сколько существует контейнер:
 // он привязан к элементу DOM, а не к сеансу.
 const session = useEditorSession();
 const host = ref<HTMLDivElement | null>(null);
+const selectionBounds = ref<Bounds | null>(null);
 const isWideScreen = useMediaQuery('(min-width: 768px) and (pointer: fine)');
 
 onMounted(() => {
@@ -24,6 +28,13 @@ onMounted(() => {
             viewport: session.stores.viewport,
             tools: session.stores.tools,
             objectTypes: session.registry.objectTypes,
+            onCanvasClick: () => {
+                const panel = session.registry.panelTabs.find((tab) => tab.canvasSettings);
+                if (panel) session.activePanelTab.value = panel.id;
+            },
+            onSelectionBoundsChange: (bounds) => {
+                selectionBounds.value = bounds;
+            },
             onObjectClick: (object) => {
                 if (!isWideScreen.value) return;
                 const panel = session.registry.panelTabs.find(
@@ -98,4 +109,6 @@ function onDrop(event: DragEvent): void {
         @dragover.prevent
         @drop="onDrop"
     />
+    <SelectionToolbar v-if="selectionBounds" :bounds="selectionBounds" />
+    <CutoutControls />
 </template>

@@ -1,6 +1,7 @@
 import type { CanvasSettings, EditorDocument, SceneObject } from './document';
 import { DOCUMENT_VERSION, createEmptyDocument, createSceneObject } from './document';
 import type { SceneObjectTypeRegistry } from './object-types';
+import { parseCutouts, type CutoutRegion } from './cutout';
 
 /** Объект сцены в сохранённом виде. */
 export interface SerializedSceneObject {
@@ -15,6 +16,7 @@ export interface SerializedSceneObject {
     opacity: number;
     isVisible: boolean;
     isLocked: boolean;
+    cutouts?: readonly CutoutRegion[];
     data: unknown;
 }
 
@@ -60,6 +62,9 @@ export function serializeDocument(
             opacity: object.opacity,
             isVisible: object.isVisible,
             isLocked: object.isLocked,
+            ...(object.cutouts
+                ? { cutouts: object.cutouts.map((region) => region.map((point) => ({ ...point }))) }
+                : {}),
             data: registry.get(object.type)?.serialize(object.data) ?? object.data,
         })),
     };
@@ -162,6 +167,7 @@ function parseObject(
         opacity: numberOrUndefined(raw.opacity),
         isVisible: typeof raw.isVisible === 'boolean' ? raw.isVisible : undefined,
         isLocked: typeof raw.isLocked === 'boolean' ? raw.isLocked : undefined,
+        cutouts: parseCutouts(raw.cutouts),
     });
 }
 

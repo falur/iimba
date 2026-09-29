@@ -39,6 +39,8 @@ final class ImageGenerationEstimateRequestData extends Data
         public array $parameters = [],
         #[IntegerType, Min(1), Max(4)]
         public int $imagesCount = 1,
+        #[IntegerType, Min(0), Max(1000000000)]
+        public int $inputPixels = 0,
     ) {}
 
     /**

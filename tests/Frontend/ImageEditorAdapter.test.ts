@@ -170,3 +170,47 @@ test('исходное изображение без сторон приходи
         height: null,
     });
 });
+
+test('изменение отправляет выбранную картинку файлом без токена на адрес хранилища', async () => {
+    const calls: SentRequest[] = [];
+    const fetchJson = (async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        if (url === 'https://storage.test/second.png') {
+            return { ok: true, blob: async () => new Blob(['source'], { type: 'image/png' }) } as Response;
+        }
+        return new Response(JSON.stringify({ isStarted: true, generationId: 8 }));
+    }) as typeof fetch;
+    const result = await createGenerationsAdapter({ csrfToken: 'secret', fetchJson }).startGeneration({
+        imageModelId: 5, prompt: 'Сделай фон синим', imagesCount: 1,
+        parameters: [{ name: 'output_format', value: 'png' }],
+        sourceImage: { url: 'https://storage.test/second.png', width: 100, height: 100, name: 'Выбранная' },
+    });
+    expect(result.isStarted).toBe(true);
+    expect(calls[0]?.init).toEqual({ credentials: 'omit' });
+    const body = calls[1]?.init?.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get('prompt')).toBe('Сделай фон синим');
+    expect(body.get('parameters[0][value]')).toBe('png');
+    expect(body.get('sourceFile')).toBeInstanceOf(File);
+    expect((body.get('sourceFile') as File).name).toBe('source.png');
+    expect(calls[1]?.init?.headers).toMatchObject({ 'X-CSRF-TOKEN': 'secret' });
+    expect(calls[1]?.init?.headers).not.toHaveProperty('Content-Type');
+});
+
+test('неудача скачивания исходника не отправляет платный запуск', async () => {
+    const calls: string[] = [];
+    const fetchJson = (async (url: string) => {
+        calls.push(url);
+        return new Response('', { status: 404 });
+    }) as typeof fetch;
+    await expect(createGenerationsAdapter({ csrfToken: 'token', fetchJson }).startGeneration({
+        imageModelId: 5, prompt: 'Измени', imagesCount: 1, parameters: [],
+        sourceImage: { url: 'https://storage.test/missing.png', width: null, height: null, name: 'Исходник' },
+    })).rejects.toThrow('Исходное изображение недоступно');
+    expect(calls).toEqual(['https://storage.test/missing.png']);
+});
+
+test('вкладка изменения запрашивает модели режима image_edit', async () => {
+    await createGenerationsAdapter({ csrfToken: 'token', mode: 'image_edit', fetchJson: respondWith({ models: [] }) }).listModels();
+    expect(sent[0]?.url).toBe('/app/image-editor/image-models?mode=image_edit');
+});

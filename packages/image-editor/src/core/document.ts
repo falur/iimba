@@ -1,3 +1,5 @@
+import type { CutoutRegion } from './cutout';
+
 /** Версия формата документа. Растёт, когда меняется сам формат, а не его содержимое. */
 export const DOCUMENT_VERSION = 1;
 
@@ -20,6 +22,8 @@ export interface SceneObjectBase {
     opacity: number;
     isVisible: boolean;
     isLocked: boolean;
+    /** Прозрачные области в нормализованных координатах слоя. */
+    cutouts?: readonly CutoutRegion[];
 }
 
 /**
@@ -86,6 +90,7 @@ export function createSceneObject<TData>(
         opacity: object.opacity ?? 1,
         isVisible: object.isVisible ?? true,
         isLocked: object.isLocked ?? false,
+        ...(object.cutouts ? { cutouts: object.cutouts } : {}),
         data: object.data,
     };
 }

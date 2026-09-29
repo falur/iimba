@@ -8,14 +8,31 @@ import {
     Underline,
     Strikethrough,
     CaseUpper,
-    WandSparkles,
+    ChevronDown,
+    Check,
 } from '@lucide/vue';
+import { computed } from 'vue';
+import {
+    SelectRoot,
+    SelectTrigger,
+    SelectPortal,
+    SelectContent,
+    SelectViewport,
+    SelectItem,
+    SelectItemText,
+    SelectItemIndicator,
+} from 'reka-ui';
+import { useEditorSession } from '../../composables/use-editor-session';
 import TooltipButton from '../../components/TooltipButton.vue';
 import type { TextAlign } from './text-data';
 import { useSelectedText } from './use-selected-text';
 
 const props = defineProps<{ fonts: readonly string[] }>();
-const { session, data, change } = useSelectedText();
+const { data, change } = useSelectedText();
+const session = useEditorSession();
+const availableFonts = computed(() => [
+    ...new Set([data.value?.fontFamily, ...props.fonts].filter((font): font is string => !!font)),
+]);
 
 const alignments: readonly { value: TextAlign; title: string }[] = [
     { value: 'left', title: 'По левому краю' },
@@ -28,24 +45,55 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
     <div v-if="data !== null" class="flex min-w-0 flex-wrap items-center gap-1.5">
         <span class="text-sm text-muted-foreground">Текст</span>
 
-        <select
-            class="rounded-md border border-border bg-background px-2 py-1 text-sm"
-            aria-label="Шрифт"
-            :value="data.fontFamily"
-            @change="change({ fontFamily: ($event.target as HTMLSelectElement).value })"
+        <SelectRoot
+            :model-value="data.fontFamily"
+            @update:model-value="
+                (value) => {
+                    if (typeof value === 'string') change({ fontFamily: value });
+                }
+            "
         >
-            <option v-if="!props.fonts.includes(data.fontFamily)" :value="data.fontFamily">
-                {{ data.fontFamily.split(',')[0] }}
-            </option>
-            <option
-                v-for="font in props.fonts"
-                :key="font"
-                :value="font"
-                :style="{ fontFamily: font }"
+            <SelectTrigger
+                aria-label="Шрифт"
+                class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-left text-base focus-visible:outline-2 focus-visible:outline-ring"
             >
-                {{ font.split(',')[0] }}
-            </option>
-        </select>
+                <span class="truncate" :style="{ fontFamily: data.fontFamily }">{{
+                    data.fontFamily.split(',')[0]
+                }}</span>
+                <ChevronDown class="size-4 shrink-0" />
+            </SelectTrigger>
+            <SelectPortal :to="session.fullscreenTarget.value ?? undefined">
+                <SelectContent
+                    position="popper"
+                    align="start"
+                    :side-offset="4"
+                    :collision-padding="8"
+                    class="z-[100] max-h-[min(60dvh,var(--reka-select-content-available-height))] w-[var(--reka-select-trigger-width)] min-w-0 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
+                >
+                    <SelectViewport class="p-1">
+                        <SelectItem
+                            v-for="font in availableFonts"
+                            :key="font"
+                            :value="font"
+                            class="relative flex min-h-16 cursor-pointer flex-col justify-center gap-1 rounded-lg py-2 pl-3 pr-9 outline-none data-[highlighted]:bg-accent data-[state=checked]:bg-accent/60"
+                        >
+                            <SelectItemText class="text-xs text-muted-foreground">{{
+                                font.split(',')[0]
+                            }}</SelectItemText>
+                            <span
+                                aria-hidden="true"
+                                class="block truncate text-xl leading-relaxed"
+                                :style="{ fontFamily: font }"
+                                >Привет, мир! Aa 123</span
+                            >
+                            <SelectItemIndicator class="absolute right-3 top-1/2 -translate-y-1/2"
+                                ><Check class="size-4 text-primary"
+                            /></SelectItemIndicator>
+                        </SelectItem>
+                    </SelectViewport>
+                </SelectContent>
+            </SelectPortal>
+        </SelectRoot>
 
         <input
             type="number"
@@ -104,14 +152,6 @@ const alignments: readonly { value: TextAlign; title: string }[] = [
             @click="change({ uppercase: !data.uppercase })"
             ><CaseUpper
         /></TooltipButton>
-
-        <TooltipButton
-            v-if="session.activePanelTab.value === 'text'"
-            title="Эффекты текста"
-            @click="session.activePanelTab.value = 'text-effects'"
-        >
-            <WandSparkles />
-        </TooltipButton>
 
         <div class="flex shrink-0 items-center gap-1">
             <TooltipButton

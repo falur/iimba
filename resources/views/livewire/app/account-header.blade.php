@@ -1,9 +1,9 @@
-<div class="relative flex min-w-0 items-center gap-1 sm:gap-2 lg:gap-4" wire:poll.30s.visible x-data="{ menuOpen: false }" x-on:keydown.escape.stop="menuOpen = false; $refs.menuButton.focus()" x-on:click.outside="menuOpen = false">
+<div class="relative flex min-w-0 items-center gap-1 sm:gap-2 lg:gap-4" wire:poll.30s.visible x-data="{ ...window.iimbaTopUp($wire), menuOpen: false }" x-on:iimba:open-top-up.window="openTopUp()" x-on:keydown.escape.stop="menuOpen = false; $refs.menuButton.focus()" x-on:click.outside="menuOpen = false">
     <a href="{{ route('transactions') }}" wire:navigate aria-label="Баланс и история транзакций" class="inline-flex h-9 shrink-0 items-center rounded-xl bg-indigo-50 px-2 text-xs sm:px-3 sm:text-sm font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
         <span class="hidden lg:inline">Баланс: </span>{{ \App\Support\Money::format($balance) }}
     </a>
 
-    <x-button wire:click="openTopUp" aria-label="Пополнить баланс" title="Пополнить баланс" icon="plus" color="indigo" sm class="h-9! min-h-9! shrink-0 gap-1! rounded-xl! px-2! py-0! text-xs! font-semibold! sm:px-3! sm:text-sm!"><span>Пополнить</span></x-button>
+    <x-button x-on:click="openTopUp()" aria-label="Пополнить баланс" title="Пополнить баланс" icon="plus" color="indigo" sm class="h-9! min-h-9! shrink-0 gap-1! rounded-xl! px-2! py-0! text-xs! font-semibold! sm:px-3! sm:text-sm!"><span>Пополнить</span></x-button>
 
     <x-button x-ref="menuButton" x-on:click="menuOpen = !menuOpen" x-bind:aria-expanded="menuOpen" aria-controls="account-menu" aria-label="Меню аккаунта" :title="$name" flat color="indigo" round class="size-9! shrink-0 p-0!">
         <x-avatar color="indigo" sm class="size-9! border-indigo-300! dark:border-indigo-400/60! bg-indigo-100! dark:bg-indigo-500/20! [&_span]:text-indigo-700! dark:[&_span]:text-indigo-300!" aria-hidden="true">{{ collect(preg_split(pattern: '/\s+/u', subject: trim($name), flags: PREG_SPLIT_NO_EMPTY))->take(2)->map(fn (string $part): string => mb_strtoupper(mb_substr(string: $part, start: 0, length: 1)))->implode('') }}</x-avatar>
@@ -28,12 +28,14 @@
 
     <x-modal wire="showTopUp" title="Пополнить баланс" center="md">
         <div class="space-y-4">
-            <x-input wire:model="amount" label="Сумма" type="text" inputmode="numeric" pattern="[0-9]+" hint="Минимальная сумма пополнения — {{ number_format(num: intdiv(num1: $minimumTopUp + 99, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ') }} ₽" />
+            <x-input invalidate x-bind:aria-invalid="$wire.$errors.has('amount')" wire:model="amount" label="Сумма" type="text" inputmode="numeric" pattern="[0-9]+" hint="Минимальная сумма пополнения — {{ number_format(num: intdiv(num1: $minimumTopUp + 99, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ') }} ₽" />
+
+            <x-error property="amount" />
 
             @if ($quickAmounts !== [])
                 <div class="flex flex-wrap gap-2">
                     @foreach ($quickAmounts as $quickAmount)
-                        <x-button wire:key="quick-{{ $quickAmount }}" wire:click="useQuickAmount({{ $quickAmount }})" :text="number_format(num: intdiv(num1: $quickAmount, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ').' ₽'" flat color="indigo" sm />
+                        <x-button wire:key="quick-{{ $quickAmount }}" x-on:click="useQuickAmount('{{ intdiv($quickAmount, 100) }}')" :text="number_format(num: intdiv(num1: $quickAmount, num2: 100), decimals: 0, decimal_separator: ',', thousands_separator: ' ').' ₽'" flat color="indigo" sm />
                     @endforeach
                 </div>
             @endif
@@ -47,7 +49,7 @@
 
         <x-slot:footer>
             <div class="flex justify-end gap-2">
-                <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" wire:click="$set('showTopUp', false)" text="Отмена" flat color="zinc" />
+                <x-button class="dark:text-zinc-300! dark:[&_svg]:text-zinc-300! dark:hover:bg-zinc-800!" x-on:click="closeTopUp()" text="Отмена" flat color="zinc" />
                 <x-button wire:click="startTopUp" loading="startTopUp" class="whitespace-nowrap">
                     <span wire:loading.inline-flex.remove wire:target="startTopUp" class="inline-flex items-center gap-2">
                         <x-icon name="credit-card" class="size-5 shrink-0" />

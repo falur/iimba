@@ -45,35 +45,35 @@
     ])>
         <x-yandex-metrika />
 
-        <main @class(['flex flex-1 justify-center px-4 py-10', 'items-start' => $landing, 'items-center' => ! $landing])>
+        <main @class(['flex flex-1 justify-center px-4 py-6 sm:py-10', 'items-start' => $landing, 'items-center' => ! $landing])>
             <div @class([
                 'w-full',
                 'max-w-md' => ! $wide && ! $landing,
                 'max-w-3xl' => $wide && ! $landing,
                 'max-w-6xl' => $landing,
             ])>
-                <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <header class="mb-6 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-4 lg:flex lg:justify-between">
                     <a href="{{ route('home') }}" @if ($landing) wire:navigate @endif class="inline-flex shrink-0 items-center gap-2 text-xl font-extrabold tracking-tight text-indigo-600 dark:text-indigo-400">
                         <img src="/favicon.svg?v=2" alt="" width="28" height="28" class="size-7 shrink-0">
-                        {{ config('app.name') }}
+                        <span class="max-[360px]:sr-only">{{ config('app.name') }}</span>
                     </a>
                     @if (request()->routeIs('home', 'tools.*', 'articles.*', 'contacts', 'legal.*'))
-                        <nav aria-label="Основная навигация" class="order-3 flex w-full flex-wrap items-center justify-between gap-0 sm:order-none sm:w-auto sm:justify-center sm:gap-1">
+                        <nav aria-label="Основная навигация" class="order-3 col-span-2 flex items-center justify-between gap-1 rounded-2xl bg-white/50 p-1 dark:bg-white/5 lg:order-none lg:bg-transparent lg:p-0 lg:dark:bg-transparent">
                             @foreach (['home' => 'Главная', 'tools.index' => 'Возможности', 'articles.index' => 'Записки', 'contacts' => 'Контакты'] as $page => $label)
                                 @php($current = request()->routeIs($page) || ($page === 'tools.index' && request()->routeIs('tools.show')) || ($page === 'articles.index' && request()->routeIs('articles.show')))
                                 <a href="{{ route($page) }}" wire:navigate @if ($current) aria-current="page" @endif @class([
-                                    'rounded-xl px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 sm:px-3 sm:text-sm',
+                                    'rounded-xl px-1 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 min-[400px]:px-2 sm:px-3 sm:text-sm',
                                     'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' => $current,
                                     'text-slate-600 hover:bg-white/40 hover:text-indigo-600 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white' => ! $current,
                                 ])>{{ $label }}</a>
                             @endforeach
                         </nav>
-                        <div class="ml-auto flex flex-wrap items-stretch justify-end gap-2 sm:ml-0">
-                            <x-button :href="route(auth()->check() ? 'app' : 'login')" :text="auth()->check() ? 'Личный кабинет' : 'Войти'" icon="arrow-right" position="right" sm round="xl" class="min-h-0! py-0! border-0! bg-linear-to-br! from-indigo-500! to-violet-600! px-4! font-semibold text-white! shadow-none! ring-0! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 dark:text-white!" />
+                        <div class="flex items-center justify-end gap-2">
+                            <x-button :href="route(auth()->check() ? 'app' : 'login')" :text="auth()->check() ? 'В кабинет' : 'Войти'" sm round="xl" class="h-9! min-h-0! shrink-0 whitespace-nowrap border-0! bg-linear-to-br! from-indigo-500! to-violet-600! px-3! py-0! font-semibold text-white! shadow-none! ring-0! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 dark:text-white!" />
                             <x-theme-control />
                         </div>
                     @else
-                        <x-theme-control />
+                        <div class="justify-self-end"><x-theme-control /></div>
                     @endif
                 </header>
 

@@ -24,14 +24,29 @@ const root = ref<HTMLElement | null>(null);
 const openTabId = session.activePanelTab;
 
 watch(
-    () => session.stores.selection.singleSelectedId,
-    (id) => {
-        if (!isWideScreen.value) return;
+    () => ({
+        selectedIds: session.stores.selection.selectedIds,
+        objectIds: session.stores.document.document.objects.map((object) => object.id),
+    }),
+    ({ selectedIds }, previous) => {
+        const added = selectedIds.some((id) => !previous.objectIds.includes(id));
+        if (added && !isWideScreen.value) {
+            session.activePanelTab.value = null;
+            session.stores.tools.activate(null);
+            session.stores.viewport.touchMode = 'select';
+            return;
+        }
+        if (!added && (!isWideScreen.value || selectedIds === previous.selectedIds)) return;
+        const id = session.stores.selection.singleSelectedId;
         const object = session.stores.document.document.objects.find((item) => item.id === id);
         const panel = session.registry.panelTabs.find(
-            (tab) => object && tab.selectionObjectTypes?.includes(object.type),
+            (tab) =>
+                object &&
+                (tab.selectionObjectTypes?.includes(object.type) ||
+                    (added && tab.contextualObjectType === object.type)),
         );
         if (panel) session.activePanelTab.value = panel.id;
+        else if (added) session.activePanelTab.value = null;
     },
 );
 
@@ -56,6 +71,17 @@ function onKeydown(event: KeyboardEvent): void {
         target instanceof HTMLElement &&
         (target.isContentEditable ||
             target.closest('input, textarea, select, [role="textbox"]') !== null);
+
+    if (
+        !event.defaultPrevented &&
+        !isEditing &&
+        session.stores.tools.activeToolId === 'layer-cutout' &&
+        session.stores.tools.handleKey(event.key)
+    ) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
 
     const input = {
         key: event.key,

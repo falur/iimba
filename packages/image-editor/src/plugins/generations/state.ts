@@ -1,4 +1,33 @@
-import type { Generation, GenerationStartResult, GenerationStatus } from './adapter';
+import type {
+    Generation,
+    GenerationModel,
+    GenerationParameter,
+    GenerationStartResult,
+    GenerationStatus,
+} from './adapter';
+
+export function generationFormIssue(
+    model: GenerationModel | null,
+    prompt: string,
+    imagesCount: number,
+    parameters: readonly GenerationParameter[],
+    source: 'none' | 'loading' | 'failed' | 'ready',
+): string | null {
+    if (source === 'failed') return 'Выберите другое изображение';
+    if (source === 'loading') return 'Загрузка изображения…';
+    if (!model) return 'Выберите модель';
+    if (!prompt.trim()) return 'Введите промпт';
+    if (!Number.isInteger(imagesCount) || imagesCount < 1 || imagesCount > model.maxImages) {
+        return `Укажите количество от 1 до ${model.maxImages}`;
+    }
+    const missing = model.parameters.find(
+        (parameter) =>
+            !parameter.values.includes(
+                parameters.find((value) => value.name === parameter.name)?.value ?? '',
+            ),
+    );
+    return missing ? `Выберите: ${missing.label}` : null;
+}
 
 /**
  * Состояние запуска генерации внутри редактора. Пока форма открыта — ожидание;

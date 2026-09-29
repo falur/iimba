@@ -2,7 +2,7 @@
 import { Blend } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { PopoverRoot, PopoverAnchor, PopoverPortal, PopoverContent } from 'reka-ui';
-import TooltipButton from './TooltipButton.vue';
+import { Button } from './ui/button';
 import { useEditorSession } from '../composables/use-editor-session';
 import { setObjectsOpacity } from '../core/commands';
 
@@ -58,14 +58,18 @@ onBeforeUnmount(end);
     <PopoverRoot v-model:open="open">
         <PopoverAnchor as-child>
             <span class="inline-flex">
-                <TooltipButton
+                <Button
+                    variant="ghost"
+                    size="sm"
                     title="Прозрачность слоя"
                     :disabled="selected.length === 0"
                     :aria-expanded="open"
                     aria-haspopup="dialog"
                     @click="open = !open"
-                    ><Blend
-                /></TooltipButton>
+                >
+                    <Blend />
+                    Прозрачность
+                </Button>
             </span>
         </PopoverAnchor>
         <PopoverPortal :to="session.fullscreenTarget.value ?? undefined">
