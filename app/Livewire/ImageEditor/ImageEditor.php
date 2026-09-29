@@ -10,6 +10,7 @@ use App\Data\ImageEditor\ImageEditorMountData;
 use App\Data\ImageEditor\ImageGenerationImageData;
 use App\Models\ImageGeneration;
 use App\Models\User;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Computed;
@@ -102,8 +103,18 @@ final class ImageEditor extends Component
         );
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Редактор изображений — ИИмба',
+            description: 'Редактор изображений в кабинете ИИмбы.',
+            keywords: 'редактор изображений ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view('livewire.image-editor.image-editor');
     }
 

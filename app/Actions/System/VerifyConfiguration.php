@@ -91,19 +91,6 @@ final class VerifyConfiguration
             );
         }
 
-        if (! $this->config->boolean('seo.indexing_enabled')) {
-            return null;
-        }
-
-        if ($this->config->get('app.env') !== 'production'
-            || $parts['scheme'] !== 'https'
-            || isset($parts['port'])) {
-            return new ConfigurationIssueData(
-                setting: 'SEO_INDEXING_ENABLED',
-                problem: 'Индексация разрешена только в production с APP_URL на HTTPS и без нестандартного порта.',
-            );
-        }
-
         return null;
     }
 

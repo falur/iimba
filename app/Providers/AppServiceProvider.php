@@ -17,6 +17,7 @@ use App\Integrations\Pixabay\PixabayStockImageProvider;
 use App\Integrations\Socialite\SocialiteIdentityProvider;
 use App\Integrations\Telegram\TelegramMessengerProvider;
 use App\Integrations\YooKassa\YooKassaPaymentProvider;
+use App\Support\Seo\Seo;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
@@ -25,6 +26,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -44,6 +46,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(Seo::class);
         $this->registerStatefulGuard();
         $this->registerLockProvider();
         $this->registerProviders();
@@ -54,10 +57,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Blade::directive(name: 'seo', handler: static fn (?string $expression): string => '<?php echo app(\\App\\Support\\Seo\\Seo::class)->render(); ?>');
         $this->configureDefaults();
         $this->configureRateLimiters();
         $this->registerSocialiteDrivers();
-
         foreach (['form.input', 'form.textarea'] as $component) {
             TallStackUi::customize($component)
                 ->block('input.base')

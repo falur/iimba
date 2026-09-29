@@ -31,8 +31,8 @@ test('каждое публичное направление имеет текс
         ->toContain('Как начать')
         ->toContain('Как формируется стоимость')
         ->toContain('Частые вопросы')
-        ->toContain('"@type":"Service"')
-        ->toContain('"@type":"BreadcrumbList"')
+        ->toContain('"@type": "Service"')
+        ->toContain('"@type": "BreadcrumbList"')
         ->toContain('href="'.route('tools.index').'"')
         ->toContain('href="'.route($cta).'"')
         ->toContain('rel="canonical" href="'.route('tools.show', ['kind' => $kind]).'"');

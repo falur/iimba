@@ -1,3 +1,6 @@
+@inject('seo', 'App\Support\Seo\Seo')
+@php($seoData = $seo->data())
+
 <div x-data="iimbaLandingEffects()" class="space-y-12 sm:space-y-16">
     <section class="grid items-start gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:py-10">
         <div data-reveal class="space-y-7">
@@ -131,5 +134,24 @@
             </div>
         </section>
     @endif
-    @include('seo.structured-data')
+    <script type="application/ld+json" data-seo-schema>
+    {
+        "@@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "@id": {!! json_encode(value: $seoData->canonical.'#website', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "url": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "name": {!! json_encode(value: $seoData->og->siteName, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "Organization",
+                "@id": {!! json_encode(value: $seoData->canonical.'#organization', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "name": {!! json_encode(value: $seoData->og->siteName, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "url": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "logo": {!! json_encode(value: $seoData->og->image->url, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            }
+        ]
+    }
+    </script>
 </div>

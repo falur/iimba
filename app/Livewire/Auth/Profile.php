@@ -8,6 +8,7 @@ use App\Actions\Auth\CompleteProfile;
 use App\Data\Auth\ProfileData;
 use App\Models\User;
 use App\Support\MiniAppSession;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -96,8 +97,18 @@ final class Profile extends Component
         return redirect()->route('app');
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Профиль — ИИмба',
+            description: 'Настройки профиля ИИмбы.',
+            keywords: 'профиль ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view('livewire.auth.profile');
     }
 }

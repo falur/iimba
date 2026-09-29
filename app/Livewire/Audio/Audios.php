@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Support\AudioPricing;
 use App\Support\Money;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -1084,8 +1085,18 @@ final class Audios extends Component
         unset($this->selectedGeneration);
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Аудио — ИИмба',
+            description: 'Создание аудио в кабинете ИИмбы.',
+            keywords: 'аудио ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view('livewire.audio.audios');
     }
 

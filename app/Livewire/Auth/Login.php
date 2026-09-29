@@ -11,6 +11,7 @@ use App\Data\Auth\LoginCodeVerificationRequestData;
 use App\Enums\LoginCodeVerificationStatus;
 use App\Enums\SocialProvider;
 use App\Models\User;
+use App\Support\Seo\Seo;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Config\Repository as Config;
@@ -182,8 +183,18 @@ final class Login extends Component
         return null;
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Вход — ИИмба',
+            description: 'Вход в ИИмбу по коду из письма.',
+            keywords: 'вход в ИИмбу',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view(view: 'livewire.auth.login', data: [
             'socialProviders' => $this->configuredSocialProviders(),
         ]);

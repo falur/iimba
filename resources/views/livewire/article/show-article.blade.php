@@ -1,3 +1,9 @@
+@inject('seo', 'App\Support\Seo\Seo')
+@php($seoData = $seo->data())
+@php($homeUrl = route('home'))
+@php($articlesUrl = route('articles.index'))
+@php($contactsUrl = route('contacts'))
+
 <div class="space-y-8 py-6 sm:py-10">
     <div class="mx-auto w-full max-w-3xl space-y-5">
         <nav aria-label="Навигация по разделу" class="text-sm text-slate-500 dark:text-zinc-400">
@@ -29,5 +35,53 @@
             Все записки
         </a>
     </div>
-    @include('seo.structured-data')
+    <script type="application/ld+json" data-seo-schema>
+    {
+        "@@context": "https://schema.org",
+        "@type": "BlogPosting",
+        "@id": {!! json_encode(value: $seoData->canonical.'#article', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "mainEntityOfPage": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "headline": {!! json_encode(value: $article->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "description": {!! json_encode(value: $seoData->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "image": {!! json_encode(value: $seoData->og->image->url, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "datePublished": {!! json_encode(value: $article->published_at?->toIso8601String(), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "dateModified": {!! json_encode(value: $article->updated_at?->toIso8601String(), flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+        "author": {
+            "@type": "Organization",
+            "name": "ИИмба",
+            "url": {!! json_encode(value: $contactsUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+        },
+        "publisher": {
+            "@type": "Organization",
+            "name": "ИИмба",
+            "url": {!! json_encode(value: $homeUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+        }
+    }
+    </script>
+    <script type="application/ld+json" data-seo-schema>
+    {
+        "@@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Главная",
+                "item": {!! json_encode(value: $homeUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Записки",
+                "item": {!! json_encode(value: $articlesUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "ListItem",
+                "position": 3,
+                "name": {!! json_encode(value: $article->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "item": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            }
+        ]
+    }
+    </script>
 </div>

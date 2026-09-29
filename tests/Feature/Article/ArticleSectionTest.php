@@ -103,6 +103,10 @@ test('перечень разбит по двенадцать записок н�
             ->assertDontSeeText($last->title)
             ->assertSee('href="'.route('articles.index').'?page=2"', escape: false);
 
+        $this->get('/articles?topic=video')
+            ->assertOk()
+            ->assertSee('href="'.route('articles.index').'?topic=video&amp;page=2"', escape: false);
+
         $this->get('/articles?page=2')->assertOk()->assertSeeText($last->title);
     } finally {
         Paginator::defaultView($previousPaginationView);
@@ -128,9 +132,24 @@ test('публичная пагинация нормализует первую 
 
     $this->get('/articles?page[]=2')->assertNotFound();
 
-    $this->get('/articles?page=2&utm_source=test')
+    $this->get('/articles?page=2&utm_source=test&yclid=123')
         ->assertOk()
         ->assertSee('rel="canonical" href="'.route('articles.index').'?page=2"', escape: false);
+});
+
+test('canonical перечня сохраняет произвольные параметры фильтра', function (): void {
+    Article::factory()->count(13)->create();
+
+    $html = (string) $this->get('/articles?page=2&topic=video&sort=recent&utm_source=test&yclid=123')
+        ->assertOk()
+        ->getContent();
+    $document = new DOMDocument;
+    $document->loadHTML(source: $html, options: LIBXML_NOERROR | LIBXML_NOWARNING);
+    $head = new DOMXPath($document);
+    $canonicalUrl = route('articles.index').'?page=2&topic=video&sort=recent';
+
+    expect($head->query('/html/head/link[@rel="canonical"]')->item(0)?->getAttribute('href'))->toBe($canonicalUrl)
+        ->and($head->query('/html/head/meta[@property="og:url"]')->item(0)?->getAttribute('content'))->toBe($canonicalUrl);
 });
 
 test('страница записки показывает заголовок, дату и собранный текст', function (): void {
