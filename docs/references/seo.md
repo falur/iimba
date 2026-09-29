@@ -3,10 +3,10 @@
 ## Новая публичная HTML-страница
 
 1. Дай странице именованный маршрут и видимые H1, текст, ссылки и понятный путь к нужному инструменту. Пример: `routes/web.php`, `app/Livewire/DirectionPage.php`, `resources/views/livewire/direction-page.blade.php`.
-2. Добавь индивидуальные title, description и тематические фразы в `app/Support/Seo/SeoPageResolver.php`; явно включи имя в `isKnownRoute()`. Для служебной страницы используй нейтральные значения и `noindex`.
-3. Общий `app/Http/Middleware/ApplySeo.php` вставляет типизированные данные `app/Data/Seo/SeoPageData.php` через `resources/views/seo/head.blade.php`. Публичную JSON-LD размещай в корне Livewire-шаблона через `resources/views/seo/structured-data.blade.php`, чтобы переходы и Back/Forward не оставляли старые схемы.
+2. В компоненте или контроллере вызови `Seo::make()` с явными title, description, keywords, robots, canonical, `OgData` и `TwitterData`. У закрытой страницы передай `noindex,follow` и `null` для canonical, OG и Twitter. В layout выводи только `@seo`; `lang`, charset и viewport остаются обычными HTML-тегами. Для картинки записки используй `Article::SEO_CONVERSION`; прочие публичные страницы задают путь, формат, размеры и alt превью в своём вызове.
+3. Публичную JSON-LD пиши в соответствующем Blade-шаблоне, в корне Livewire-разметки, чтобы переходы и Back/Forward не оставляли старые схемы. Поля текущей страницы бери из `SeoData` через scoped `Seo` из контейнера, адреса других страниц — через `route()`; не передавай SEO-поля отдельными переменными в `view()`. Публичным страницам явно ставь `robots: 'index,follow'`; пустой список записок и закрытые страницы сохраняют `noindex,follow`. Приложение не проверяет Host. Именами узлов и перенаправлениями владеет Angie; локально конечный слеш нормализует nginx. Первый ответ отложенных страниц задаёт нейтральный `noindex` в скелетоне. Filament и Horizon не получают SEO-блок; их маршруты закрывает `app/Http/Middleware/NoIndex.php`.
 4. Если страницу нужно обнаруживать, добавь её в `app/Actions/Seo/BuildSitemap.php`. Не помещай закрытые страницы и персональные данные в карту.
-5. Проверь первый HTML, canonical, OG/Twitter, H1, `wire:navigate` и Back/Forward. `seo:audit` и `tests/Feature/SeoAuditTest.php` должны пропускать описанную страницу и отвергать новый маршрут без политики. Статические шаблоны сверяет `tests/Feature/SeoMetadataTest.php`.
+5. Проверь первый HTML, canonical, OG/Twitter, H1, `wire:navigate` и Back/Forward. `seo:audit` проверяет конфигурацию и метаданные записок; SEO-вывод страниц сверяет `tests/Feature/SeoMetadataTest.php`.
 
 ## Новая или изменённая записка
 

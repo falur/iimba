@@ -32,19 +32,6 @@ test('основной SEO-адрес должен быть origin без пут
     expect($issues[0]->setting)->toBe('APP_URL');
 });
 
-test('включать индексацию можно только на production с HTTPS', function (): void {
-    Config::set('seo.indexing_enabled', true);
-    Config::set('app.env', 'production');
-    Config::set('app.url', 'http://xn--80abuau.xn--p1ai');
-
-    $issues = app(VerifyConfiguration::class)->handle();
-
-    expect($issues[0]->setting)->toBe('SEO_INDEXING_ENABLED');
-
-    Config::set('app.url', 'https://xn--80abuau.xn--p1ai');
-    expect(app(VerifyConfiguration::class)->handle())->toBeEmpty();
-});
-
 test('перечень задач очереди собирается по каталогу действий, а не руками', function (string $action): void {
     $classes = array_map(
         callback: static fn (QueueJobTimingData $job): string => $job->actionClass,

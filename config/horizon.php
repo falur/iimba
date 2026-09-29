@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\QueueName;
+use App\Http\Middleware\NoIndex;
 
 return [
 
@@ -82,7 +83,7 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    'middleware' => ['web', NoIndex::class],
 
     /*
     |--------------------------------------------------------------------------

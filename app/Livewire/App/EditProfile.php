@@ -11,6 +11,7 @@ use App\Data\Auth\ProfileData;
 use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Support\MiniAppLink;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Layout;
@@ -96,8 +97,18 @@ final class EditProfile extends Component
         $this->dispatch('account-updated');
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Мой профиль — ИИмба',
+            description: 'Настройки личного профиля ИИмбы.',
+            keywords: 'профиль ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view(view: 'livewire.app.edit-profile', data: [
             'email' => $this->account->email,
             'telegramEnabled' => $this->miniAppLink->isBotConfigured(),

@@ -4,6 +4,17 @@
     на всё приложение, поэтому разделы он не изображает — он занимает
     область содержимого целиком, чтобы при замене страница не прыгала.
 --}}
+@php
+    app(\App\Support\Seo\Seo::class)->make(
+        title: 'Кабинет — ИИмба',
+        description: 'Личный кабинет ИИмбы.',
+        keywords: 'кабинет ИИмбы',
+        robots: 'noindex,follow',
+        canonical: null,
+        og: null,
+        twitter: null,
+    );
+@endphp
 <div role="status" aria-label="Страница загружается" @class([
     'flex h-full min-h-[70vh] w-full animate-pulse flex-col gap-6',
     'px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => request()->routeIs('chats.*'),

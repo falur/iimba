@@ -53,5 +53,8 @@
         "typescript": "6.0.3",
         "vite-plus": "0.3.0",
         "vue-tsc": "3.3.11"
+    },
+    "overrides": {
+        "std-env": "4.2.0"
     }
 }

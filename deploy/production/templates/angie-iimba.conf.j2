@@ -27,6 +27,13 @@ acme_client letsencrypt https://acme-v02.api.letsencrypt.org/directory
 # переадресацией на HTTPS, и на нём модуль своего слушателя не создаёт.
 acme_http_port 127.0.0.1:8080;
 
+# Один канонический адрес для GET/HEAD: завершающие слеши убираются до PHP.
+# Корень и ACME challenge не меняются; query остаётся в исходном виде.
+map "$request_method:$request_uri" $slashless_uri {
+    default "";
+    ~^(?:GET|HEAD):(?<slashless_path>/(?!\.well-known/)[^?]*[^/?])/+(?<slashless_query>\?.*)?$ $slashless_path$slashless_query;
+}
+
 server {
     listen 80 default_server;
     server_name _;
@@ -46,6 +53,10 @@ server {
     }
 
     location / {
+        if ($slashless_uri) {
+            return 301 https://{{ app_domain }}$slashless_uri;
+        }
+
         return 301 https://{{ app_domain }}$request_uri;
     }
 }
@@ -75,6 +86,10 @@ server {
     # Активный цвет: `set $release_upstream <адрес>`. Этот файл целиком переписывает
     # переключение цвета, после которого Angie перечитывает конфигурацию.
     include /etc/angie/http.d/upstream.inc;
+
+    if ($slashless_uri) {
+        return 301 https://{{ app_domain }}$slashless_uri;
+    }
 
     location / {
         proxy_pass http://$release_upstream;
@@ -117,6 +132,10 @@ server {
     acme letsencrypt;
     ssl_certificate $acme_cert_letsencrypt;
     ssl_certificate_key $acme_cert_key_letsencrypt;
+
+    if ($slashless_uri) {
+        return 301 https://{{ app_domain }}$slashless_uri;
+    }
 
     return 301 https://{{ app_domain }}$request_uri;
 }

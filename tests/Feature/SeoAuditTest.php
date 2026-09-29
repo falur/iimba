@@ -5,23 +5,25 @@ declare(strict_types=1);
 use App\Actions\Seo\AuditSeo;
 use App\Models\Article;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Symfony\Component\Console\Command\Command;
 
-test('аудит проходит при описанных маршрутах и согласованных адресах', function (): void {
+test('аудит проходит при согласованных адресах и метаданных записок', function (): void {
     $result = app(AuditSeo::class)->handle();
 
     expect($result->errors)->toBeEmpty();
     $this->artisan('seo:audit')->assertExitCode(Command::SUCCESS);
 });
 
-test('новый HTML-маршрут без SEO-политики отклоняется', function (): void {
-    Route::get('/seo-unclassified', static fn (): string => 'Новая страница')
-        ->name('seo.unclassified');
+test('опубликованная записка без заголовка и описания отклоняется', function (): void {
+    Article::factory()->create([
+        'title' => ' ',
+        'preview_text' => ' ',
+        'published_at' => now(),
+    ]);
 
     $result = app(AuditSeo::class)->handle();
 
-    expect(implode(' ', $result->errors))->toContain('seo-unclassified');
+    expect(implode(' ', $result->errors))->toContain('без заголовка или описания');
     $this->artisan('seo:audit')->assertExitCode(Command::FAILURE);
 });
 

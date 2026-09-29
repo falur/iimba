@@ -64,6 +64,12 @@ final class Article extends Model implements HasMedia
 
     public const string SEO_CONVERSION = 'seo';
 
+    public const string SEO_IMAGE_FORMAT = 'png';
+
+    public const int SEO_IMAGE_WIDTH = 1200;
+
+    public const int SEO_IMAGE_HEIGHT = 630;
+
     /** Стороны карточки плитки в пикселях. */
     public const int CARD_WIDTH = 800;
 
@@ -136,9 +142,9 @@ final class Article extends Model implements HasMedia
         $seo = $this->addMediaConversion(self::SEO_CONVERSION)
             ->performOnCollections(self::PREVIEW_COLLECTION)
             ->nonQueued()
-            ->format('png');
+            ->format(self::SEO_IMAGE_FORMAT);
 
-        $seo->fit(fit: Fit::Crop, desiredWidth: 1200, desiredHeight: 630);
+        $seo->fit(fit: Fit::Crop, desiredWidth: self::SEO_IMAGE_WIDTH, desiredHeight: self::SEO_IMAGE_HEIGHT);
     }
 
     /**

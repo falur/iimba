@@ -87,7 +87,11 @@ function renderedLinkTagsTo(string $html, string $href): array
         $start = (int) strrpos(substr($html, 0, $at), '<');
         $end = (int) strpos($html, '>', $at);
 
-        $tags[] = substr($html, $start, $end - $start + 1);
+        $tag = substr($html, $start, $end - $start + 1);
+
+        if (preg_match(pattern: '/^<a[\s>]/', subject: $tag) === 1) {
+            $tags[] = $tag;
+        }
         $offset = $end;
     }
 
