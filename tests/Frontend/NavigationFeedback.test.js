@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import navigationFeedback from '../../resources/js/navigation-feedback.js';
 
 let dispose;
+let visit;
 const navigate = (path, options = {}) => {
     const event = new CustomEvent('livewire:navigate', {
         cancelable: true,
@@ -19,7 +20,8 @@ beforeEach(() => {
             <h1 data-navigation-title></h1>
             <p data-navigation-recovery hidden><a>Открыть страницу заново</a></p>
         </section><div data-navigation-content>Текущая форма</div></main>`;
-    dispose = navigationFeedback();
+    visit = vi.fn();
+    dispose = navigationFeedback(document, visit);
 });
 
 afterEach(() => { dispose(); vi.useRealTimers(); });
@@ -67,7 +69,34 @@ test('при зависшем запросе доступен обычный п�
     await Promise.resolve();
     const recovery = document.querySelector('[data-navigation-recovery]');
     expect(recovery.hidden).toBe(true);
-    vi.advanceTimersByTime(10000);
+    vi.advanceTimersByTime(2500);
     expect(recovery.hidden).toBe(false);
     expect(recovery.querySelector('a').href).toBe('https://example.test/audio');
+    expect(visit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2500);
+    expect(visit).toHaveBeenCalledExactlyOnceWith('https://example.test/audio');
+});
+
+test('завершённый переход не запускает запасной переход браузера', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    navigate('/video');
+    await Promise.resolve();
+    document.dispatchEvent(new Event('livewire:navigating'));
+    vi.advanceTimersByTime(5000);
+    expect(visit).not.toHaveBeenCalled();
+});
+
+test('новый переход заменяет запасной адрес и отменённый переход очищает ожидание', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    navigate('/video');
+    await Promise.resolve();
+    navigate('/audio');
+    await Promise.resolve();
+    vi.advanceTimersByTime(5000);
+    expect(visit).toHaveBeenCalledExactlyOnceWith('https://example.test/audio');
+
+    navigate('/video').preventDefault();
+    await Promise.resolve();
+    vi.advanceTimersByTime(5000);
+    expect(visit).toHaveBeenCalledTimes(1);
 });

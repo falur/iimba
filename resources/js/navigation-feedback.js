@@ -1,10 +1,12 @@
-export default function navigationFeedback(page = document) {
+export default function navigationFeedback(page = document, visit = href => page.defaultView?.location.assign(href)) {
     let revision = 0;
-    let timeout;
+    let recoveryTimeout;
+    let fallbackTimeout;
 
     const reset = () => {
         revision++;
-        clearTimeout(timeout);
+        clearTimeout(recoveryTimeout);
+        clearTimeout(fallbackTimeout);
         const content = page.querySelector('[data-navigation-content]');
         const loader = page.querySelector('[data-navigation-loader]');
         if (content) content.hidden = false;
@@ -14,7 +16,8 @@ export default function navigationFeedback(page = document) {
     };
 
     const start = event => {
-        const currentRevision = ++revision;
+        reset();
+        const currentRevision = revision;
         // Другие обработчики могут отменить переход в том же событии.
         queueMicrotask(() => {
             if (event.defaultPrevented || currentRevision !== revision || event.detail.cached) return;
@@ -24,7 +27,6 @@ export default function navigationFeedback(page = document) {
             const content = page.querySelector('[data-navigation-content]');
             if (!link || !loader || !content) return;
 
-            reset();
             loader.querySelector('[data-navigation-title]').textContent = link.textContent.trim();
             const recovery = loader.querySelector('[data-navigation-recovery]');
             recovery.hidden = true;
@@ -34,7 +36,10 @@ export default function navigationFeedback(page = document) {
             page.querySelector('main').setAttribute('aria-busy', 'true');
             link.setAttribute('data-navigation-pending', '');
             page.defaultView?.scrollTo({ top: 0, behavior: 'instant' });
-            timeout = setTimeout(() => { recovery.hidden = false; }, 10000);
+            recoveryTimeout = setTimeout(() => { recovery.hidden = false; }, 2500);
+            // Livewire не открывает страницу обычным переходом при сетевой ошибке,
+            // если браузер по-прежнему считает себя онлайн.
+            fallbackTimeout = setTimeout(() => { visit(destination.href); }, 5000);
         });
     };
 
