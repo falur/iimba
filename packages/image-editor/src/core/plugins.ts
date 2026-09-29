@@ -29,6 +29,7 @@ export interface PanelTabContribution {
     readonly contextualObjectType?: string;
     /** Открывать обычную вкладку при выборе одного из этих типов объектов. */
     readonly selectionObjectTypes?: readonly string[];
+    readonly canvasSettings?: boolean;
 }
 
 /** Контролы тулбара для объекта своего типа. */
@@ -40,6 +41,9 @@ export interface ObjectToolbarContribution {
 
 /** Действие в общей части тулбара: оно не зависит от типа выделения. */
 export interface ToolbarActionContribution {
+    /** Контекстное действие возле выделенного объекта. */
+    readonly objectType?: string;
+    readonly panelId?: string;
     readonly id: string;
     readonly title: string;
     readonly icon: Component;

@@ -63,7 +63,12 @@ function pluginsOf(settings: MountSettings): EditorPlugin[] {
                 imageImport: { adapter: createGalleryAdapter({ csrfToken }) },
                 newProjectName: settings.newProjectName ?? undefined,
             }),
-        generations: () => generationsPlugin({ adapter: createGenerationsAdapter({ csrfToken }) }),
+        generations: () => generationsPlugin({
+            adapter: createGenerationsAdapter({ csrfToken }),
+            editAdapter: createGenerationsAdapter({ csrfToken, mode: 'image_edit' }),
+            galleryAdapter: createGalleryAdapter({ csrfToken }),
+            onTopUp: () => window.dispatchEvent(new CustomEvent('iimba:open-top-up')),
+        }),
         text: () => textPlugin(),
         draw: () => drawingPlugin(),
         image: () => imagePlugin({ adapter: createGalleryAdapter({ csrfToken }) }),

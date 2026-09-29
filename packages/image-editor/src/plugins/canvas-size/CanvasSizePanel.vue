@@ -47,10 +47,28 @@ function applyCustom(): void {
 
 const isPresetActive = (preset: CanvasPreset): boolean =>
     canvas.value.width === preset.width && canvas.value.height === preset.height;
+
+function setBackground(event: Event): void {
+    const background = (event.target as HTMLInputElement).value;
+    session.stores.document.apply((document) => updateCanvas(document, { background }));
+}
 </script>
 
 <template>
     <div class="flex flex-col gap-4 p-3">
+        <label class="flex items-center gap-3 text-sm">
+            <input
+                type="color"
+                class="size-9 cursor-pointer rounded border border-border bg-transparent"
+                :value="canvas.background"
+                aria-label="Цвет фона холста"
+                @change="setBackground"
+            />
+            Цвет холста
+            <span class="ml-auto text-xs uppercase text-muted-foreground">{{
+                canvas.background
+            }}</span>
+        </label>
         <div class="flex flex-col gap-2">
             <p class="text-xs font-medium text-muted-foreground">Свой размер</p>
             <div class="flex items-center gap-2">

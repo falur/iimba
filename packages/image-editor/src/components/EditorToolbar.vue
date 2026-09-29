@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { Redo2, Trash2, Undo2 } from '@lucide/vue';
+import { Redo2, SlidersHorizontal, Trash2, Undo2 } from '@lucide/vue';
 import { computed } from 'vue';
-import LayerOpacity from './LayerOpacity.vue';
 import HorizontalScroll from './HorizontalScroll.vue';
 import TooltipButton from './TooltipButton.vue';
 import { Button } from './ui/button';
@@ -10,10 +9,7 @@ import type { SceneObject } from '../core/document';
 import { findObject } from '../core/document';
 import { useEditorSession } from '../composables/use-editor-session';
 
-// Тулбар выделенного объекта. Слева — контролы его типа, их приносит плагин;
-// справа — действия, не зависящие от типа. Когда ничего не выделено,
-// показываются свойства самого холста. Отдельного правого инспектора нет:
-// иначе одни и те же контролы разошлись бы по двум местам.
+// Общие действия редактора и параметры холста. Свойства слоя живут в его панели.
 const session = useEditorSession();
 
 const document = computed(() => session.stores.document.document);
@@ -25,26 +21,22 @@ const selected = computed<SceneObject | null>(() => {
     return id === null ? null : findObject(document.value, id);
 });
 
-const typeControls = computed(() =>
-    selected.value === null ? null : session.registry.objectToolbar(selected.value.type),
+const settingsPanel = computed(() =>
+    session.registry.panelTabs.find((tab) =>
+        selected.value
+            ? tab.contextualObjectType === selected.value.type ||
+              tab.selectionObjectTypes?.includes(selected.value.type)
+            : tab.id === 'layers',
+    ),
 );
 
 const canAct = computed(() => selectedIds.value.length > 0);
 const canvasSizePanel = computed(() =>
-    session.registry.panelTabs.find((tab) => tab.id === 'canvas-size'),
+    session.registry.panelTabs.find((tab) => tab.canvasSettings),
 );
 
 function remove(): void {
     removeSelectedLayers(session.stores.document, session.stores.selection);
-}
-
-function setCanvasBackground(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
-
-    session.stores.document.apply((document_) => ({
-        ...document_,
-        canvas: { ...document_.canvas, background: value },
-    }));
 }
 </script>
 
@@ -52,22 +44,27 @@ function setCanvasBackground(event: Event): void {
     <div
         class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2"
         role="toolbar"
-        aria-label="Свойства выделения и общие действия"
+        aria-label="Общие действия редактора"
     >
         <HorizontalScroll class="flex-1" content-class="flex items-center [&>div]:flex-nowrap">
-            <component :is="typeControls" v-if="typeControls !== null" />
-
-            <div
-                v-else-if="selected === null"
-                class="flex items-center gap-2 whitespace-nowrap text-sm"
+            <Button
+                v-if="canAct && settingsPanel"
+                variant="ghost"
+                size="sm"
+                @click="session.activePanelTab.value = settingsPanel.id"
             >
+                <SlidersHorizontal />
+                Настройки слоя
+            </Button>
+
+            <div v-else-if="!canAct" class="flex items-center gap-2 whitespace-nowrap text-sm">
                 <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     :disabled="canvasSizePanel === undefined"
                     :aria-expanded="session.activePanelTab.value === canvasSizePanel?.id"
-                    title="Изменить размер холста"
+                    title="Настройки холста"
                     @click="canvasSizePanel && (session.activePanelTab.value = canvasSizePanel.id)"
                 >
                     <span class="text-muted-foreground">Холст</span>
@@ -75,20 +72,10 @@ function setCanvasBackground(event: Event): void {
                         {{ document.canvas.width }} × {{ document.canvas.height }}
                     </span>
                 </Button>
-                <label class="flex items-center gap-1.5">
-                    <span class="text-muted-foreground">Фон</span>
-                    <input
-                        type="color"
-                        class="size-6 cursor-pointer rounded border border-border bg-transparent"
-                        :value="document.canvas.background"
-                        aria-label="Цвет фона холста"
-                        @input="setCanvasBackground"
-                    />
-                </label>
             </div>
 
             <div v-else class="whitespace-nowrap text-sm text-muted-foreground">
-                {{ selected.name }}
+                {{ selected?.name ?? 'Выделенные слои' }}
             </div>
         </HorizontalScroll>
         <div
@@ -108,7 +95,6 @@ function setCanvasBackground(event: Event): void {
             >
                 <Redo2 />
             </TooltipButton>
-            <LayerOpacity />
             <TooltipButton title="Удалить слой" :disabled="!canAct" @click="remove">
                 <Trash2 />
             </TooltipButton>

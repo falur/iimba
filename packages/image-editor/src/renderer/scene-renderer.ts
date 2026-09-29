@@ -32,6 +32,8 @@ export interface SceneRendererOptions {
     tools: ToolStore;
     objectTypes: SceneObjectTypeRegistry;
     onObjectClick?(object: SceneObject): void;
+    onCanvasClick?(): void;
+    onSelectionBoundsChange?(bounds: Bounds | null): void;
 }
 
 /** Настройки снимка холста. */
@@ -212,6 +214,15 @@ export class SceneRenderer {
             this.marquee,
         );
         this.stage.add(this.contentLayer, this.overlayLayer);
+        this.overlayLayer.on('draw', () => {
+            const nodes = this.transformer.nodes();
+            const node = nodes.length === 1 ? nodes[0] : undefined;
+            options.onSelectionBoundsChange?.(
+                node && !node.isDragging() && !this.transformer.isTransforming()
+                    ? this.transformer.getClientRect({ skipShadow: true })
+                    : null,
+            );
+        });
 
         this.bindTouchNavigation();
         this.bindMobileMouseNavigation();
@@ -255,7 +266,10 @@ export class SceneRenderer {
                 (activeToolId) => {
                     this.isToolPointerDown = false;
 
-                    if (activeToolId !== null) {
+                    if (
+                        activeToolId !== null &&
+                        !options.tools.registry.activeTool?.preservesSelection
+                    ) {
                         options.selection.clear();
                     }
 
@@ -518,7 +532,7 @@ export class SceneRenderer {
 
         for (const [id, node] of this.nodes) {
             if (!living.has(id)) {
-                node.destroy();
+                node.getParent()?.destroy();
                 this.nodes.delete(id);
             }
         }
@@ -532,7 +546,7 @@ export class SceneRenderer {
 
             this.options.objectTypes.get(object.type)?.renderer.update(node, object);
             this.applyCommonAttributes(node, object);
-            node.zIndex(index + 1);
+            node.getParent()?.zIndex(index + 1);
         });
 
         this.syncSelection();
@@ -555,7 +569,9 @@ export class SceneRenderer {
 
         node.id(object.id);
         this.bindNodeInput(node);
-        this.contentLayer.add(node as Konva.Shape);
+        const wrapper = new Konva.Group();
+        wrapper.add(node as Konva.Shape);
+        this.contentLayer.add(wrapper);
         this.nodes.set(object.id, node);
 
         return node;
@@ -574,6 +590,38 @@ export class SceneRenderer {
             scaleX: 1,
             scaleY: 1,
         });
+        const wrapper = node.getParent() as Konva.Group;
+        wrapper.clipFunc(
+            object.cutouts?.length
+                ? (context: Konva.Context) => {
+                      const bounds = node.getClientRect({ relativeTo: wrapper });
+                      const outer = () =>
+                          context.rect(
+                              bounds.x - 1,
+                              bounds.y - 1,
+                              bounds.width + 2,
+                              bounds.height + 2,
+                          );
+                      const transform = node.getTransform();
+                      for (const region of object.cutouts ?? []) {
+                          context.beginPath();
+                          outer();
+                          region.forEach((point, index) => {
+                              const mapped = transform.point({
+                                  x: point.x * Math.max(1, object.width),
+                                  y: point.y * Math.max(1, object.height),
+                              });
+                              if (index === 0) context.moveTo(mapped.x, mapped.y);
+                              else context.lineTo(mapped.x, mapped.y);
+                          });
+                          context.closePath();
+                          context.clip('evenodd');
+                      }
+                      context.beginPath();
+                      outer();
+                  }
+                : undefined,
+        );
     }
 
     /** Привести трансформер к выделению. */
@@ -598,8 +646,8 @@ export class SceneRenderer {
 
         this.transformer.nodes(selected);
         const multiple = selected.length > 1;
-        this.transformer.borderEnabled(!multiple);
-        this.transformer.resizeEnabled(!multiple);
+        this.transformer.borderEnabled(true);
+        this.transformer.resizeEnabled(true);
         this.transformer.rotateEnabled(!multiple);
         this.selectionOutlines.destroyChildren();
         if (multiple) {
@@ -632,15 +680,17 @@ export class SceneRenderer {
             }
         }
         const hasReflow = selected.some((node) => this.reflowsOnResize(node));
-        this.transformer.keepRatio(hasReflow || this.keepsAspectRatio());
+        this.transformer.keepRatio(multiple || hasReflow || this.keepsAspectRatio());
         this.transformer.enabledAnchors(
-            hasReflow
-                ? [...CORNER_ANCHORS, 'middle-left', 'middle-right']
-                : this.keepsAspectRatio()
-                  ? CORNER_ANCHORS
-                  : ALL_ANCHORS,
+            multiple
+                ? CORNER_ANCHORS
+                : hasReflow
+                  ? [...CORNER_ANCHORS, 'middle-left', 'middle-right']
+                  : this.keepsAspectRatio()
+                    ? CORNER_ANCHORS
+                    : ALL_ANCHORS,
         );
-        this.transformer.flipEnabled(!hasReflow);
+        this.transformer.flipEnabled(!multiple && !hasReflow);
         this.overlayLayer.batchDraw();
     }
 
@@ -776,6 +826,7 @@ export class SceneRenderer {
     /** Захват до Konva не даёт панораме и pinch начинать перемещение слоя. */
     private bindTouchNavigation(): void {
         const container = this.options.container;
+        let tapStart: Point | null = null;
         const frameOf = (event: TouchEvent) =>
             touchNavigationFrame(
                 Array.from(event.touches)
@@ -811,6 +862,7 @@ export class SceneRenderer {
             )
                 return;
             stop(event);
+            tapStart = event.touches.length === 1 ? this.touchPoint(event.touches[0]) : null;
             if (!this.viewportTouchActive) cancelObjectGesture();
             this.touchFrame = frameOf(event);
         };
@@ -818,6 +870,13 @@ export class SceneRenderer {
             if (!this.viewportTouchActive) return;
             stop(event);
             const next = frameOf(event);
+            if (
+                tapStart &&
+                (!next ||
+                    next.count !== 1 ||
+                    Math.hypot(next.center.x - tapStart.x, next.center.y - tapStart.y) > 5)
+            )
+                tapStart = null;
             const previous = this.touchFrame;
             if (next && previous && next.count === previous.count) {
                 if (next.count === 2 && previous.distance > 0 && next.distance > 0) {
@@ -835,6 +894,8 @@ export class SceneRenderer {
             if (event.touches.length === 0) {
                 this.viewportTouchActive = false;
                 this.touchFrame = null;
+                if (event.type === 'touchend' && tapStart) this.openCanvasSettingsAt(tapStart);
+                tapStart = null;
             }
         };
         container.addEventListener('touchstart', start, { capture: true, passive: false });
@@ -856,6 +917,7 @@ export class SceneRenderer {
         if (!ownerWindow) return;
         const desktop = ownerWindow.matchMedia('(min-width: 768px) and (pointer: fine)');
         let previous: Point | null = null;
+        let tapStart: Point | null = null;
         const shouldPan = (event: MouseEvent) =>
             routesMouseToViewport(
                 !desktop.matches,
@@ -871,10 +933,13 @@ export class SceneRenderer {
             if (!shouldPan(event)) return;
             stop(event);
             previous = { x: event.clientX, y: event.clientY };
+            tapStart = previous;
         };
         const move = (event: MouseEvent) => {
             if (!previous) return;
             stop(event);
+            if (tapStart && Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) > 5)
+                tapStart = null;
             this.panBy(event.clientX - previous.x, event.clientY - previous.y);
             previous = { x: event.clientX, y: event.clientY };
         };
@@ -882,12 +947,21 @@ export class SceneRenderer {
             if (!previous) return;
             stop(event);
             previous = null;
+            if (tapStart) {
+                const box = container.getBoundingClientRect();
+                this.openCanvasSettingsAt({
+                    x: event.clientX - box.left,
+                    y: event.clientY - box.top,
+                });
+                tapStart = null;
+            }
         };
         const click = (event: MouseEvent) => {
             if (shouldPan(event)) stop(event);
         };
         const cancel = () => {
             previous = null;
+            tapStart = null;
         };
         container.addEventListener('mousedown', start, true);
         container.addEventListener('click', click, true);
@@ -1120,6 +1194,21 @@ export class SceneRenderer {
         });
     }
 
+    private openCanvasSettingsAt(pointer: Point): void {
+        const hit = this.stage.getIntersection(pointer);
+        if (hit && hit !== this.background && hit !== this.border) return;
+        const viewport = this.options.viewport;
+        const point = toScenePoint(pointer, {
+            scale: viewport.scale,
+            x: viewport.offsetX,
+            y: viewport.offsetY,
+        });
+        const canvas = this.options.document.document.canvas;
+        if (point.x < 0 || point.y < 0 || point.x > canvas.width || point.y > canvas.height) return;
+        this.options.selection.clear();
+        this.options.onCanvasClick?.();
+    }
+
     private updateMarquee(): void {
         const start = this.marqueeStart;
         const current = this.stagePointerScene();
@@ -1164,6 +1253,10 @@ export class SceneRenderer {
         this.marqueeClickId = null;
         if (box.width < 2 && box.height < 2) {
             if (clickId) this.options.selection.toggle(clickId);
+            else if (this.marqueeBase.length === 0) {
+                const pointer = this.stage.getPointerPosition();
+                if (pointer) this.openCanvasSettingsAt(pointer);
+            }
             return;
         }
 
@@ -1175,6 +1268,7 @@ export class SceneRenderer {
     /** Ручки трансформации: изменение сворачивается в свойства объекта. */
     private bindTransformer(): void {
         this.transformer.on('transformstart', () => {
+            this.selectionOutlines.destroyChildren();
             this.options.document.begin();
         });
 

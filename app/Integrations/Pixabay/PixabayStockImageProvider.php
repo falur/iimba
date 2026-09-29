@@ -299,24 +299,9 @@ final class PixabayStockImageProvider implements StockImageProvider
             return StockImageFileData::failed(StockImageFailureReason::ProviderUnavailable);
         }
 
-        $request = $this->request($this->config->integer('pixabay.timeouts.download'))->sink($path);
+        $response = $this->downloadWithRetries(source: $source, path: $path);
 
-        try {
-            $response = $request->get($source->fileUrl);
-        } catch (ConnectionException) {
-            $this->logger->error(message: 'Файл картинки стока не скачан.', context: [
-                'reason' => StockImageFailureReason::ProviderUnavailable->value,
-            ]);
-
-            return $this->discard($path);
-        }
-
-        if ($response->failed()) {
-            $this->logger->error(message: 'Хранилище стока ответило ошибкой на скачивание файла.', context: [
-                'reason' => StockImageFailureReason::ProviderUnavailable->value,
-                'status' => $response->status(),
-            ]);
-
+        if ($response === null || $response->failed()) {
             return $this->discard($path);
         }
 
@@ -337,6 +322,77 @@ final class PixabayStockImageProvider implements StockImageProvider
             pageUrl: $source->pageUrl,
             authorName: $source->authorName,
         );
+    }
+
+    /**
+     * Повторяем только скачивание: запись в галерее ещё не создана.
+     * Все попытки и паузы укладываются в прежний бюджет скачивания.
+     */
+    private function downloadWithRetries(StockImageSourceData $source, string $path): ?Response
+    {
+        $deadline = microtime(true) + $this->config->integer('pixabay.timeouts.download');
+        $response = null;
+        $attempts = 0;
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $remaining = (int) ceil($deadline - microtime(true));
+
+            if ($remaining < 1) {
+                break;
+            }
+
+            $response = null;
+            $attempts++;
+
+            try {
+                $response = $this->request($remaining)->sink($path)->get($source->fileUrl);
+            } catch (ConnectionException) {
+                // Обрыв соединения допускает повторное скачивание того же файла.
+            }
+
+            clearstatcache(clear_realpath_cache: false, filename: $path);
+
+            if ($response?->successful() && filesize($path) > 0) {
+                return $response;
+            }
+
+            $retryable = $response === null || $response->serverError()
+                || in_array(needle: $response->status(), haystack: [200, 204, 408, 429], strict: true);
+
+            if (! $retryable || $attempt === 5) {
+                break;
+            }
+
+            $delay = $this->downloadRetryDelay(response: $response, attempt: $attempt);
+
+            if ($delay + 1 >= $deadline - microtime(true)) {
+                break;
+            }
+
+            Sleep::for($delay)->seconds();
+        }
+
+        $this->logger->error(message: 'Файл картинки стока не скачан после повторных попыток.', context: [
+            'reason' => StockImageFailureReason::ProviderUnavailable->value,
+            'status' => $response?->status(),
+            'attempts' => $attempts,
+        ]);
+
+        return null;
+    }
+
+    private function downloadRetryDelay(?Response $response, int $attempt): int
+    {
+        $header = trim((string) $response?->header('Retry-After'));
+        $delay = 2 ** ($attempt - 1);
+
+        if (ctype_digit($header)) {
+            return max($delay, (int) $header);
+        }
+
+        $date = $header === '' ? false : strtotime($header);
+
+        return $date === false ? $delay : max($delay, $date - time());
     }
 
     /**

@@ -44,6 +44,7 @@ export function createGenerationsAdapter(options: GenerationsAdapterOptions): Ge
     const routes = options.routes ?? DEFAULT_ROUTES;
     const mode = options.mode ?? 'text_to_image';
     const request = createJsonRequest(options);
+    const fetchSource = options.fetchJson ?? globalThis.fetch.bind(globalThis);
 
     return {
         async listModels(): Promise<readonly GenerationModel[]> {
@@ -72,10 +73,28 @@ export function createGenerationsAdapter(options: GenerationsAdapterOptions): Ge
         },
 
         async startGeneration(start: GenerationStartRequest): Promise<GenerationStartResult> {
-            const payload = await request(routes.generations, {
-                method: 'POST',
-                body: JSON.stringify(start),
-            });
+            let body: string | FormData = JSON.stringify(start);
+            if (start.sourceImage) {
+                let response: Response;
+                try { response = await fetchSource(start.sourceImage.url, { credentials: 'omit' }); }
+                catch { throw new Error('Исходное изображение не загрузилось. Попробуйте ещё раз.'); }
+                if (!response.ok) throw new Error('Исходное изображение недоступно. Выберите другое.');
+                const blob = await response.blob();
+                const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[blob.type];
+                if (!extension) throw new Error('Для изменения подходят изображения JPEG, PNG и WebP.');
+                if (blob.size > 20 * 1024 * 1024) throw new Error('Исходное изображение должно быть не больше 20 МБ.');
+                const form = new FormData();
+                body = form;
+                form.append('imageModelId', String(start.imageModelId));
+                form.append('prompt', start.prompt);
+                form.append('imagesCount', String(start.imagesCount));
+                start.parameters.forEach((parameter, index) => {
+                    form.append(`parameters[${index}][name]`, parameter.name);
+                    form.append(`parameters[${index}][value]`, parameter.value);
+                });
+                form.append('sourceFile', new File([blob], `source.${extension}`, { type: blob.type }));
+            }
+            const payload = await request(routes.generations, { method: 'POST', body });
 
             return payload as GenerationStartResult;
         },

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Actions\Image\ListUserImageGenerations;
+use App\Data\Image\ImagePriceRuleData;
 use App\Enums\ImageParameter;
+use App\Enums\ImagePriceFormula;
 use App\Enums\MediaGenerationFailureReason;
 use App\Enums\MediaGenerationStatus;
 use App\Models\ImageGeneration;
@@ -331,4 +333,49 @@ test('чужая и несуществующая генерация одинак
     $this->actingAs($user)
         ->getJson(route('image-editor.image-generations.show', ['generation' => 999_999]))
         ->assertNotFound();
+});
+
+test('редактор запускает изменение с конкретным загруженным исходником', function (): void {
+    $user = editorUser();
+    $model = ImageModel::factory()->imageEdit()->create();
+    $response = $this->actingAs($user)->post(route('image-editor.image-generations.store'), [
+        ...editorGenerationPayload($model),
+        'sourceFile' => UploadedFile::fake()->image('selected.png', width: 320, height: 240),
+    ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('isStarted', true);
+
+    $generation = ImageGeneration::query()->findOrFail($response->json('generationId'));
+    $source = $generation->getFirstMedia(ImageGeneration::SOURCE_COLLECTION);
+    expect($source)->not->toBeNull()
+        ->and($source?->getCustomProperty(ImageGeneration::PIXELS_PROPERTY))->toBe(76800);
+});
+
+test('редактор отвергает неподходящий исходник до удержания денег', function (string $kind): void {
+    $user = editorUser();
+    $model = ImageModel::factory()->imageEdit()->create();
+    $file = match ($kind) {
+        'text' => UploadedFile::fake()->create(name: 'source.txt', kilobytes: 1, mimeType: 'text/plain'),
+        'large' => UploadedFile::fake()->image('source.png')->size(20481),
+        'gif' => UploadedFile::fake()->image('source.gif'),
+    };
+    $this->actingAs($user)->post(route('image-editor.image-generations.store'), [
+        ...editorGenerationPayload($model), 'sourceFile' => $file,
+    ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('sourceFile');
+    expect(ImageGeneration::query()->count())->toBe(0)
+        ->and($user->refresh()->balance)->toBe(100_000);
+})->with(['text', 'large', 'gif']);
+
+test('оценка изменения учитывает площадь исходника', function (): void {
+    $user = editorUser();
+    $model = ImageModel::factory()->imageEdit()->create([
+        'price_rule' => new ImagePriceRuleData(
+            formula: ImagePriceFormula::PerArea,
+            expectedUnit: 'megapixels', expectedUnitPrice: 400_000, countsInput: true,
+        ),
+        'provider_billing_unit' => 'megapixels',
+    ]);
+    $base = $this->actingAs($user)->postJson(route('image-editor.image-generations.estimate'), editorGenerationPayload($model))->assertOk()->json('estimatedPrice');
+    $withSource = $this->postJson(route('image-editor.image-generations.estimate'), [
+        ...editorGenerationPayload($model), 'inputPixels' => 2_000_000,
+    ])->assertOk()->json('estimatedPrice');
+    expect($withSource)->toBeGreaterThan($base);
 });

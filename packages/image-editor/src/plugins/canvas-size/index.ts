@@ -25,7 +25,8 @@ export function canvasSizePlugin(options: CanvasSizePluginOptions = {}): EditorP
         setup(context: EditorContext) {
             context.registerPanelTab({
                 id: 'canvas-size',
-                title: 'Размер',
+                title: 'Холст',
+                canvasSettings: true,
                 icon: Frame,
                 order: options.order ?? 40,
                 panel: () => h(CanvasSizePanel, { presets }),

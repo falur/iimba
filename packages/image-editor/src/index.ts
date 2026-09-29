@@ -234,6 +234,7 @@ export type {
     GenerationEstimate,
     GenerationEstimateRequest,
     GenerationImage,
+    GenerationSourceImage,
     GenerationModel,
     GenerationModelParameter,
     GenerationPage,

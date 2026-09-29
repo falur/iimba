@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { Sparkles, ChevronDown, Check } from '@lucide/vue';
+import { Sparkles, ChevronDown, Check, LoaderCircle, Plus } from '@lucide/vue';
 import { computed, ref, watch, useId } from 'vue';
 import { onClickOutside } from '@vueuse/core';
 import { Button } from '../../components/ui/button';
@@ -10,10 +10,11 @@ import type {
     GenerationImage,
     GenerationModel,
     GenerationStartResult,
+    GenerationSourceImage,
     GenerationsAdapter,
 } from './adapter';
 import { estimateQuery, generationStatusQuery, generationsQueryKey, modelsQuery } from './queries';
-import { isInsertable, runStateOf } from './state';
+import { generationFormIssue, isInsertable, runStateOf } from './state';
 
 // Форма новой генерации: модель, промпт, параметры и примерная цена, которая
 // пересчитывается при изменении влияющего значения. Отказ показывается
@@ -21,12 +22,28 @@ import { isInsertable, runStateOf } from './state';
 const props = defineProps<{
     adapter: GenerationsAdapter;
     pollIntervalMs: number;
-    onInsert: (generation: Generation, image: GenerationImage) => void;
+    source?: GenerationSourceImage;
+    previousStart?: GenerationStartResult;
+    onTopUp?: () => void;
+    onInsert: (
+        generation: Generation,
+        image: GenerationImage,
+        source?: GenerationSourceImage,
+    ) => void;
 }>();
 
+const emit = defineEmits<{
+    'clear-source': [];
+    started: [result: GenerationStartResult, source: GenerationSourceImage];
+}>();
+const sourcePixels = ref(0);
+const sourceFailed = ref(false);
+const startedSource = ref<GenerationSourceImage | undefined>(
+    props.previousStart ? props.source : undefined,
+);
 const queryClient = useQueryClient();
 
-const models = useQuery(modelsQuery(props.adapter));
+const models = useQuery(modelsQuery(props.adapter, props.source ? 'edit' : 'create'));
 
 const modelId = ref<number | null>(null);
 const modelMenuOpen = ref(false);
@@ -45,7 +62,7 @@ function closeModelMenu(): void {
 const prompt = ref('');
 const imagesCount = ref(1);
 const parameterValues = ref<Record<string, string>>({});
-const startResult = ref<GenerationStartResult | null>(null);
+const startResult = ref<GenerationStartResult | null>(props.previousStart ?? null);
 
 const selectedModel = computed<GenerationModel | null>(
     () => models.data.value?.find((model) => model.id === modelId.value) ?? null,
@@ -79,6 +96,7 @@ const estimateRequest = computed<GenerationEstimateRequest | null>(() => {
 
     return {
         imageModelId: model.id,
+        inputPixels: props.source ? sourcePixels.value : 0,
         prompt: prompt.value,
         imagesCount: imagesCount.value,
         parameters: model.parameters.map((parameter) => ({
@@ -95,6 +113,24 @@ const estimate = useQuery(
     })),
 );
 
+const formIssue = computed(() => {
+    if (models.isPending.value) return 'Загружаем модели…';
+    if (models.isError.value) return 'Не удалось загрузить модели';
+    return generationFormIssue(
+        selectedModel.value,
+        prompt.value,
+        imagesCount.value,
+        estimateRequest.value?.parameters ?? [],
+        !props.source
+            ? 'none'
+            : sourceFailed.value
+              ? 'failed'
+              : sourcePixels.value === 0
+                ? 'loading'
+                : 'ready',
+    );
+});
+
 const start = useMutation({
     mutationFn: async (): Promise<GenerationStartResult> => {
         const request = estimateRequest.value;
@@ -102,8 +138,15 @@ const start = useMutation({
         if (request === null) {
             throw new Error('Модель не выбрана.');
         }
+        if (formIssue.value) throw new Error(formIssue.value);
 
-        return props.adapter.startGeneration(request);
+        const source = props.source;
+        const result = await props.adapter.startGeneration({ ...request, sourceImage: source });
+        if (result.isStarted) {
+            startedSource.value = source;
+            if (source) emit('started', result, source);
+        }
+        return result;
     },
     onSuccess: (result) => {
         startResult.value = result;
@@ -126,6 +169,13 @@ const status = useQuery(
 );
 
 const runState = computed(() => runStateOf(startResult.value, status.data.value ?? null));
+const needsTopUp = computed(
+    () =>
+        !start.isPending.value &&
+        !start.isError.value &&
+        runState.value === 'refused' &&
+        startResult.value?.refusalReason === 'insufficient_funds',
+);
 
 // Готовая генерация пополняет список «Мои»: иначе она появилась бы там
 // только после перезагрузки.
@@ -149,12 +199,42 @@ function formatPrice(kopecks: number): string {
 
 <template>
     <div class="flex flex-col gap-3 p-3">
+        <div v-if="source" class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-xs text-muted-foreground">Исходное изображение</span
+                ><button
+                    class="text-xs text-primary"
+                    :disabled="start.isPending.value"
+                    @click="emit('clear-source')"
+                >
+                    Выбрать другое
+                </button>
+            </div>
+            <img
+                :src="source.url"
+                :alt="source.name"
+                class="max-h-40 w-full rounded-md bg-background object-contain"
+                @load="
+                    sourcePixels =
+                        ($event.target as HTMLImageElement).naturalWidth *
+                        ($event.target as HTMLImageElement).naturalHeight;
+                    sourceFailed = false;
+                "
+                @error="sourceFailed = true"
+            />
+            <p v-if="sourceFailed" class="text-xs text-destructive">
+                Исходное изображение не загрузилось. Выберите другое.
+            </p>
+            <p v-if="source.layerId" class="text-xs text-muted-foreground">
+                Выбранный результат заменит картинку в исходном слое. Положение и размер сохранятся.
+            </p>
+        </div>
         <p v-if="models.isPending.value" class="text-xs text-muted-foreground">Загружаем модели…</p>
         <p v-else-if="models.isError.value" class="text-xs text-destructive">
             Модели не загрузились. Попробуйте ещё раз.
         </p>
 
-        <template v-else>
+        <div class="contents">
             <div
                 ref="modelMenu"
                 class="flex flex-col gap-2"
@@ -235,7 +315,9 @@ function formatPrice(kopecks: number): string {
                     v-model="prompt"
                     rows="3"
                     class="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground"
-                    placeholder="Опишите, что нарисовать"
+                    :placeholder="
+                        source ? 'Опишите, что изменить в изображении' : 'Опишите, что нарисовать'
+                    "
                 ></textarea>
             </label>
 
@@ -284,12 +366,25 @@ function formatPrice(kopecks: number): string {
             </p>
 
             <Button
-                size="sm"
-                :disabled="prompt.trim() === '' || start.isPending.value"
+                class="h-auto min-h-11 whitespace-normal px-3 py-2 text-center disabled:opacity-100"
+                :class="
+                    formIssue && !start.isPending.value
+                        ? 'border border-red-500 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200'
+                        : ''
+                "
+                :disabled="!!formIssue || start.isPending.value"
+                :aria-busy="start.isPending.value"
                 @click="start.mutate()"
             >
-                <Sparkles />
-                {{ start.isPending.value ? 'Запускаем…' : 'Создать' }}
+                <LoaderCircle v-if="start.isPending.value" class="animate-spin" />
+                <Sparkles v-else-if="!formIssue" />
+                {{
+                    start.isPending.value
+                        ? source
+                            ? 'Загружаем изображение и запускаем…'
+                            : 'Запускаем генерацию…'
+                        : (formIssue ?? (source ? 'Изменить' : 'Создать'))
+                }}
             </Button>
 
             <p v-if="start.isError.value" class="text-xs text-destructive" role="status">
@@ -299,9 +394,12 @@ function formatPrice(kopecks: number): string {
             <p v-else-if="runState === 'refused'" class="text-xs text-destructive" role="status">
                 {{ startResult?.refusalMessage ?? 'Генерация не запущена.' }}
             </p>
+            <Button v-if="needsTopUp && onTopUp" class="w-full" @click="onTopUp()">
+                <Plus /> Пополнить баланс
+            </Button>
 
             <div
-                v-else-if="runState !== 'idle' && !start.isError.value"
+                v-if="runState !== 'idle' && runState !== 'refused' && !start.isError.value"
                 class="flex flex-col gap-2 rounded-md border border-border p-2"
             >
                 <p class="text-xs text-muted-foreground" role="status">
@@ -329,8 +427,14 @@ function formatPrice(kopecks: number): string {
                         :key="index"
                         type="button"
                         class="overflow-hidden rounded-md border border-border hover:border-primary"
-                        :aria-label="`Вставить изображение ${index + 1} на холст`"
-                        @click="props.onInsert(status.data.value as Generation, image)"
+                        :aria-label="
+                            startedSource?.layerId
+                                ? `Заменить слой результатом ${index + 1}`
+                                : `Вставить изображение ${index + 1} на холст`
+                        "
+                        @click="
+                            props.onInsert(status.data.value as Generation, image, startedSource)
+                        "
                     >
                         <img
                             :src="image.url"
@@ -340,6 +444,6 @@ function formatPrice(kopecks: number): string {
                     </button>
                 </div>
             </div>
-        </template>
+        </div>
     </div>
 </template>

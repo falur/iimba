@@ -42,6 +42,7 @@ final class ImageGenerationPriceController extends Controller
                 parameters: $parameters,
                 imagesCount: $input->imagesCount,
                 prompt: $input->prompt ?? '',
+                inputPixels: $input->inputPixels,
             ),
             resultSize: ImageSizeCalculator::resolve(parameters: $parameters, limits: $imageModel->size_limits),
         ));

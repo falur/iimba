@@ -12,8 +12,8 @@ import { shouldPollGeneration } from './state';
 export const GENERATIONS_QUERY_ROOT = 'image-editor:generations';
 
 /** Ключ запроса перечня моделей. */
-export function modelsQueryKey(): readonly unknown[] {
-    return [GENERATIONS_QUERY_ROOT, 'models'];
+export function modelsQueryKey(mode = 'create'): readonly unknown[] {
+    return [GENERATIONS_QUERY_ROOT, 'models', mode];
 }
 
 /** Ключ постраничного списка готовых генераций. */
@@ -37,16 +37,20 @@ export function estimateQueryKey(request: GenerationEstimateRequest): readonly u
         request.imageModelId,
         request.imagesCount,
         request.prompt,
+        request.inputPixels ?? 0,
         request.parameters.map((parameter) => `${parameter.name}=${parameter.value}`).join('&'),
     ];
 }
 
 /** Запрос перечня моделей. */
-export function modelsQuery(adapter: GenerationsAdapter): {
+export function modelsQuery(
+    adapter: GenerationsAdapter,
+    mode = 'create',
+): {
     queryKey: readonly unknown[];
     queryFn: () => Promise<readonly GenerationModel[]>;
 } {
-    return { queryKey: modelsQueryKey(), queryFn: () => adapter.listModels() };
+    return { queryKey: modelsQueryKey(mode), queryFn: () => adapter.listModels() };
 }
 
 /** Постраничный запрос готовых генераций с догрузкой по курсору. */

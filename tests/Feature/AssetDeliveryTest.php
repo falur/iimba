@@ -25,6 +25,17 @@ function applicationLayouts(): string
         .(string) file_get_contents(resource_path('views/components/layouts/guest.blade.php'));
 }
 
+test('каталоги статики не перекрывают маршруты приложения', function (string $path): void {
+    $configuration = (string) file_get_contents(base_path($path));
+
+    expect($configuration)
+        ->toContain('try_files $uri /index.php?$query_string;')
+        ->not->toContain('$uri/');
+})->with([
+    'docker/dev/nginx/default.conf',
+    'docker/production/angie/iimba.conf',
+]);
+
 test('веб-сервер сжимает ответы обоими алгоритмами', function (): void {
     $configuration = angieConfiguration();
 

@@ -62,7 +62,17 @@
         <x-app-header :mini-app="$miniApp" />
 
         <main @class(['mx-auto w-full flex-1', 'min-h-0 max-w-[1600px]' => $chatWorkspace, 'max-w-6xl px-4 py-12 sm:py-16' => ! $chatWorkspace && ! $mediaWorkspace, 'max-w-[1536px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8' => $mediaWorkspace])>
-            {{ $slot }}
+            <section data-navigation-loader hidden class="[&[hidden]]:hidden" aria-label="Загрузка раздела">
+                <h1 data-navigation-title class="px-4 pt-6 text-2xl font-semibold"></h1>
+                <div data-navigation-recovery hidden class="px-4 py-3 text-sm [&[hidden]]:hidden">
+                    Загрузка занимает больше времени, чем обычно.
+                    <a class="font-medium text-indigo-600 underline dark:text-indigo-300">Открыть страницу заново</a>
+                </div>
+                @include('livewire.placeholders.skeleton')
+            </section>
+            <div data-navigation-content class="contents [&[hidden]]:hidden">
+                {{ $slot }}
+            </div>
         </main>
 
         @unless ($miniApp)

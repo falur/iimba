@@ -41,7 +41,8 @@ test('кнопка пополнения и модалка видны вошед�
     Livewire::test(AccountHeader::class)
         ->assertSeeText('Пополнить')
         ->assertSet('showTopUp', false)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->assertSet('showTopUp', true)
         ->assertSet('amount', '1000')
         ->assertSeeText('Пополнить баланс')
@@ -52,15 +53,21 @@ test('кнопка пополнения и модалка видны вошед�
         ->assertDontSeeText('1 000,00 ₽');
 });
 
-test('повторное открытие возвращает сумму 1000 рублей', function (): void {
+test('исправленная сумма принимается после ошибки валидации', function (): void {
+    fakeCreatedPayment();
     $this->actingAs(User::factory()->create());
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
-        ->set('amount', '2500')
-        ->set('showTopUp', false)
-        ->call('openTopUp')
-        ->assertSet('amount', '1000');
+        ->set('showTopUp', true)
+        ->set('amount', '99')
+        ->call('startTopUp')
+        ->assertHasErrors('amount')
+        ->set('amount', '1000')
+        ->call('startTopUp')
+        ->assertHasNoErrors()
+        ->assertRedirect('https://provider.test/checkout/provider-payment-1');
+
+    expect(Payment::query()->sole()->amount)->toBe(1_000_00);
 });
 
 test('дробная запись суммы платежа не создаёт', function (string $amount): void {
@@ -68,7 +75,8 @@ test('дробная запись суммы платежа не создаёт'
     $this->actingAs(User::factory()->create());
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->set('amount', $amount)
         ->call('startTopUp')
         ->assertHasErrors('amount')
@@ -83,7 +91,8 @@ test('сумма ниже минимума платежа не создаёт', 
     $this->actingAs(User::factory()->create());
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->set('amount', '99')
         ->call('startTopUp')
         ->assertHasErrors('amount')
@@ -97,7 +106,8 @@ test('нечисловая сумма платежа не создаёт', funct
     $this->actingAs(User::factory()->create());
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->set('amount', 'пятьсот')
         ->call('startTopUp')
         ->assertHasErrors('amount');
@@ -112,7 +122,8 @@ test('сумма по умолчанию создаёт платёж в ожид
     $this->actingAs($user);
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->call('startTopUp')
         ->assertHasNoErrors()
         ->assertRedirect('https://provider.test/checkout/provider-payment-1');
@@ -128,13 +139,18 @@ test('сумма по умолчанию создаёт платёж в ожид
         ->and($user->refresh()->balance)->toBe(0);
 });
 
-test('быстрая сумма подставляется в то же поле, что и ручной ввод', function (): void {
+test('выбранная сумма передаётся на сервер в рублях', function (): void {
+    fakeCreatedPayment();
     $this->actingAs(User::factory()->create());
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
-        ->call('useQuickAmount', 500_00)
-        ->assertSet('amount', '500');
+        ->set('showTopUp', true)
+        ->set('amount', '500')
+        ->call('startTopUp')
+        ->assertHasNoErrors()
+        ->assertRedirect('https://provider.test/checkout/provider-payment-1');
+
+    expect(Payment::query()->sole()->amount)->toBe(500_00);
 });
 
 test('недоступность провайдера закрывает платёж отменой и баланс не двигает', function (): void {
@@ -146,7 +162,8 @@ test('недоступность провайдера закрывает пла�
     $this->actingAs($user);
 
     Livewire::test(AccountHeader::class)
-        ->call('openTopUp')
+        ->set('amount', '1000')
+        ->set('showTopUp', true)
         ->set('amount', '500')
         ->call('startTopUp')
         ->assertNoRedirect()
@@ -178,7 +195,8 @@ test('превышение частоты попыток второго плат
 
     $this->actingAs(User::factory()->create());
 
-    $component = Livewire::test(AccountHeader::class)->call('openTopUp');
+    $component = Livewire::test(AccountHeader::class)->set('amount', '1000')
+        ->set('showTopUp', true);
 
     foreach (range(1, 3) as $attempt) {
         $component->set('amount', '500')->call('startTopUp')->assertHasNoErrors();

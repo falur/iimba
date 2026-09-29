@@ -97,25 +97,6 @@ final class AccountHeader extends Component
     }
 
     /**
-     * Открыть модалку пополнения с суммой 1000 рублей.
-     */
-    public function openTopUp(): void
-    {
-        $this->resetErrorBag();
-        $this->amount = '1000';
-        $this->showTopUp = true;
-    }
-
-    /**
-     * Подставить быструю сумму в то же поле, что и ручной ввод: путь ввода один.
-     */
-    public function useQuickAmount(int $kopecks): void
-    {
-        $this->resetErrorBag('amount');
-        $this->amount = (string) intdiv(num1: $kopecks, num2: 100);
-    }
-
-    /**
      * Завести платёж и уйти на страницу оплаты провайдера. Частота попыток
      * ограничена по аккаунту: повтор нажатия не должен плодить платежи
      * у провайдера.

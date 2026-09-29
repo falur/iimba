@@ -10,6 +10,7 @@ import { isInsertable } from './state';
 // изображение вставляется на холст.
 const props = defineProps<{
     adapter: GenerationsAdapter;
+    actionLabel?: string;
     onInsert: (generation: Generation, image: GenerationImage) => void;
 }>();
 
@@ -40,7 +41,7 @@ const generations = computed(() => flattenGenerationPages(query.data.value?.page
                     type="button"
                     class="overflow-hidden rounded-md border border-border transition-colors hover:border-primary"
                     :title="generation.prompt"
-                    :aria-label="`Вставить изображение генерации «${generation.prompt}»`"
+                    :aria-label="`${actionLabel ?? 'Вставить изображение генерации'} «${generation.prompt}»`"
                     :disabled="!isInsertable(generation)"
                     @click="props.onInsert(generation, image)"
                 >

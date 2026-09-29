@@ -62,8 +62,15 @@ export interface GenerationParameter {
     readonly value: string;
 }
 
+/** Исходная картинка для изменения; слой сохраняется до выбора результата. */
+export interface GenerationSourceImage extends GenerationImage {
+    readonly name: string;
+    readonly layerId?: string;
+}
+
 /** Запрос примерной цены. */
 export interface GenerationEstimateRequest {
+    readonly inputPixels?: number;
     readonly imageModelId: number;
     readonly prompt: string;
     readonly parameters: readonly GenerationParameter[];
@@ -81,6 +88,7 @@ export interface GenerationEstimate {
 export interface GenerationStartRequest extends GenerationEstimateRequest {
     /** Готовая генерация, результат которой становится исходным изображением. */
     readonly sourceGenerationId?: number | null;
+    readonly sourceImage?: GenerationSourceImage;
 }
 
 /** Итог запуска: принят или отказан с причиной и её мерой. */

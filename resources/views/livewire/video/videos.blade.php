@@ -41,7 +41,7 @@
                     @endforeach
                 </div>
 
-                <div class="space-y-2" x-data="{ expanded: false }" @keydown.escape.stop="expanded = false">
+                <div class="space-y-2" x-data="{ expanded: false }" @click.outside="expanded = false" @keydown.escape.stop="expanded = false">
                     <p id="video-model-label" class="text-sm font-semibold">Модель</p>
                     <button type="button" @click="expanded = !expanded" :aria-expanded="expanded" aria-controls="video-model-list" aria-labelledby="video-model-label video-model-current" class="flex w-full items-center gap-3 rounded-xl border border-zinc-200 p-3 text-left transition hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700">
                         <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600 dark:bg-teal-500/10 dark:text-teal-400"><x-icon name="film" class="size-5" /></span>

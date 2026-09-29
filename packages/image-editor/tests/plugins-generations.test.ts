@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/vue-query';
 import { expect, test } from 'vitest';
+import { generationFormIssue } from '../src/plugins/generations/state';
 import type {
     Generation,
     GenerationEstimate,
@@ -11,6 +12,31 @@ import type {
     GenerationStatus,
     GenerationsAdapter,
 } from '../src/plugins/generations';
+
+test('кнопка объясняет блокировку и разрешает запуск только заполненной формы', () => {
+    const model: GenerationModel = {
+        id: 1,
+        name: 'Модель',
+        description: null,
+        maxImages: 2,
+        estimatedPrice: 100,
+        parameters: [{ name: 'size', label: 'Размер', values: ['1024'] }],
+    };
+    const parameters = [{ name: 'size', value: '1024' }];
+    expect(generationFormIssue(model, '', 1, parameters, 'loading')).toBe('Загрузка изображения…');
+    expect(generationFormIssue(model, 'Текст', 1, parameters, 'failed')).toBe(
+        'Выберите другое изображение',
+    );
+    expect(generationFormIssue(null, 'Текст', 1, parameters, 'none')).toBe('Выберите модель');
+    expect(generationFormIssue(model, '  ', 1, parameters, 'ready')).toBe('Введите промпт');
+    for (const count of [0, 3, 1.5, NaN]) {
+        expect(generationFormIssue(model, 'Текст', count, parameters, 'ready')).toBe(
+            'Укажите количество от 1 до 2',
+        );
+    }
+    expect(generationFormIssue(model, 'Текст', 1, [], 'ready')).toBe('Выберите: Размер');
+    expect(generationFormIssue(model, 'Текст', 1, parameters, 'ready')).toBeNull();
+});
 import {
     estimateQueryKey,
     flattenGenerationPages,
@@ -229,4 +255,11 @@ test('запуск уходит в адаптер с тем же, что пок�
 
     expect(seen).toEqual([request]);
     expect(result.generationId).toBe(42);
+});
+
+test('оценки цены разных исходников не смешиваются', () => {
+    const request = { imageModelId: 1, prompt: 'Измени', parameters: [], imagesCount: 1 };
+    expect(estimateQueryKey({ ...request, inputPixels: 100 })).not.toEqual(
+        estimateQueryKey({ ...request, inputPixels: 200 }),
+    );
 });

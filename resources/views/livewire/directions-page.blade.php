@@ -9,26 +9,13 @@
         <div aria-hidden="true" class="pointer-events-none absolute -right-24 -top-28 size-80 rounded-full bg-indigo-500/35 blur-3xl"></div>
         <div aria-hidden="true" class="pointer-events-none absolute -bottom-36 left-1/4 size-72 rounded-full bg-fuchsia-500/20 blur-3xl"></div>
 
-        <div class="relative grid items-center gap-10 md:grid-cols-[minmax(0,1.15fr)_minmax(250px,0.85fr)] md:gap-7">
-            <div class="max-w-2xl space-y-6">
-                <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-sm font-medium text-indigo-100">
-                    <span class="size-2 rounded-full bg-emerald-300"></span>
-                    Инструменты мультимедиа-студии
-                </p>
-                <h1 class="text-4xl font-semibold tracking-tight sm:text-6xl">Возможности</h1>
-                <p class="max-w-xl text-lg leading-relaxed text-indigo-100/90">От первого вопроса до готового изображения, видео или звука. Выберите задачу и посмотрите, как устроен каждый инструмент.</p>
-            </div>
-
-            <div aria-hidden="true" class="hidden grid-cols-2 gap-3 text-sm font-medium md:grid">
-                <div class="col-span-2 flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                    <span class="flex size-10 items-center justify-center rounded-xl bg-indigo-400/20 text-indigo-100"><x-icon name="chat-bubble-left-right" class="size-5" /></span>
-                    <span>Текст и идеи</span>
-                </div>
-                <div class="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm"><x-icon name="photo" class="size-5 text-violet-200" /><span>Изображения</span></div>
-                <div class="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm"><x-icon name="film" class="size-5 text-rose-200" /><span>Видео</span></div>
-                <div class="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm"><x-icon name="musical-note" class="size-5 text-amber-200" /><span>Аудио</span></div>
-                <div class="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm"><x-icon name="pencil-square" class="size-5 text-cyan-200" /><span>Редактор</span></div>
-            </div>
+        <div class="relative max-w-3xl space-y-6">
+            <p class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-sm font-medium text-indigo-100">
+                <span class="size-2 shrink-0 rounded-full bg-emerald-300"></span>
+                Инструменты мультимедиа-студии
+            </p>
+            <h1 class="text-3xl font-semibold tracking-tight min-[400px]:text-4xl sm:text-5xl xl:text-6xl">Возможности</h1>
+            <p class="text-lg leading-relaxed text-indigo-100/90">От первого вопроса до готового изображения, видео или звука. Выберите задачу и посмотрите, как устроен каждый инструмент.</p>
         </div>
     </header>
 
