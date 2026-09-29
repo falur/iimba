@@ -2,33 +2,34 @@
 
 declare(strict_types=1);
 
-use App\Actions\Seo\BuildSitemap;
 use App\Models\Article;
 
-function enableSeoDiscovery(): string
+function configureSeoOrigin(): string
 {
     $origin = 'https://xn--80abuau.xn--p1ai';
-    config()->set('app.env', 'production');
     config()->set('app.url', $origin);
-    config()->set('seo.indexing_enabled', true);
 
     return $origin;
 }
 
-test('robots доступен без сессии, а карты закрыты до включения индексации', function (): void {
-    $this->get('/robots.txt')
+test('robots и карты доступны без сессии в любом окружении', function (): void {
+    $origin = rtrim(config()->string('app.url'), '/');
+
+    $this->get($origin.'/robots.txt')
         ->assertOk()
         ->assertHeader('Content-Type', 'text/plain; charset=UTF-8')
         ->assertHeaderMissing('Set-Cookie')
         ->assertSee('Allow: /')
-        ->assertDontSee('Sitemap:');
+        ->assertSee('Sitemap: '.$origin.'/sitemap.xml');
 
-    $this->get('/sitemap.xml')->assertNotFound();
-    $this->get('/sitemaps/pages.xml')->assertNotFound();
+    $this->get($origin.'/sitemap.xml')
+        ->assertOk()
+        ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
+        ->assertSee('<urlset', escape: false);
 });
 
-test('robots и карты открываются только на основном рабочем адресе', function (): void {
-    $origin = enableSeoDiscovery();
+test('robots и карта используют URL текущего запроса', function (): void {
+    $origin = configureSeoOrigin();
 
     $this->get($origin.'/robots.txt')
         ->assertOk()
@@ -39,64 +40,63 @@ test('robots и карты открываются только на основн
         ->assertOk()
         ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')
         ->assertHeaderMissing('Set-Cookie')
-        ->assertSee($origin.'/sitemaps/pages.xml');
+        ->assertSee('<loc>'.$origin.'/tools</loc>', escape: false)
+        ->assertDontSee('<sitemapindex', escape: false);
 
-    $this->get('https://other.example/sitemap.xml')->assertNotFound();
+    $this->get('https://other.example/sitemap.xml')
+        ->assertOk()
+        ->assertSee('<loc>https://other.example/tools</loc>', escape: false);
 });
 
 test('карта страниц показывает непустой раздел и только опубликованные материалы', function (): void {
-    $origin = enableSeoDiscovery();
-    $empty = $this->get($origin.'/sitemaps/pages.xml')->assertOk();
+    $origin = configureSeoOrigin();
+    $empty = $this->get($origin.'/sitemap.xml')->assertOk();
 
     expect((string) $empty->getContent())->not->toContain('<loc>'.$origin.'/articles</loc>');
 
     $this->get($origin.'/articles')
         ->assertOk()
-        ->assertHeader('X-Robots-Tag', 'noindex');
+        ->assertSee('<meta name="robots" content="noindex,follow">', escape: false);
 
     Article::factory()->draft()->create();
-    $this->get($origin.'/sitemaps/pages.xml')->assertDontSee('<loc>'.$origin.'/articles</loc>', escape: false);
+    $this->get($origin.'/sitemap.xml')->assertDontSee('<loc>'.$origin.'/articles</loc>', escape: false);
 
     $published = Article::factory()->create(['slug' => 'published-note']);
-    $pages = (string) $this->get($origin.'/sitemaps/pages.xml')->assertOk()->getContent();
-    $articles = (string) $this->get($origin.'/sitemaps/articles/1.xml')->assertOk()->getContent();
+    $sitemap = (string) $this->get($origin.'/sitemap.xml')->assertOk()->getContent();
 
-    expect($pages)->toContain('<loc>'.$origin.'/articles</loc>')
+    expect($sitemap)->toContain('<loc>'.$origin.'/articles</loc>')
         ->toContain('<loc>'.$origin.'/tools</loc>')
         ->toContain('<loc>'.$origin.'/tools/image-editor</loc>')
-        ->and($articles)->toContain('<loc>'.$origin.'/articles/'.$published->slug.'</loc>')
+        ->toContain('<loc>'.$origin.'/articles/'.$published->slug.'</loc>')
         ->not->toContain('/articles/'.$published->slug.'?');
 
     $xml = new DOMDocument;
-    expect($xml->loadXML($pages))->toBeTrue();
-    expect($xml->loadXML($articles))->toBeTrue();
+    expect($xml->loadXML($sitemap))->toBeTrue();
 
     $published->update(['published_at' => null]);
+    $this->get($origin.'/sitemap.xml')
+        ->assertDontSee('<loc>'.$origin.'/articles</loc>', escape: false)
+        ->assertDontSee('<loc>'.$origin.'/articles/'.$published->slug.'</loc>', escape: false);
+});
+
+test('все опубликованные записки находятся в одной карте', function (): void {
+    $origin = configureSeoOrigin();
+    $first = Article::factory()->create(['slug' => 'first-note']);
+    $second = Article::factory()->create(['slug' => 'second-note']);
+
+    $sitemap = (string) $this->get($origin.'/sitemap.xml')->assertOk()->getContent();
+
+    expect($sitemap)
+        ->toContain('<loc>'.$origin.'/articles/'.$first->slug.'</loc>')
+        ->toContain('<loc>'.$origin.'/articles/'.$second->slug.'</loc>')
+        ->not->toContain('/sitemaps/');
+
+    $this->get($origin.'/sitemaps/pages.xml')->assertNotFound();
     $this->get($origin.'/sitemaps/articles/1.xml')->assertNotFound();
 });
 
-test('карта разделяет 1001 публикацию на две непустые части', function (): void {
-    $origin = enableSeoDiscovery();
-    Article::factory()->count(BuildSitemap::ARTICLES_PER_PART + 1)->create();
-
-    $index = (string) $this->get($origin.'/sitemap.xml')->assertOk()->getContent();
-    $first = (string) $this->get($origin.'/sitemaps/articles/1.xml')->assertOk()->getContent();
-    $second = (string) $this->get($origin.'/sitemaps/articles/2.xml')->assertOk()->getContent();
-
-    expect($index)
-        ->toContain('/sitemaps/articles/1.xml')
-        ->toContain('/sitemaps/articles/2.xml')
-        ->not->toContain('/sitemaps/articles/3.xml');
-    expect(substr_count($first, '<url>'))->toBe(BuildSitemap::ARTICLES_PER_PART);
-    expect(substr_count($second, '<url>'))->toBe(1);
-
-    $this->get($origin.'/sitemaps/articles/3.xml')->assertNotFound();
-    $this->get($origin.'/sitemaps/articles/0.xml')->assertNotFound();
-    $this->get($origin.'/sitemaps/articles/01.xml')->assertNotFound();
-});
-
 test('HEAD сохраняет тип и статус без тела', function (): void {
-    $origin = enableSeoDiscovery();
+    $origin = configureSeoOrigin();
 
     $this->head($origin.'/robots.txt')->assertOk()->assertHeader('Content-Type', 'text/plain; charset=UTF-8');
     $this->head($origin.'/sitemap.xml')->assertOk()->assertHeader('Content-Type', 'application/xml; charset=UTF-8');

@@ -19,6 +19,7 @@ use App\Models\ImageGeneration;
 use App\Models\ImageModel;
 use App\Models\User;
 use App\Support\ImageSizeCalculator;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -470,8 +471,18 @@ final class Images extends Component
         unset($this->selectedGeneration);
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Изображения — ИИмба',
+            description: 'Создание изображений в кабинете ИИмбы.',
+            keywords: 'изображения ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view('livewire.image.images');
     }
 

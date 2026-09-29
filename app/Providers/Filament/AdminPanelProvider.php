@@ -19,6 +19,7 @@ use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\VideoGenerations\VideoGenerationResource;
 use App\Filament\Resources\VideoModels\VideoModelResource;
 use App\Http\Middleware\AuthenticatePanel;
+use App\Http\Middleware\NoIndex;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -89,6 +90,7 @@ class AdminPanelProvider extends PanelProvider
                 AccountWidget::class,
             ])
             ->middleware([
+                NoIndex::class,
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,

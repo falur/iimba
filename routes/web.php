@@ -45,6 +45,8 @@ use App\Livewire\Legal\PersonalData;
 use App\Livewire\Legal\Terms;
 use App\Livewire\Video\Videos;
 use App\Models\Article;
+use App\Support\Seo\Seo;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -88,14 +90,38 @@ Route::post(uri: '/payments/yookassa/notification', action: YooKassaNotification
 // Экран, которым service worker отвечает на открытие страницы без сети.
 // Страница статическая и без Livewire: офлайн его обновления не дойдут.
 // Открыта всем — worker кладёт её в кэш на первом же посещении, до входа.
-Route::view(uri: '/offline', view: 'offline')->name('offline');
+Route::get(uri: '/offline', action: static function (Seo $seo): View {
+    $seo->make(
+        title: 'Нет соединения — ИИмба',
+        description: 'Страница ИИмбы временно недоступна без сети.',
+        keywords: 'нет соединения ИИмба',
+        robots: 'noindex,follow',
+        canonical: null,
+        og: null,
+        twitter: null,
+    );
+
+    return view('offline');
+})->name('offline');
 
 // Встроенное приложение Telegram. Страницу-приёмник открывает браузер человека,
 // поэтому она живёт в обычной группе `web` с сессией и проверкой CSRF. Данные
 // запуска приходят якорем адреса и на сервер сами не попадают: страница забирает
 // их у моста Telegram и передаёт вторым обращением.
 Route::middleware('throttle:telegram-mini-app')->group(function (): void {
-    Route::view(uri: '/telegram', view: 'telegram.entry')->name('telegram.entry');
+    Route::get(uri: '/telegram', action: static function (Seo $seo): View {
+        $seo->make(
+            title: 'Вход через Telegram — ИИмба',
+            description: 'Открытие кабинета ИИмбы в Telegram.',
+            keywords: 'ИИмба в Telegram',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
+        return view('telegram.entry');
+    })->name('telegram.entry');
     Route::post(uri: '/telegram/enter', action: MiniAppEnterController::class)->name('telegram.enter');
 });
 

@@ -1,3 +1,8 @@
+@inject('seo', 'App\Support\Seo\Seo')
+@php($seoData = $seo->data())
+@php($homeUrl = route('home'))
+@php($toolsUrl = route('tools.index'))
+
 <div class="space-y-12 py-6 sm:space-y-16 sm:py-10">
     <nav aria-label="Навигация по разделу" class="text-sm text-slate-500 dark:text-zinc-400">
         <a href="{{ route('home') }}" wire:navigate class="hover:text-indigo-600 dark:hover:text-indigo-400">Главная</a>
@@ -69,5 +74,54 @@
             @endforeach
         </div>
     </section>
-    @include('seo.structured-data')
+    <script type="application/ld+json" data-seo-schema>
+    {
+        "@@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebPage",
+                "@id": {!! json_encode(value: $seoData->canonical.'#webpage', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "url": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "name": {!! json_encode(value: $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "description": {!! json_encode(value: $seoData->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "Service",
+                "@id": {!! json_encode(value: $seoData->canonical.'#service', flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "name": {!! json_encode(value: $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "description": {!! json_encode(value: $seoData->description, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "provider": {
+                    "@type": "Organization",
+                    "name": "ИИмба"
+                }
+            }
+        ]
+    }
+    </script>
+    <script type="application/ld+json" data-seo-schema>
+    {
+        "@@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Главная",
+                "item": {!! json_encode(value: $homeUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Возможности",
+                "item": {!! json_encode(value: $toolsUrl, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            },
+            {
+                "@type": "ListItem",
+                "position": 3,
+                "name": {!! json_encode(value: $direction->title, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!},
+                "item": {!! json_encode(value: $seoData->canonical, flags: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
+            }
+        ]
+    }
+    </script>
 </div>

@@ -19,6 +19,7 @@ use App\Models\ChatModel;
 use App\Models\User;
 use App\Support\ChatStopSignal;
 use App\Support\Money;
+use App\Support\Seo\Seo;
 use Illuminate\Config\Repository as Config;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
@@ -358,8 +359,18 @@ final class Chats extends Component
         };
     }
 
-    public function render(ListAvailableChatModels $listAvailableChatModels): View
+    public function render(ListAvailableChatModels $listAvailableChatModels, Seo $seo): View
     {
+        $seo->make(
+            title: 'Чаты — ИИмба',
+            description: 'Чаты с языковыми моделями в кабинете ИИмбы.',
+            keywords: 'чаты ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view(view: 'livewire.chat.chats', data: [
             'models' => $listAvailableChatModels->handle(),
         ]);

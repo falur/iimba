@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Models\VideoModel;
 use App\Support\Money;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -650,8 +651,18 @@ final class Videos extends Component
         unset($this->selectedGeneration);
     }
 
-    public function render(): View
+    public function render(Seo $seo): View
     {
+        $seo->make(
+            title: 'Видео — ИИмба',
+            description: 'Создание видео в кабинете ИИмбы.',
+            keywords: 'видео ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         return view('livewire.video.videos');
     }
 

@@ -15,6 +15,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\VideoGeneration;
 use App\Support\Money;
+use App\Support\Seo\Seo;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -132,8 +133,18 @@ final class Transactions extends Component
         };
     }
 
-    public function render(Guard $guard): View
+    public function render(Guard $guard, Seo $seo): View
     {
+        $seo->make(
+            title: 'История транзакций — ИИмба',
+            description: 'Операции по балансу аккаунта ИИмбы.',
+            keywords: 'история транзакций ИИмбы',
+            robots: 'noindex,follow',
+            canonical: null,
+            og: null,
+            twitter: null,
+        );
+
         $account = $guard->user();
         abort_unless(boolean: $account instanceof User && $account->hasCompletedProfile() && ! $account->isBlocked(), code: 403);
 

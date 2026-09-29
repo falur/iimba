@@ -6,11 +6,8 @@ namespace App\Actions\Seo;
 
 use App\Actions\System\VerifyConfiguration;
 use App\Data\Seo\SeoAuditResultData;
-use App\Support\Seo\SeoPageResolver;
 use Illuminate\Console\Command;
-use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -19,7 +16,6 @@ final class AuditSeo
     use AsAction;
 
     public function __construct(
-        private readonly SeoPageResolver $resolver,
         private readonly VerifyConfiguration $configuration,
     ) {}
 
@@ -29,18 +25,8 @@ final class AuditSeo
         $warnings = [];
 
         foreach ($this->configuration->handle() as $issue) {
-            if (in_array(needle: $issue->setting, haystack: ['APP_URL', 'SEO_INDEXING_ENABLED'], strict: true)) {
+            if ($issue->setting === 'APP_URL') {
                 $errors[] = $issue->setting.': '.$issue->problem;
-            }
-        }
-
-        foreach (Route::getRoutes()->getRoutes() as $route) {
-            if (! $this->isHtmlRoute($route)) {
-                continue;
-            }
-
-            if (! $this->resolver->isKnownRoute($route->getName())) {
-                $errors[] = 'Нет SEO-политики для GET /'.$route->uri().' ('.($route->getName() ?? 'без имени').').';
             }
         }
 
@@ -70,32 +56,6 @@ final class AuditSeo
         return new SeoAuditResultData(errors: $errors, warnings: $warnings);
     }
 
-    private function isHtmlRoute(RoutingRoute $route): bool
-    {
-        if (! in_array(needle: 'GET', haystack: $route->methods(), strict: true)) {
-            return false;
-        }
-
-        $uri = $route->uri();
-        $name = $route->getName();
-
-        foreach (['mcp/articles', 'up', 'robots.txt', 'sitemap.xml'] as $nonHtmlUri) {
-            if ($uri === $nonHtmlUri) {
-                return false;
-            }
-        }
-
-        foreach (['livewire-', 'storage/', 'tallstackui/', 'sitemaps/', 'horizon/api/',
-            'filament/exports/', 'filament/imports/'] as $nonHtmlPrefix) {
-            if (str_starts_with(haystack: $uri, needle: $nonHtmlPrefix)) {
-                return false;
-            }
-        }
-
-        return $name === null || (! str_starts_with(haystack: $name, needle: 'image-editor.')
-            && ! str_starts_with(haystack: $name, needle: 'auth.social.'));
-    }
-
     private function hasDuplicates(string $field): bool
     {
         $expression = $field === 'title'
@@ -118,7 +78,7 @@ final class AuditSeo
 
     public function getCommandDescription(): string
     {
-        return 'Проверить SEO-политику маршрутов, адреса и метаданные записок';
+        return 'Проверить адреса и метаданные записок';
     }
 
     public function asCommand(Command $command): int
