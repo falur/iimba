@@ -220,7 +220,7 @@ test('готовое изображение приходит сообщение�
 
         return $telegramUserId === 777_000_111
             && $text === 'Изображение готово.'
-            && str_contains($button->url, 'to=%2Fimages%2F'.$generation->id);
+            && str_contains($button->url, 'to=%2Fapp%2Fimages%2F'.$generation->id);
     });
 });
 
@@ -242,7 +242,7 @@ test('готовое видео приходит сообщением', function
 
         return $telegramUserId === 777_000_111
             && $text === 'Видео готово.'
-            && str_contains($button->url, 'to=%2Fvideo%2F'.$generation->id);
+            && str_contains($button->url, 'to=%2Fapp%2Fvideo%2F'.$generation->id);
     });
 });
 
@@ -264,7 +264,7 @@ test('готовое аудио приходит сообщением с кно�
 
         return $telegramUserId === 777_000_111
             && $text === 'Аудио готово.'
-            && str_contains($button->url, 'to=%2Faudio%2F'.$generation->id);
+            && str_contains($button->url, 'to=%2Fapp%2Faudio%2F'.$generation->id);
     });
 });
 
@@ -319,7 +319,7 @@ test('отказ аудио приходит сообщением с причи�
         [, $text, $button] = $parameters;
 
         return $text === 'Аудио не получилось: провайдер не выполнил генерацию.'
-            && str_contains($button->url, 'to=%2Faudio%2F'.$generation->id);
+            && str_contains($button->url, 'to=%2Fapp%2Faudio%2F'.$generation->id);
     });
 });
 

@@ -112,9 +112,24 @@ test('вход уводит на адрес назначения, когда о�
 
     $this->postJson(route('telegram.enter'), [
         'initData' => launchData(),
-        'destination' => '/images/42',
-    ])->assertOk()->assertJson(['redirect' => '/images/42']);
+        'destination' => '/app/images/42',
+    ])->assertOk()->assertJson(['redirect' => '/app/images/42']);
 });
+
+test('ранее отправленная кнопка Telegram ведёт на новый адрес генерации', function (string $destination, string $redirect): void {
+    TelegramAccount::factory()
+        ->for(User::factory()->create(['name' => 'Иван', 'consent_at' => now()]))
+        ->create(['telegram_user_id' => 777_000_111]);
+
+    $this->postJson(route('telegram.enter'), [
+        'initData' => launchData(),
+        'destination' => $destination,
+    ])->assertOk()->assertJson(['redirect' => $redirect]);
+})->with([
+    ['/images/42', '/app/images/42'],
+    ['/video/42', '/app/video/42'],
+    ['/audio/42', '/app/audio/42'],
+]);
 
 test('адрес назначения на чужой узел не принимается', function (string $destination): void {
     TelegramAccount::factory()
@@ -132,7 +147,7 @@ test('незаполненный профиль ведёт на свой шаг,
         ->for(User::factory()->create(['name' => null, 'consent_at' => null]))
         ->create(['telegram_user_id' => 777_000_111]);
 
-    $this->postJson(route('telegram.enter'), ['initData' => launchData(), 'destination' => '/images/42'])
+    $this->postJson(route('telegram.enter'), ['initData' => launchData(), 'destination' => '/app/images/42'])
         ->assertOk()
         ->assertJson(['redirect' => route('profile')]);
 });

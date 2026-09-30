@@ -29,7 +29,7 @@ function botMessage(): BotMessageData
     return new BotMessageData(
         telegramUserId: 777_000_111,
         text: 'Изображение готово.',
-        button: new BotMessageButtonData(label: 'Открыть', url: 'https://app.test/telegram?to=/images/1'),
+        button: new BotMessageButtonData(label: 'Открыть', url: 'https://app.test/telegram?to=/app/images/1'),
     );
 }
 
@@ -97,7 +97,7 @@ test('запрос отправки несёт адрес личного чат�
             && $body['chat_id'] === 777_000_111
             && $body['text'] === 'Изображение готово.'
             && $button['text'] === 'Открыть'
-            && $button['web_app']['url'] === 'https://app.test/telegram?to=/images/1';
+            && $button['web_app']['url'] === 'https://app.test/telegram?to=/app/images/1';
     });
 });
 

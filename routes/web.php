@@ -142,33 +142,35 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::get(uri: '/profile', action: Profile::class)->name('profile');
-    Route::get(uri: '/app', action: Dashboard::class)->name('app');
-    Route::get(uri: '/account/profile', action: EditProfile::class)->name('profile.edit');
-    // Отложенные страницы: первый ответ приходит раскладкой со скелетоном,
-    // а содержимое страница догружает вторым запросом. Считать историю
-    // генераций, переписку и журнал операций ради первого ответа незачем —
-    // переход стоил бы секунды ожидания на прежней странице.
-    Route::get(uri: '/transactions', action: Transactions::class)->name('transactions')->defer();
-    Route::get(uri: '/chats', action: Chats::class)->name('chats.index')->defer();
-    Route::get(uri: '/images', action: Images::class)->name('images.index')->defer();
-    Route::get(uri: '/video', action: Videos::class)->name('videos.index')->defer();
-    Route::get(uri: '/audio', action: Audios::class)->name('audio.index')->defer();
+    Route::prefix('app')->group(function (): void {
+        Route::get(uri: '/', action: Dashboard::class)->name('app');
+        Route::get(uri: '/account/profile', action: EditProfile::class)->name('profile.edit');
+        // Отложенные страницы: первый ответ приходит раскладкой со скелетоном,
+        // а содержимое страница догружает вторым запросом. Считать историю
+        // генераций, переписку и журнал операций ради первого ответа незачем —
+        // переход стоил бы секунды ожидания на прежней странице.
+        Route::get(uri: '/transactions', action: Transactions::class)->name('transactions')->defer();
+        Route::get(uri: '/chats', action: Chats::class)->name('chats.index')->defer();
+        Route::get(uri: '/images', action: Images::class)->name('images.index')->defer();
+        Route::get(uri: '/video', action: Videos::class)->name('videos.index')->defer();
+        Route::get(uri: '/audio', action: Audios::class)->name('audio.index')->defer();
 
-    // Владельца записи в адресе проверяет маршрут, а не только страница:
-    // страницы отложены, их `mount()` выполняется вторым запросом, и отказ
-    // из него пришёл бы в ответ на догрузку — браузер остался бы с пустым
-    // скелетоном вместо страницы «не найдено».
-    Route::middleware(EnsureRouteRecordBelongsToUser::class)->group(function (): void {
-        Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show')->defer();
-        Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show')->defer();
-        Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show')->defer();
-        Route::get(uri: '/audio/{generation}', action: Audios::class)->name('audio.show')->defer();
+        // Владельца записи в адресе проверяет маршрут, а не только страница:
+        // страницы отложены, их `mount()` выполняется вторым запросом, и отказ
+        // из него пришёл бы в ответ на догрузку — браузер остался бы с пустым
+        // скелетоном вместо страницы «не найдено».
+        Route::middleware(EnsureRouteRecordBelongsToUser::class)->group(function (): void {
+            Route::get(uri: '/chats/{chat}', action: Chats::class)->name('chats.show')->defer();
+            Route::get(uri: '/images/{generation}', action: Images::class)->name('images.show')->defer();
+            Route::get(uri: '/video/{generation}', action: Videos::class)->name('videos.show')->defer();
+            Route::get(uri: '/audio/{generation}', action: Audios::class)->name('audio.show')->defer();
+        });
+
+        // Страница редактора откладывания не просит: она отдаёт контейнеру настройки
+        // монтирования, а содержимое холст запрашивает своим JSON-контуром сам.
+        Route::get(uri: '/image-editor', action: ImageEditor::class)->name('image-editor');
+        Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
     });
-
-    // Страница редактора откладывания не просит: она отдаёт контейнеру настройки
-    // монтирования, а содержимое холст запрашивает своим JSON-контуром сам.
-    Route::get(uri: '/image-editor', action: ImageEditor::class)->name('image-editor');
-    Route::post(uri: '/logout', action: LogoutController::class)->name('logout');
 
     // JSON-контур редактора изображений. Живёт в пользовательском контуре, поэтому
     // наследует сессию, прекращение сессии заблокированного и требование

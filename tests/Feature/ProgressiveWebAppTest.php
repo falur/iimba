@@ -90,9 +90,9 @@ test('манифест ведёт ярлыками в разделы генер�
     $shortcuts = applicationManifest()['shortcuts'] ?? [];
 
     expect(array_column(array: $shortcuts, column_key: 'url', index_key: 'name'))->toBe([
-        'Чаты' => '/chats',
-        'Изображения' => '/images',
-        'Видео' => '/video',
+        'Чаты' => '/app/chats',
+        'Изображения' => '/app/images',
+        'Видео' => '/app/video',
     ]);
 });
 

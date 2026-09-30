@@ -29,7 +29,7 @@ function paymentCreationRequest(): PaymentCreationData
     return new PaymentCreationData(
         amount: 500_00,
         description: 'Пополнение баланса',
-        returnUrl: 'https://app.test/account/transactions',
+        returnUrl: 'https://app.test/app/transactions',
         receiptEmail: 'user@example.test',
         idempotencyKey: 'topup:00000000-0000-4000-8000-000000000001',
     );
@@ -74,7 +74,7 @@ test('запрос создания платежа несёт ключ идем�
             && $body['amount']['value'] === '500.00'
             && $body['amount']['currency'] === 'RUB'
             && $body['capture'] === true
-            && $body['confirmation']['return_url'] === 'https://app.test/account/transactions'
+            && $body['confirmation']['return_url'] === 'https://app.test/app/transactions'
             && $body['receipt']['customer']['email'] === 'user@example.test'
             && $body['receipt']['items'][0]['description'] === 'Пополнение баланса'
             && $body['receipt']['items'][0]['amount']['value'] === '500.00'

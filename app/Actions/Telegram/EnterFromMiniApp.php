@@ -116,6 +116,16 @@ final class EnterFromMiniApp
             return $this->urlGenerator->route('profile');
         }
 
-        return $destination ?? $this->urlGenerator->route('app');
+        if ($destination === null) {
+            return $this->urlGenerator->route('app');
+        }
+
+        foreach (['/chats', '/images', '/video', '/audio'] as $formerPath) {
+            if ($destination === $formerPath || str_starts_with(haystack: $destination, needle: $formerPath.'/') || str_starts_with(haystack: $destination, needle: $formerPath.'?')) {
+                return '/app'.$destination;
+            }
+        }
+
+        return $destination;
     }
 }

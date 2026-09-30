@@ -14,6 +14,29 @@ use App\Models\User;
 use App\Models\VideoGeneration;
 use Livewire\Livewire;
 
+test('страницы кабинета используют адреса внутри app', function (string $name, string $path): void {
+    expect(route(name: $name, absolute: false))->toBe($path);
+})->with([
+    ['app', '/app'],
+    ['profile.edit', '/app/account/profile'],
+    ['transactions', '/app/transactions'],
+    ['chats.index', '/app/chats'],
+    ['images.index', '/app/images'],
+    ['videos.index', '/app/video'],
+    ['audio.index', '/app/audio'],
+    ['image-editor', '/app/image-editor'],
+    ['logout', '/app/logout'],
+]);
+
+test('страницы записей используют адреса внутри app', function (string $name, string $path, string $parameter): void {
+    expect(route(name: $name, parameters: [$parameter => 42], absolute: false))->toBe($path);
+})->with([
+    ['chats.show', '/app/chats/42', 'chat'],
+    ['images.show', '/app/images/42', 'generation'],
+    ['videos.show', '/app/video/42', 'generation'],
+    ['audio.show', '/app/audio/42', 'generation'],
+]);
+
 test('страницы аккаунта требуют входа и заполненного профиля', function (string $route): void {
     $this->get(route($route))->assertRedirect(route('login'));
     $this->actingAs(User::factory()->withoutProfile()->create())

@@ -41,17 +41,17 @@
         {
             "name": "Чаты",
             "short_name": "Чаты",
-            "url": "/chats"
+            "url": "/app/chats"
         },
         {
             "name": "Изображения",
             "short_name": "Изображения",
-            "url": "/images"
+            "url": "/app/images"
         },
         {
             "name": "Видео",
             "short_name": "Видео",
-            "url": "/video"
+            "url": "/app/video"
         }
     ]
 }

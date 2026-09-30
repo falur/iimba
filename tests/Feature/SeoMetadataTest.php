@@ -203,7 +203,7 @@ test('произвольный HTML-ответ не получает SEO-мет�
 
 test('редактор сохраняет viewport-fit в своём Blade-шаблоне', function (): void {
     $this->actingAs(User::factory()->create())
-        ->get('/image-editor')
+        ->get('/app/image-editor')
         ->assertOk()
         ->assertSee('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">', escape: false)
         ->assertSee('<meta name="robots" content="noindex,follow">', escape: false);
