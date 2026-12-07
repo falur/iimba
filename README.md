@@ -163,4 +163,4 @@ docs/               Архитектура, правила разработки,
 
 ## Лицензия
 
-Проект распространяется под лицензией MIT (см. [`composer.json`](composer.json) и [`packages/image-editor/LICENSE`](packages/image-editor/LICENSE)).
+Проект распространяется под лицензией [MIT](LICENSE).
